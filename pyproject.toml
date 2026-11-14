@@ -5,6 +5,9 @@ description = "Calibrated market-risk probability scores tracked over time."
 readme = "CLAUDE.md"
 requires-python = ">=3.11"
 dependencies = [
+    "duckdb>=2.0.0",
+    "exchange-calendars>=4.13.3",
+    "pandas>=3.1.1",
     "pydantic-settings>=2.16.3",
 ]
 
@@ -15,6 +18,7 @@ sd = "second_derivative.cli:main"
 dev = [
     "hypothesis>=6.170.15",
     "mypy>=2.4.1",
+    "pandas-stubs>=3.1.0.261029",
     "pip-audit>=2.10.1",
     "pip-licenses>=5.5.5",
     "pre-commit>=4.7.0",
@@ -62,3 +66,7 @@ branch = true
 fail_under = 80
 show_missing = true
 skip_covered = true
+
+[[tool.mypy.overrides]]
+module = ["exchange_calendars"]  # ships no type information
+ignore_missing_imports = true

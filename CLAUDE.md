@@ -8,7 +8,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 
 ## 0. Status and open decisions (read first)
 
-**Status (2026-11-10):** specification complete, no code written. Start at §13, "Phase 1 work breakdown".
+**Status (2026-11-14):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Next: step 3, ingestion (§13 "Phase 1 work breakdown").
 
 **In this folder**
 | Path | What |
@@ -216,11 +216,12 @@ CREATE TABLE observations (
 - `asof(series_id, as_of_date)` returns, for each `period_date`, the latest value with `available_at <= as_of_date`. **All engine code reads through this function.**
 - Derived tables (indicator values, scores, analog outputs) are cached per as-of date with the code version.
 - Revised series (e.g., Fed EBP revises its whole history monthly): store every download as a new vintage.
+- The store keeps timestamps as naive UTC (no daylight-saving ambiguity) and `asof()` returns them in America/New_York. Writes never change a stored row: re-sending the same row is a no-op, a different value for the same key is an error.
 
 ### Conventions (apply everywhere)
 - **Clock and calendar.** All timestamps in America/New_York. Trading days come from the NYSE calendar. "Weekly" means the last NYSE trading day of the week (usually Friday). "As of date D" means data with `available_at` ≤ 18:00 ET on D; a release after 18:00 counts for the next day.
 - **Prices.** Market labels and market indicators use index closing prices (price return). Sector labels, Relative Risk and all portfolio work use total-return series (adjusted closes; French industry returns are total returns). Never mix the two inside one calculation. The Nasdaq Composite starts in 1971; before that the Correction and Bear Risk labels use the S&P 500 alone.
-- **Missing and stale data.** Each indicator has `max_staleness_days` (default 3× its normal release gap). Within that limit the last value is carried forward; beyond it the indicator is dropped from its category for that date and the others are reweighted. A category with no usable indicator is dropped and the remaining categories renormalised. Every score stores `coverage` = the share of prior weight that was present and fresh: below 70% the score shows "reduced inputs", below 50% it is not published for that date. The backtest follows the same rules (indicators enter when their history starts), so past scores have the coverage they would really have had.
+- **Missing and stale data.** Each indicator has `max_staleness_days` (default 3× its normal release gap). Age is counted in calendar days from the first publication of the newest period (New York date), so a revision of an old period never makes a stopped series look fresh. Within that limit the last value is carried forward; beyond it the indicator is dropped from its category for that date and the others are reweighted. A category with no usable indicator is dropped and the remaining categories renormalised. Every score stores `coverage` = the share of prior weight that was present and fresh: below 70% the score shows "reduced inputs", below 50% it is not published for that date. The backtest follows the same rules (indicators enter when their history starts), so past scores have the coverage they would really have had.
 - **Model-based series with look-ahead.** Indices that are re-estimated over their whole history (NFCI, EBP, CFNAI, GSCPI, any PCA- or factor-based index) contain future information for dates before their stored vintages begin. Mark them `lookahead_risk: true`. They may be used, but their training grade is capped at B, their scorecards say so, and every gate report shows the composite both with and without them.
 - **Company filings.** Values from SEC filings (capex, cash flow, revenue retention) take `available_at` from the filing's acceptance time (EDGAR submissions / `companyfacts` API), never the fiscal period end.
 - **Manual event flags** (policy events, capex guidance, regulatory actions) live in one append-only file, `config/events_manual.yaml`: `event_date`, `entered_at`, `sectors`, `direction`, `rule_id`, `source_url`, `entered_by`. `available_at` = `entered_at`. Entries added with hindsight carry `backfilled: true` and are excluded from every test, so flag-based indicators start at grade U and can only earn a grade from flags entered in real time. The rule for what counts as an event is written in the indicator's YAML before the first entry.
