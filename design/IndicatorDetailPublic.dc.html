@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Second Derivative · Initial claims vs 52-week low</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;600;700;800&amp;family=Red+Hat+Text:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b1029;font-variant-numeric:tabular-nums}a{color:#5fe3cb;text-decoration:none}a:hover{text-decoration:underline}::placeholder{color:#7d86c2}input,select,textarea{background:#121a40 !important;color:#eef0ff !important;border-color:#4a55a8 !important}.sd-menu{display:none}.sd-menu summary{list-style:none;cursor:pointer}.sd-menu summary::-webkit-details-marker{display:none}.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px 48px}.g21{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:36px 48px}@media (max-width:1100px){.sd-nav,.sd-date{display:none !important}.sd-menu{display:block}}@media (max-width:960px){.g2,.g21,.g-hero{grid-template-columns:minmax(0,1fr) !important}}@media (max-width:520px){.d-word{font-size:16px !important}.sd-pill{display:none !important}}@media (max-width:760px){.rt-wrap{min-width:0 !important}.rt-head{display:none !important}.rt-row{grid-template-columns:1fr 1fr !important;gap:6px 14px !important}.rt-row>:first-child,.rt-row>.rt-full{grid-column:1/-1}.rt-row>[data-l]{display:block !important}.rt-row>[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:#a4abdc;font-weight:400;margin-bottom:2px}.rt-hide{display:none !important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b1029; color: #eef0ff; font-family: 'Red Hat Text', sans-serif; font-size: 14px">
+  <header style="border-bottom: 1px solid #232b5c">
+    <div style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; min-height: 64px; display: flex; align-items: center; gap: 12px 32px">
+      <a class="d-word" href="Home.dc.html" style="display: flex; align-items: center; gap: 10px; color: #eef0ff; font-family: 'Red Hat Display', sans-serif; font-weight: 700; font-size: 18px; white-space: nowrap; text-decoration: none"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 21 C 10 21, 13 7, 24 4" fill="none" stroke="#ff7a59" stroke-width="2.5" stroke-linecap="round"></path><line x1="13" y1="3" x2="13" y2="23" stroke="#a4abdc" stroke-width="1" stroke-dasharray="2 3"></line></svg>Second Derivative</a>
+      <nav class="sd-nav" aria-label="Main" style="display: flex; gap: 24px; font-size: 14px; white-space: nowrap"><a href="Method.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">How it works</a><a href="IndicatorsPublic.dc.html" style="color: #eef0ff; font-weight: 600; padding: 8px 0; border-bottom: 2px solid #ff7a59">Evidence</a><a href="BriefPublic.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Weekly brief</a><a href="Pricing.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Pricing</a></nav>
+      <div style="margin-left: auto; display: flex; align-items: center; gap: 16px; white-space: nowrap">
+        <a class="sd-pill" href="SignUp.dc.html" style="color: #eef0ff; font-size: 14px">Sign in</a>
+        <a href="Pricing.dc.html" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 2px; font-weight: 700; font-size: 15px; text-decoration: none; cursor: pointer; font-family: 'Red Hat Text', sans-serif; color: #0b1029; background: #eef0ff; border: 1px solid #eef0ff; min-height: 40px">Subscribe</a>
+      </div>
+    </div>
+  <div style="border-top: 1px solid #232b5c"><nav aria-label="Evidence" style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; display: flex; overflow-x: auto; font-size: 14px"><a href="IndicatorsPublic.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #eef0ff; font-weight: 600; border-bottom: 2px solid #ff7a59">Indicators</a><a href="BacktestPublic.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #a4abdc; font-weight: 400; border-bottom: 2px solid transparent">Backtest</a><a href="VolRecordPublic.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #a4abdc; font-weight: 400; border-bottom: 2px solid transparent">Volatility record</a><a href="TrackRecordPublic.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #a4abdc; font-weight: 400; border-bottom: 2px solid transparent">Live track record</a><a href="GraveyardPublic.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #a4abdc; font-weight: 400; border-bottom: 2px solid transparent">Rejected indicators</a></nav></div></header>
+
+  <main style="max-width: 1320px; margin: 0 auto; padding: 24px 28px 28px; display: flex; flex-direction: column; gap: 20px">
+    <nav aria-label="Breadcrumb" style="font-size: 13px; color: #a4abdc"><a href="IndicatorsPublic.dc.html">Indicators</a> › Macro &amp; labor › Initial claims vs 52-week low</nav>
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px">
+      <div style="max-width: 820px">
+        <h1 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 30px; font-weight: 600">Initial jobless claims vs their 52-week low</h1>
+        <p style="margin: 6px 0 0; color: #c9cef2; font-size: 15px; line-height: 1.5">Layoffs tend to rise before a recession. This measures how far the 4-week average of new jobless claims has climbed above its lowest point of the past year.</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+        <span style="font-size: 12px; font-weight: 600; color: #c9cef2; background: #1c2450; padding: 5px 10px; border-radius: 2px">Signal: Normal</span>
+        <span style="font-size: 12px; color: #a4abdc; background: #232b5c; padding: 5px 10px; border-radius: 2px">Sample data</span>
+      </div>
+    </div>
+
+    <section aria-label="Current reading" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+      <div style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 18px"><span style="font-size: 13px; color: #a4abdc">Reading</span><br><b style="font-family: 'Red Hat Mono', monospace; font-size: 30px; font-weight: 500">+6%</b><br><span style="font-size: 13px; color: #a4abdc">above the 52-week low</span></div>
+      <div style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 18px"><span style="font-size: 13px; color: #a4abdc">Percentile vs history</span><br><b style="font-family: 'Red Hat Mono', monospace; font-size: 30px; font-weight: 500">30th</b><br><span style="font-size: 13px; color: #a4abdc">since 1967, as of each date</span></div>
+      <div style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 18px"><span style="font-size: 13px; color: #a4abdc">Warning level</span><br><b style="font-family: 'Red Hat Mono', monospace; font-size: 30px; font-weight: 500">+20%</b><br><span style="font-size: 13px; color: #a4abdc">14 points away</span></div>
+      <div style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 18px"><span style="font-size: 13px; color: #a4abdc">Latest data</span><br><b style="font-family: 'Red Hat Mono', monospace; font-size: 30px; font-weight: 500">Oct 31</b><br><span style="font-size: 13px; color: #a4abdc">week ending · released Nov 5</span></div>
+    </section>
+
+    <section aria-label="What it says now" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px 36px">
+      <div>
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">What it says now: no warning</h2>
+        <p style="margin: 6px 0 0; color: #c9cef2; line-height: 1.55">Claims are 6% above their one-year low. The warning starts at +20%, so layoffs would need to rise a good deal further before this counts toward Recession Risk.</p>
+      </div>
+      <div>
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">How much to trust it: weak so far (grade C, 53 of 100)</h2>
+        <p style="margin: 6px 0 0; color: #c9cef2; line-height: 1.55">Since 2000 it warned before 2 of 3 recessions and gave 2 false alarms. Three recessions are too few to rate it higher. <button type="button" onClick="{{showAccuracy}}" style="font: inherit; font-weight: 600; color: #5fe3cb; background: none; border: 0; padding: 0; cursor: pointer">See every test</button></p>
+      </div>
+    </section>
+
+    <div role="tablist" aria-label="Indicator sections" style="display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid #232b5c">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+        <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="font: 600 15px 'Red Hat Text', sans-serif; color: {{t.color}}; background: none; border: 0; border-bottom: 3px solid {{t.line}}; padding: 12px 14px; min-height: 44px; margin-bottom: -1px; white-space: nowrap; cursor: pointer">{{t.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{tabOverview}}" hint-placeholder-val="{{ true }}">
+    <section aria-label="History" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+      <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Claims rose past +20% before each of the last four recessions</h2>
+        <div role="group" aria-label="Time range" style="display: flex; gap: 4px; background: #0b1029; padding: 4px; border-radius: 2px">
+          <button type="button" style="font: 500 13px 'Red Hat Text', sans-serif; color: #c9cef2; background: transparent; border: 0; border-radius: 2px; padding: 9px 14px; min-height: 36px">5Y</button>
+          <button type="button" style="font: 500 13px 'Red Hat Text', sans-serif; color: #c9cef2; background: transparent; border: 0; border-radius: 2px; padding: 9px 14px; min-height: 36px">10Y</button>
+          <button type="button" style="font: 600 13px 'Red Hat Text', sans-serif; color: #0b1029; background: #eef0ff; border: 0; border-radius: 2px; padding: 9px 14px; min-height: 36px">Since 1990</button>
+        </div>
+      </div>
+      <svg viewBox="0 0 1000 280" style="width: 100%; height: auto; display: block" role="img" aria-label="Claims above their 52-week low since 1990, with recessions shaded and the +20% warning line">
+        <sc-for list="{{recs}}" as="r" hint-placeholder-count="4"><rect x="{{r.x}}" y="10" width="{{r.w}}" height="240" fill="#1c2450"></rect></sc-for>
+        <line x1="40" y1="{{warnY}}" x2="1000" y2="{{warnY}}" stroke="#ff7a59" stroke-width="1.25" stroke-dasharray="5 5"></line>
+        <text x="996" y="{{warnLabelY}}" text-anchor="end" font-family="Red Hat Text, sans-serif" font-size="12" font-weight="600" fill="#ff7a59">Warning +20%</text>
+        <line x1="40" y1="250" x2="1000" y2="250" stroke="#4a55a8" stroke-width="1"></line>
+        <path d="{{path}}" fill="none" stroke="#5fe3cb" stroke-width="2" stroke-linejoin="round"></path>
+        <sc-for list="{{ticks}}" as="t" hint-placeholder-count="8"><text x="{{t.x}}" y="270" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="12" fill="#a4abdc">{{t.label}}</text></sc-for>
+        <sc-for list="{{yt}}" as="t" hint-placeholder-count="4"><text x="34" y="{{t.y}}" text-anchor="end" font-family="Red Hat Text, sans-serif" font-size="12" fill="#a4abdc">{{t.label}}</text></sc-for>
+      </svg>
+      <p style="margin: 10px 0 0; font-size: 13px; color: #a4abdc">Shaded: US recessions (NBER). Values shown as they were first published (ALFRED), not as later revised.</p>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px">
+      <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+        <section aria-label="Rule and evidence" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+          <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">The rule and why it matters</h2>
+          <div style="background: #121a40; border-radius: 2px; padding: 14px 16px; font-size: 15px; line-height: 1.5"><b style="font-weight: 600">Warning</b> when the 4-week average of initial claims is 20% or more above its 52-week low.</div>
+          <div style="border: 1px solid #232b5c; border-radius: 2px; padding: 14px 16px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.8; color: #eef0ff; overflow-x: auto">
+            <div>C<sub>t</sub> = 4-week average of initial claims, first-release value</div>
+            <div>x<sub>t</sub> = C<sub>t</sub> / min(C<sub>t−51</sub> … C<sub>t</sub>) − 1</div>
+            <div>signal<sub>t</sub> = 1 if x<sub>t</sub> ≥ 0.20, else 0</div>
+            <div>percentile<sub>t</sub> = rank of x<sub>t</sub> among x<sub>1</sub> … x<sub>t</sub> (expanding window, no future data)</div>
+          </div>
+          <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #c9cef2">Companies cut hiring and start layoffs before output falls, so claims turn up early. Combined with the Sahm rule, a claims-momentum signal flagged each of the 8 US recessions since 1969. On its own it is noisy around strikes, storms and holiday seasons, which is why it is one input among several in its category.</p>
+          <p style="margin: 0; font-size: 13px; color: #a4abdc">Source of evidence: [CITATION FROM INDICATOR YAML]</p>
+        </section>
+      </div>
+      <aside style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 20px">
+        <section aria-label="Feeds" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 12px">
+          <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Feeds these scores</h2>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #121a40; border-radius: 2px"><span style="font-weight: 600">Recession Risk</span><span style="font-size: 13px; color: #c9cef2">Higher = more risk</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #121a40; border-radius: 2px"><span style="font-weight: 600">Correction Risk</span><span style="font-size: 13px; color: #c9cef2">Higher = more risk</span></div>
+          <p style="margin: 0; font-size: 13px; color: #a4abdc">Direction is fixed in advance and never fitted to the data. Category: Macro &amp; labor.</p>
+        </section>
+        <section aria-label="Related" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 6px">
+          <h2 style="margin: 0 0 6px; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Related indicators</h2>
+          <a href="#" style="padding: 8px 0; font-weight: 500">Real-time Sahm rule</a>
+          <a href="#" style="padding: 8px 0; font-weight: 500">Continuing claims trend</a>
+          <a href="#" style="padding: 8px 0; font-weight: 500">Temporary help employment</a>
+        </section>
+      </aside>
+    </div>
+    </sc-if>
+
+    <sc-if value="{{tabAccuracy}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="How accurate is this indicator" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; justify-content: space-between">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; flex: 1 1 560px">
+          <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 92px; height: 84px; flex: 0 0 auto; border-radius: 2px; background: #3a3524; color: #ffd66b">
+            <span style="font-family: 'Red Hat Display', sans-serif; font-size: 34px; font-weight: 700; line-height: 1">53</span>
+            <span style="font-size: 12px; font-weight: 600; margin-top: 4px">of 100 · C</span>
+          </div>
+          <div style="flex: 1 1 280px">
+            <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 20px; font-weight: 600">Accuracy 53 of 100, grade C (weak)</h2>
+            <p style="margin: 4px 0 0; font-size: 14px; color: #c9cef2; line-height: 1.5">Out of sample (2000–2026) it warned before 2 of 3 recessions, with 2 false alarms. AUC 0.78, but with only 3 recessions the 95% range is wide (0.55–0.94), so the grade is capped at C until more events are scored. In training (5 recessions, 1967–1999) it scored 66, grade B.</p>
+          </div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <span style="font-size: 12px; font-weight: 600; color: #aebcff; background: #1b2456; padding: 5px 10px; border-radius: 2px">Training: 66 · grade B</span>
+          <span style="font-size: 12px; font-weight: 600; color: #ffd66b; background: #3a3524; padding: 5px 10px; border-radius: 2px">Out of sample: 53 · grade C (capped: 3 events)</span>
+          <span style="font-size: 12px; font-weight: 600; color: #c9cef2; background: #1c2450; padding: 5px 10px; border-radius: 2px">Live: too few events yet</span>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 20px 28px">
+        <div style="flex: 1 1 420px">
+          <h3 style="margin: 0 0 6px; font-size: 15px; font-weight: 600">Where 53 sits</h3>
+          <p style="margin: 0 0 30px; font-size: 13px; color: #a4abdc">Bands are the grade cut-offs. The dashed line is the noise line: 95% of random series with the same persistence and the same 3 events score below it. Below it, an indicator is graded U.</p>
+          <div style="position: relative; height: 16px; display: flex; border-radius: 2px; overflow: visible">
+            <span style="flex: 25 1 0; background: #1c2450; border-radius: 2px 0 0 6px"></span>
+            <span style="flex: 25 1 0; background: #3a3524"></span>
+            <span style="flex: 20 1 0; background: #1b2456"></span>
+            <span style="flex: 30 1 0; background: #123a45; border-radius: 0 6px 6px 0"></span>
+            <span style="position: absolute; left: 38%; top: -8px; bottom: -8px; border-left: 2px dashed #a4abdc"></span>
+            <span style="position: absolute; left: 38%; top: 24px; transform: translateX(-50%); font-size: 11px; color: #c9cef2; white-space: nowrap">Noise line 38</span>
+            <span style="position: absolute; left: 53%; top: -10px; bottom: -10px; width: 4px; margin-left: -2px; background: #eef0ff; border-radius: 2px"></span>
+            <span style="position: absolute; left: 53%; top: -26px; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: #eef0ff; white-space: nowrap">Out of sample 53</span>
+            <span style="position: absolute; left: 66%; top: -6px; bottom: -6px; width: 10px; margin-left: -5px; border: 2px solid #aebcff; border-radius: 4px; background: #0b1029"></span>
+            <span style="position: absolute; left: 66%; top: 24px; transform: translateX(-50%); font-size: 11px; color: #aebcff; white-space: nowrap">Training 66</span>
+          </div>
+          <div style="display: flex; margin-top: 30px; font-size: 12px; color: #c9cef2">
+            <span style="flex: 25 1 0">U · unproven</span><span style="flex: 25 1 0">C · weak 25+</span><span style="flex: 20 1 0">B · 50+</span><span style="flex: 30 1 0">A · proven 70+</span>
+          </div>
+        </div>
+        <div style="flex: 1 1 420px">
+          <h3 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">What the 53 is made of (out of sample)</h3>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{parts}}" as="p" hint-placeholder-count="5">
+              <div style="display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr 64px; gap: 10px; align-items: center; font-size: 13px">
+                <span><b style="font-weight: 600">{{p.name}}</b><br><span style="font-size: 12px; color: #a4abdc">{{p.note}}</span></span>
+                <span style="position: relative; height: 10px; background: #1c2450; border-radius: 2px"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{p.w}}; background: #5fe3cb; border-radius: 2px"></span></span>
+                <span style="text-align: right; font-weight: 600">{{p.pts}} / {{p.max}}</span>
+              </div>
+            </sc-for>
+          </div>
+          <p style="margin: 10px 0 0; font-size: 13px; color: #a4abdc">Each skill part is scored at the pessimistic end of its range (its 10th percentile across 2,000 bootstrap resamples), so a lucky run in a small sample cannot earn a high score.</p>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px">
+        <sc-for list="{{kpis}}" as="k" hint-placeholder-count="6">
+          <div style="background: #121a40; border-radius: 2px; padding: 14px">
+            <span style="font-size: 12px; color: #a4abdc">{{k.label}}</span><br>
+            <b style="font-family: 'Red Hat Mono', monospace; font-size: 24px; font-weight: 500">{{k.value}}</b><br>
+            <span style="font-size: 12px; color: #a4abdc">{{k.sub}}</span>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="overflow-x: auto">
+        <table style="width: 100%; min-width: 680px; border-collapse: collapse; font-size: 14px">
+          <caption style="text-align: left; font-weight: 600; padding-bottom: 8px">Scorecard by sample · target: recession starts within 12 months (Recession Risk label)</caption>
+          <thead><tr style="text-align: left; font-size: 12px; color: #a4abdc">
+            <th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Metric</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Training 1967–1999</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Out of sample 2000–2026</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Live</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{scorecard}}" as="s" hint-placeholder-count="9">
+              <tr><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; font-weight: 500">{{s.m}}</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450">{{s.tr}}</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; font-weight: 600">{{s.oos}}</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; color: #a4abdc">{{s.live}}</td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px">
+        <figure style="margin: 0; background: #121a40; border-radius: 2px; padding: 14px">
+          <figcaption style="font-size: 13px; font-weight: 600; margin-bottom: 8px">ROC curve (out of sample)</figcaption>
+          <svg viewBox="0 0 220 220" style="width: 100%; height: auto; display: block" role="img" aria-label="ROC curve well above the diagonal, AUC 0.78">
+            <rect x="20" y="0" width="200" height="200" fill="#0b1029"></rect>
+            <line x1="20" y1="200" x2="220" y2="0" stroke="#7d86c2" stroke-dasharray="4 4"></line>
+            <path d="{{roc}}" fill="none" stroke="#5fe3cb" stroke-width="2.5"></path>
+            <text x="120" y="216" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="11" fill="#a4abdc">False alarm rate</text>
+            <text x="10" y="100" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="11" fill="#a4abdc" transform="rotate(-90 10 100)">Hit rate</text>
+          </svg>
+        </figure>
+        <figure style="margin: 0; background: #121a40; border-radius: 2px; padding: 14px">
+          <figcaption style="font-size: 13px; font-weight: 600; margin-bottom: 8px">Calibration (predicted vs observed)</figcaption>
+          <svg viewBox="0 0 220 220" style="width: 100%; height: auto; display: block" role="img" aria-label="Calibration points close to the diagonal">
+            <rect x="20" y="0" width="200" height="200" fill="#0b1029"></rect>
+            <line x1="20" y1="200" x2="220" y2="0" stroke="#7d86c2" stroke-dasharray="4 4"></line>
+            <sc-for list="{{rel}}" as="p" hint-placeholder-count="6"><circle cx="{{p.x}}" cy="{{p.y}}" r="{{p.r}}" fill="#5fe3cb" fill-opacity="0.85"></circle></sc-for>
+            <text x="120" y="216" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="11" fill="#a4abdc">Predicted probability</text>
+            <text x="10" y="100" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="11" fill="#a4abdc" transform="rotate(-90 10 100)">Observed frequency</text>
+          </svg>
+        </figure>
+        <figure style="margin: 0; background: #121a40; border-radius: 2px; padding: 14px">
+          <figcaption style="font-size: 13px; font-weight: 600; margin-bottom: 8px">Predictive power by horizon (IC vs forward drawdown)</figcaption>
+          <svg viewBox="0 0 220 220" style="width: 100%; height: auto; display: block" role="img" aria-label="Information coefficient by horizon, strongest at 6 to 12 months">
+            <line x1="20" y1="180" x2="215" y2="180" stroke="#4a55a8"></line>
+            <sc-for list="{{icBars}}" as="b" hint-placeholder-count="5">
+              <rect x="{{b.x}}" y="{{b.y}}" width="28" height="{{b.h}}" rx="4" fill="{{b.c}}"></rect>
+              <text x="{{b.tx}}" y="198" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="11" fill="#a4abdc">{{b.label}}</text>
+              <text x="{{b.tx}}" y="{{b.vy}}" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="11" font-weight="600" fill="#eef0ff">{{b.v}}</text>
+            </sc-for>
+          </svg>
+        </figure>
+        <figure style="margin: 0; background: #121a40; border-radius: 2px; padding: 14px">
+          <figcaption style="font-size: 13px; font-weight: 600; margin-bottom: 8px">Stability: AUC by decade</figcaption>
+          <svg viewBox="0 0 220 220" style="width: 100%; height: auto; display: block" role="img" aria-label="AUC above 0.5 in every decade">
+            <line x1="20" y1="180" x2="215" y2="180" stroke="#4a55a8"></line>
+            <line x1="20" y1="{{halfY}}" x2="215" y2="{{halfY}}" stroke="#7d86c2" stroke-dasharray="4 4"></line>
+            <sc-for list="{{decades}}" as="b" hint-placeholder-count="6">
+              <rect x="{{b.x}}" y="{{b.y}}" width="22" height="{{b.h}}" rx="4" fill="#5fe3cb"></rect>
+              <text x="{{b.tx}}" y="198" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="10" fill="#a4abdc">{{b.label}}</text>
+            </sc-for>
+            <text x="214" y="{{halfLabelY}}" text-anchor="end" font-family="Red Hat Text, sans-serif" font-size="10" fill="#a4abdc">0.5 = coin flip</text>
+          </svg>
+        </figure>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 20px">
+        <div style="flex: 1 1 360px">
+          <h3 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">Robustness: AUC if the rule is changed</h3>
+          <div style="display: grid; grid-template-columns: 110px repeat(5, minmax(0, 1fr)); gap: 3px; font-size: 12px">
+            <span></span><sc-for list="{{sensCols}}" as="c" hint-placeholder-count="5"><span style="text-align: center; color: #a4abdc">{{c}}</span></sc-for>
+            <sc-for list="{{sens}}" as="row" hint-placeholder-count="3">
+              <span style="color: #a4abdc; align-self: center">{{row.label}}</span>
+              <sc-for list="{{row.cells}}" as="c" hint-placeholder-count="5"><span style="text-align: center; padding: 8px 0; border-radius: 4px; font-weight: 600; background: {{c.bg}}; color: {{c.t}}">{{c.v}}</span></sc-for>
+            </sc-for>
+          </div>
+          <p style="margin: 8px 0 0; font-size: 13px; color: #a4abdc">Columns: warning threshold (% above 52-week low). Rows: look-back window. A smooth grid means the result is not a lucky setting; the frozen rule is outlined in the methodology.</p>
+        </div>
+        <div style="flex: 1 1 360px">
+          <h3 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">Statistical checks</h3>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px">
+            <sc-for list="{{checks}}" as="c" hint-placeholder-count="6">
+              <li style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #121a40; border-radius: 2px"><span>{{c.name}}</span><span style="font-weight: 600; color: {{c.t}}; white-space: nowrap">{{c.result}}</span></li>
+            </sc-for>
+          </ul>
+        </div>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: #a4abdc">Sample numbers for layout. Accuracy Score = 40% discrimination + 20% probability skill + 15% warning quality + 15% stability + 10% replication. Confidence intervals: block bootstrap (2,000 resamples, blocks of at least 52 weeks). Significance: circular-shift and surrogate Monte Carlo tests that keep the indicator's persistence. Grades follow fixed rules set before the out-of-sample test.</p>
+    </section>
+    </sc-if>
+
+    <sc-if value="{{tabTrack}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Past signals" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px">
+            <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Past signals</h2>
+            <span style="font-size: 13px; color: #a4abdc">From the frozen backtest · sample values</span>
+          </div>
+          <div style="overflow-x: auto">
+            <table style="width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px">
+              <thead><tr style="text-align: left; font-size: 12px; color: #a4abdc"><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Episode</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">First warning</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Lead before recession</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Outcome</th></tr></thead>
+              <tbody>
+                <tr><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">1990–91 recession</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[DATE]</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[N] months</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450"><span style="font-size: 12px; font-weight: 600; color: #7fead6; background: #123a45; padding: 4px 9px; border-radius: 2px">Hit</span></td></tr>
+                <tr><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">2001 recession</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[DATE]</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[N] months</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450"><span style="font-size: 12px; font-weight: 600; color: #7fead6; background: #123a45; padding: 4px 9px; border-radius: 2px">Hit</span></td></tr>
+                <tr><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">2007–09 recession</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[DATE]</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[N] months</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450"><span style="font-size: 12px; font-weight: 600; color: #7fead6; background: #123a45; padding: 4px 9px; border-radius: 2px">Hit</span></td></tr>
+                <tr><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">2020 recession</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">[DATE]</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450">No lead</td><td style="padding: 12px 8px; border-bottom: 1px solid #1c2450"><span style="font-size: 12px; font-weight: 600; color: #c9cef2; background: #1c2450; padding: 4px 9px; border-radius: 2px">Coincident</span></td></tr>
+                <tr><td style="padding: 12px 8px">False alarms since 1990</td><td style="padding: 12px 8px">[COUNT]</td><td style="padding: 12px 8px">—</td><td style="padding: 12px 8px"><span style="font-size: 12px; font-weight: 600; color: #ffa58c; background: #372332; padding: 4px 9px; border-radius: 2px">False alarm</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+    <p style="margin: 0; font-size: 13px; color: #a4abdc">Every warning this indicator has given since its history starts, and what followed. Dates and lead times are filled from the frozen backtest; live warnings are added here as they happen and are never edited afterwards.</p>
+    </sc-if>
+
+    <sc-if value="{{tabData}}" hint-placeholder-val="{{ false }}">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; align-items: start">
+      <section aria-label="Data" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+          <h2 style="margin: 0 0 12px; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Data</h2>
+          <dl style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 14px">
+            <dt style="color: #a4abdc">Series</dt><dd style="margin: 0; font-weight: 500">FRED IC4WSA</dd>
+            <dt style="color: #a4abdc">Frequency</dt><dd style="margin: 0; font-weight: 500">Weekly, Thursdays</dd>
+            <dt style="color: #a4abdc">Publication lag</dt><dd style="margin: 0; font-weight: 500">About 5 days</dd>
+            <dt style="color: #a4abdc">Revisions</dt><dd style="margin: 0; font-weight: 500">First-release values (ALFRED)</dd>
+            <dt style="color: #a4abdc">History from</dt><dd style="margin: 0; font-weight: 500">1967</dd>
+            <dt style="color: #a4abdc">Licence</dt><dd style="margin: 0; font-weight: 500">Public data</dd>
+            <dt style="color: #a4abdc">Code version</dt><dd style="margin: 0; font-weight: 500">[GIT HASH]</dd>
+            <dt style="color: #a4abdc">Data snapshot</dt><dd style="margin: 0; font-weight: 500">[SNAPSHOT ID]</dd>
+            <dt style="color: #a4abdc">Variants tried</dt><dd style="margin: 0; font-weight: 500">6 (trial log)</dd>
+          </dl>
+          <a href="#" style="display: inline-block; margin-top: 12px; font-weight: 600; padding: 6px 0">Download this indicator's history (CSV)</a>
+        </section>
+      <section aria-label="How it is calculated" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">How it is calculated</h2>
+        <ol style="margin: 0; padding-left: 20px; color: #c9cef2; line-height: 1.6">
+          <li>Take the 4-week average of initial jobless claims as first published.</li>
+          <li>Find its lowest value over the past 52 weeks.</li>
+          <li>Report how far today's value is above that low, in percent.</li>
+          <li>Rank the result against every earlier reading (percentile as of each date).</li>
+        </ol>
+        <p style="margin: 0; font-size: 13px; color: #a4abdc">Each value is used only from the day it was published. Later revisions never change a past reading.</p>
+      </section>
+    </div>
+    </sc-if>
+
+    <footer style="padding: 8px 0 20px; text-align: center; font-size: 13px; color: #a4abdc">Not investment advice. Probabilities, not predictions. <a href="Method.dc.html" style="color: #a4abdc; text-decoration: underline">How it works</a></footer>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1560}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'overview' }; }
+  renderVals() {
+    var self = this, tab = this.state.tab;
+    var tabs = [['overview', 'Overview'], ['accuracy', 'Accuracy'], ['track', 'Track record'], ['data', 'Data and method']].map(function (t) {
+      var on = t[0] === tab;
+      return { label: t[1], on: on ? 'true' : 'false', color: on ? '#eef0ff' : '#a4abdc', line: on ? '#5fe3cb' : 'transparent', pick: function () { self.setState({ tab: t[0] }); } };
+    });
+    var t0 = 1990, t1 = 2026.9, X = function (t) { return 40 + (t - t0) / (t1 - t0) * 960; };
+    var Y = function (v) { return 250 - Math.max(0, Math.min(80, v)) / 80 * 240; };
+    var recs = [[1990.55, 1991.2, 34], [2001.2, 2001.9, 38], [2007.95, 2009.5, 70], [2020.15, 2020.35, 80]];
+    var pts = [];
+    for (var t = t0; t <= t1; t += 1 / 12) {
+      var v = 5 + 2.5 * Math.sin(t * 2.3) + 1.5 * Math.sin(t * 5.1);
+      recs.forEach(function (r) {
+        var s = r[0] - 0.6, p = r[0] + (r[1] - r[0]) * 0.6, e = r[1] + 1.0;
+        if (t > s && t <= p) v += r[2] * (t - s) / (p - s);
+        else if (t > p && t < e) v += r[2] * (1 - (t - p) / (e - p));
+      });
+      pts.push((pts.length ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(v).toFixed(1));
+    }
+    var ticks = [1990, 1995, 2000, 2005, 2010, 2015, 2020, 2025].map(function (y) { return { x: X(y).toFixed(1), label: String(y) }; });
+    var yt = [0, 20, 40, 60, 80].map(function (v) { return { y: (Y(v) + 4).toFixed(1), label: v + '%' }; });
+    var rocPts = [[0, 0], [0.03, 0.22], [0.08, 0.45], [0.15, 0.62], [0.25, 0.74], [0.4, 0.85], [0.6, 0.93], [0.8, 0.97], [1, 1]];
+    var roc = rocPts.map(function (p, i) { return (i ? 'L' : 'M') + (20 + p[0] * 200).toFixed(1) + ' ' + (200 - p[1] * 200).toFixed(1); }).join(' ');
+    var rel = [[0.05, 0.03, 8], [0.15, 0.13, 6], [0.3, 0.27, 5], [0.45, 0.5, 4], [0.65, 0.6, 4], [0.85, 0.8, 3.5]].map(function (p) { return { x: (20 + p[0] * 200).toFixed(1), y: (200 - p[1] * 200).toFixed(1), r: p[2] }; });
+    var ic = [['1m', 0.06], ['3m', 0.12], ['6m', 0.19], ['12m', 0.21], ['24m', 0.11]];
+    var icBars = ic.map(function (b, i) { var h = b[1] * 600; return { x: 30 + i * 38, y: (180 - h).toFixed(1), h: h.toFixed(1), tx: 44 + i * 38, label: b[0], v: b[1].toFixed(2), vy: (174 - h).toFixed(1), c: b[1] >= 0.15 ? '#5fe3cb' : '#5fe3cb' }; });
+    var dec = [['70s', 0.81], ['80s', 0.76], ['90s', 0.74], ['00s', 0.79], ['10s', 0.71], ['20s', 0.77]];
+    var decades = dec.map(function (b, i) { var h = b[1] * 170; return { x: 28 + i * 31, y: (180 - h).toFixed(1), h: h.toFixed(1), tx: 39 + i * 31, label: b[0] }; });
+    var sensVals = [[0.74, 0.76, 0.78, 0.77, 0.73], [0.75, 0.77, 0.78, 0.78, 0.74], [0.73, 0.75, 0.76, 0.75, 0.72]];
+    var shade = function (v) { return v >= 0.77 ? ['#5fe3cb', '#0b1029'] : (v >= 0.74 ? ['#2f7f7a', '#7fead6'] : ['#123a45', '#7fead6']); };
+    var sens = ['40-week low', '52-week low', '65-week low'].map(function (l, r) { return { label: l, cells: sensVals[r].map(function (v) { var s = shade(v); return { v: v.toFixed(2), bg: s[0], t: s[1] }; }) }; });
+    var good = '#7fead6', bad = '#ff9a9a';
+    return {
+      tabs: tabs, tabOverview: tab === 'overview', tabAccuracy: tab === 'accuracy', tabTrack: tab === 'track', tabData: tab === 'data',
+      showAccuracy: function () { self.setState({ tab: 'accuracy' }); },
+      parts: [
+        { name: 'Discrimination', note: 'AUC 0.78; pessimistic 0.62', pts: 24, max: 40, w: '60%' },
+        { name: 'Probability skill', note: 'Brier skill +8%; pessimistic −2%', pts: 0, max: 20, w: '0%' },
+        { name: 'Warning quality', note: 'hit rate − false alarms: 0.35; pessimistic 0.10', pts: 4, max: 15, w: '25%' },
+        { name: 'Stability', note: 'right direction in 3 of 3 decades', pts: 15, max: 15, w: '100%' },
+        { name: 'Replication', note: 'significant out of sample (p = 0.03)', pts: 10, max: 10, w: '100%' }
+      ],
+      kpis: [
+        { label: 'AUC, out of sample', value: '0.78', sub: '95% CI 0.55–0.94 (3 recessions)' },
+        { label: 'Brier skill vs base rate', value: '+8%', sub: 'positive = better than base rate' },
+        { label: 'Recessions warned ahead (OOS)', value: '2 of 3', sub: '2020 was coincident' },
+        { label: 'False alarms (OOS)', value: '2', sub: '1 of them in 2022–23' },
+        { label: 'Median lead time', value: '4 months', sub: 'IQR 2–7 months' },
+        { label: 'IC vs 12m drawdown', value: '0.21', sub: 'HAC t = 3.4' }
+      ],
+      scorecard: [
+        { m: 'Accuracy Score (grade)', tr: '66 (B)', oos: '53 (C, capped: 3 events)', live: '—' },
+        { m: 'AUC (95% CI)', tr: '0.81 (0.66–0.92)', oos: '0.78 (0.55–0.94)', live: '—' },
+        { m: 'Brier skill vs base rate', tr: '+12%', oos: '+8%', live: '—' },
+        { m: 'Precision at warning threshold', tr: '0.58', oos: '0.52', live: '—' },
+        { m: 'Recall (events warned)', tr: '4 of 5', oos: '2 of 3', live: '—' },
+        { m: 'Median lead time', tr: '5 months', oos: '4 months', live: '—' },
+        { m: 'IC vs 12m forward drawdown (HAC t)', tr: '0.24 (3.9)', oos: '0.21 (3.4)', live: '—' },
+        { m: 'Out-of-sample R² vs mean (Clark-West p)', tr: '—', oos: '3.1% (0.02)', live: '—' },
+        { m: 'Expected calibration error', tr: '0.04', oos: '0.06', live: '—' },
+        { m: 'Independent events', tr: '5 recessions', oos: '3 recessions', live: '0' }
+      ],
+      roc: roc, rel: rel, icBars: icBars, decades: decades, halfY: (180 - 0.5 * 170).toFixed(1), halfLabelY: (176 - 0.5 * 170).toFixed(1),
+      sensCols: ['15%', '18%', '20%', '22%', '25%'], sens: sens,
+      checks: [
+        { name: 'Rotation test, training (1,300 circular shifts)', result: 'p = 0.0009 · pass', t: good },
+        { name: '10,000 surrogate series, same persistence', result: 'p = 0.0011 · pass', t: good },
+        { name: 'Matched random alarms (same time in alarm)', result: 'beats 98% · pass', t: good },
+        { name: 'False discovery control (Benjamini-Hochberg, tier A)', result: 'q = 0.02 · pass', t: good },
+        { name: 'Leave one recession out', result: 'holds each time · pass', t: good },
+        { name: 'Out-of-sample events', result: '3 · below 5 needed for B', t: '#ffd66b' },
+        { name: 'Revision bias (first release vs revised)', result: '0.78 vs 0.81', t: '#c9cef2' }
+      ],
+      path: pts.join(' '),
+      recs: recs.map(function (r) { return { x: X(r[0]).toFixed(1), w: Math.max(3, X(r[1]) - X(r[0])).toFixed(1) }; }),
+      warnY: Y(20).toFixed(1), warnLabelY: (Y(20) - 6).toFixed(1), ticks: ticks, yt: yt
+    };
+  }
+}
+</script>
+</body>
+</html>

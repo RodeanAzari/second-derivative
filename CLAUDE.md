@@ -1,0 +1,473 @@
+# CLAUDE.md — Second Derivative
+
+This file is the master plan for building **Second Derivative**: what it is, the rules that never bend, the architecture, the conventions, the roadmap, the engineering, security and web standards every step must meet (§15–§15d), and a map of the detailed specification in `spec/`. Read this file fully before writing code, then the `spec/` files listed for the step you are on (map in §0). Section numbers are global: "§9c" means section 9c wherever it lives.
+
+Background research lives in the build plan doc: https://claude.ai/artifact/VwGHg9RsVPMofGhCgnAYr3 (indicator evidence and source links, diagrams). It is reference material and partly stale (§0); when it disagrees with this plan, this plan wins.
+
+---
+
+## 0. Status and open decisions (read first)
+
+**Status (2026-11-10):** specification complete, no code written. Start at §13, "Phase 1 work breakdown".
+
+**In this folder**
+| Path | What |
+|---|---|
+| `CLAUDE.md` | this file: rules, architecture, conventions, roadmap |
+| `spec/` | the detailed specification, one file per section (map below) |
+| `design/` | 42 page designs (35 pages, plus seven `*Public` files showing the free-to-read pages signed out) in the "Night chart A" style (visual spec only, §12; file names in its table): public pages (home, how it works, pricing, sign-up, onboarding, waitlist), dashboard (full and plain view, score detail, outcome tables, time machine, data calendar), sectors, volatility (outlook, level calculator), portfolio (model portfolios, my portfolio, before holdings), analogs (closest matches, past declines index and one page), weekly brief (web, email, post-decline review), evidence (6), account (plan and billing, alerts, my rules), and two build-reference sheets (`States.dc.html`, `Locked.dc.html`) |
+| `research/indicator_registry.csv` | every indicator in one table with a stable id: 647 rows = 133 core market indicators (§8.1–8.3) + 160 sector indicators (§9b) + 354 candidates (§8.4, including 7 negative controls) |
+| `research/candidate_indicators.md` / `.csv` | the 331-candidate basket (§8.4) |
+| `research/final_pass_additions.md` / `.csv` | 23 final-pass candidates (§8.4) |
+| `research/simulations/` | prototype calibration simulation (§10c.6) |
+
+**Specification map.** Sections 7–12, 14, 16, 17, 19 and 20 live in `spec/` so this file stays short enough to keep in mind. Read the file before the work it covers; do not work from memory of it.
+| § | File | Read before |
+|---|---|---|
+| 7 | `spec/07-scores.md` | any score, weight, calibration, read-out or regime work (phase 1 step 11) |
+| 8 | `spec/08-indicators.md` | writing indicator YAMLs (phase 1 step 5); adding any indicator |
+| 9 | `spec/09-analog-engine.md` | the event library (phase 1 step 4) and phase 3 |
+| 9b | `spec/09b-sectors.md` | phase 3b |
+| 9c | `spec/09c-portfolio-risk.md` | phase 3c-i (engine, model portfolios) and 3c-ii (broker and personal positions: never before the legal opinion, §0 decision 4) |
+| 10, 10b, 10c | `spec/10-validation.md` | labels, baselines, every test, scorecard, grade and gate report (phase 1 steps 4 and 6–12). The longest and most important file |
+| 11 | `spec/11-data.md` | any ingestion work (phase 1 step 3) |
+| 12 | `spec/12-ui.md` | phase 5, with `design/` |
+| 14 | `spec/14-legal.md` | anything public, any licensed data, the portfolio module |
+| 16 | `spec/16-context-2026-11.md` | sanity-checking the first live readings |
+| 17 | `spec/17-extensions.md` | only when the owner asks |
+| 19 | `spec/19-product-features.md` | the time machine, outcome tables, model portfolios, member rules, past-decline pages, data calendar, plain view, post-decline review, waitlist (phases 3c-i, 4, 5 and 6) |
+| 20 | `spec/20-volatility.md` | the volatility forecast, the gap to implied volatility and the level calculator (phase 3d); anything that mentions options |
+| log | `spec/decisions.md` | to see why a rule exists; append when a decision changes |
+
+**The build plan doc is partly stale.** It predates the decisions of 2026-11-08 and later: it has no Correction/Bear Risk at 10%/15% and 20%/30%, no sector scores, no §10b/§10c testing rules, treats Portfolio Risk as an extension and may still show a "short interest = squeeze fuel" line (wrong: §8.3). Use it for indicator evidence and source links only.
+
+**Open decisions for the owner.** The build session must not decide these. The default applies until the owner answers.
+| # | Decision | Needed by | Default until answered |
+|---|---|---|---|
+| 1 | Hold out half of the international markets for the frozen test (§10c.3) | phase 1, step 8 (before any indicator is tested) | hold them out (recommended) |
+| 2 | ICE credit-spread history (high-yield, CCC, BBB spreads). FRED has served only a rolling 3 years of these since April 2026; full history needs a licence | phase 2 | run without it: `baa_spread`, `ebp` and `nfci` carry credit; ICE spreads are logged live only, grade U |
+| 3 | Production price and index data vendor and display licence (S&P 500, Nasdaq, sector ETFs, constituents). yfinance and Stooq are prototype-only | before any public page | prototype on yfinance/Stooq; nothing shown publicly |
+| 4 | Securities-law opinion (§9c, §14; the full list of questions is at the end of §14) | before phase 3c-ii, and before model portfolios, member rules or any paid plan are public | personal portfolio module not built; model portfolios and member rules built but kept private |
+| 5 | Paid or licensed data: about 40 core indicators and 90 candidates need it; another 32 core indicators rely on press reports or manual event flags (registry `cost` column) | case by case from phase 2 | not bought; those indicators stay unbuilt and are listed as "not tested" |
+| 6 | Trademark and domain checks for the name | before anything public | name used internally only |
+| 7 | Weekly brief: owner approves each issue, or automatic | phase 5 | owner approves each issue |
+| 8 | Hosting and monthly budget | phase 5 | owner's machine plus GitHub Actions; no public hosting |
+| 9 | Subscription details. **Decided 2026-11-10: one plan, no free tier, a free trial; every signed-in user sees the same thing.** Still open: the price, monthly or yearly first, the trial length, whether a card is taken when the trial starts, and the payment provider (§12 "Subscriptions", §19.12) | before billing is switched on | placeholders in `design/Pricing.dc.html` ($24 a month or $240 a year, 14 days, card at the start); billing built but off |
+| 10 | First paying customer: individuals or financial advisers (§19.10, §19.11) | before prices are set | individuals first; the waitlist page records which kind of visitor signs up |
+| 11 | Canadian data: S&P/TSX index history and display licence (§19.9) | before the Canadian view | not built; `ca_balanced` model portfolio hidden |
+| 12 | An outside security review before paid launch (§15b); it costs money | before billing is switched on | internal OWASP walk-through only |
+| 13 | Option-chain data (OptionMetrics or Cboe DataShop) for skew-aware option-priced chances in the level calculator and for volatility outside the S&P 500 (§20.7, §20.9) | after phase 4, if at all | not bought: the calculator uses the Cboe volatility indices and says it ignores skew |
+
+---
+
+## 1. What Second Derivative is
+
+A system that turns about 130 market indicators and 160 sector indicators (plus a 354-candidate test basket; every one has a row in `research/indicator_registry.csv`) into **probability scores tracked over time** (market and sector), plus an **analog engine** that compares today with ~100 past market declines, plus **Portfolio Risk**, which applies all of it to a user's own connected portfolio:
+
+| Score | Question | Target it estimates |
+|---|---|---|
+| **Correction Risk (CRS)** | Is a sharp drop getting more likely? | P(S&P 500 drawdown ≥10%, or Nasdaq Composite drawdown ≥15%, within 12 months), measured from the as-of date's close |
+| ↳ **Bear Risk (BRS)** | Could it become a bear market? | P(S&P 500 drawdown ≥20%, or Nasdaq Composite drawdown ≥30%, within 12 months). Shown directly under Correction Risk on the same card. |
+| **Recession Risk (RRS)** | Is the economy rolling over? | P(NBER recession starts within 12 months) |
+| **Bottoming (BTS)** | Has the selloff done most of its damage? | P(the episode low is in, or arrives within ~3 months) |
+| **Rebound (RBS)** | Has a new uptrend started? | P(new uptrend confirmed: no lower low in 12 months and S&P higher 6 and 12 months out) |
+| **Sector scores** (§9b) | Which parts of the market are most at risk? | Per sector: Correction Risk, Relative Risk, Bottoming, Rebound |
+| **Portfolio Risk** (§9c) | What could happen to *my* portfolio? | Distribution of the portfolio's worst drop over 1m/3m/6m/1y; liquidation probability; each holding's behaviour vs market and sector |
+| **Volatility outlook** (§20) | How rough will the next weeks be, and is that already in option prices? | S&P 500 realised volatility over the next 9, 30 and 93 days with a likely range; the gap to option-implied volatility; the chance of touching a level by a date, from the model and as priced by options |
+| Theme Stress (sub-score) | Is the leading theme (currently AI) cracking? | Now = the AI infrastructure sector's Correction Risk (§9b), shown on the main dashboard |
+
+**Note on Correction Risk and Bear Risk (owner decisions 2026-11-08).** The headline score was "Crash Risk" at 15%/20%; it is now **Correction Risk** (internal id `correction_risk`, abbreviation CRS) at 10% S&P / 15% Nasdaq, with **Bear Risk** (id `bear_risk`, BRS) at 20% S&P / 30% Nasdaq underneath it. 10% declines are common: about 36 S&P 500 declines of 10%+ from 1950 to 2021 (one every ~2 years) and about 10 bear markets of 20%+ (one every ~7 years); about two-thirds of calendar years since 1928 saw a double-digit intra-year drop (Ben Carlson, A Wealth of Common Sense, Jan 2022). So Correction Risk has a high base rate (expect roughly 40–60% of 12-month windows to be positive; compute the exact figure) and Bear Risk a low one (roughly 10–20%; compute). Rules: (1) always show each score's base rate as its "normal level"; (2) Correction Risk means "more or less likely than usual", Bear Risk carries the severe-outcome signal; (3) **Bear Risk ≤ Correction Risk at every date** — fit them jointly (ordered logit on the 0 / 10% / 20% outcome, or two logits with a monotonicity constraint); (4) Bear Risk has few events (~5 S&P bear markets in 2000–2026), so pool training across S&P 500, Nasdaq, MSCI World and other long-history indices where available, show its uncertainty band, and use percentile display if calibration fails the §10b standard.
+
+**The trend is the product, not just the level.** Every score shows its level, 4- and 13-week change, 13-week slope and acceleration, and its streak (consecutive weeks rising/falling). The analog engine answers "which past episodes does today look like, where are we on their clock, and what happened next?" as a weighted range of timing and size.
+
+**Member features (§19).** Around the scores: a time machine (the dashboard as of any past date, then what followed), "when the score was here before" outcome tables that also show how often the market rose instead, model portfolios under stress, a member's own written rules with reminders, one public page per past decline, a data calendar, a plain view for newcomers, and a published review after every 10% decline.
+
+**What it is not:** a buy/sell signal service or a crash-date predictor. It never says which option, strike or expiry to trade, or when to close one (§20.1). It produces calibrated probabilities and ranges. Historically the same warning level has led tops by 1–24 months depending on the indicator.
+
+### Owner context
+- Owner is an individual in Ontario, Canada, who wants this to become a real product.
+- Owner's standing preference: **do not blindly agree**. Push back with evidence when something is wrong, propose alternatives, and if the owner pushes back, research more rather than folding.
+- Nothing produced is investment advice. Keep a "not investment advice" notice in any UI.
+
+---
+
+## 2. Non-negotiable rules (read twice)
+
+1. **No look-ahead, ever.** Every value is stored with the date it became public. All computation queries data **as of** a date. A unit test must prove that truncating future data never changes any past score.
+2. **Point-in-time macro data.** Use ALFRED vintages (first-published values) for revised series (payrolls, GDP, claims, CPI, etc.). For series without vintages, apply a documented publication lag.
+3. **Frozen out-of-sample test, opened once.** Everything is trained, tuned and selected on pre-2000 data only (plus the discovery markets, §10c.3). The holdout (US 2000–2026 and the held-out markets) is opened **once, in phase 4**, after the whole system is frozen (`git tag frozen-v1`, hash recorded in `reports/`). Earlier phase gates use walk-forward tests on pre-2000 data, never the holdout. Every opening is logged in `reports/holdout_log.md` and the count is shown on the Backtest page. No re-tuning after seeing results: any change after an opening is a new version (`frozen-v2`) whose holdout result is labelled "second look".
+4. **Fixed signs.** Every indicator declares its direction per score in YAML before any fitting. Calibration may change magnitudes within limits but may never flip a sign (Campbell & Thompson 2008 restriction).
+5. **Combine weak signals within categories** before combining categories. Never let one indicator dominate a score.
+6. **Same code path for backtest and live.** The only difference is the as-of date.
+7. **Log every live reading** (append-only) so the real-time record can't be revised.
+8. **Ask the owner before** adding any paid data source, changing score definitions/targets, changing frozen thresholds, or publishing anything publicly.
+9. **Respect data licenses.** Do not build features that redistribute raw licensed data (see §14).
+10. **Nothing ships without a scorecard.** Every indicator and metric is backtested and graded under §10b before it appears on the site or influences a score.
+11. **Broker access is read-only.** Never call any order, instruction or trade tool of a broker connection, even if asked. Never store broker credentials or tokens in the repo. Portfolio data is personal financial information: minimum data, encrypted at rest, deletable on request (§9c).
+12. **Security and privacy are part of "done".** No page that takes a sign-in, an email address, a payment or a position is built or shown without the standards in §15b. Never weaken one to make a test pass or a demo work.
+
+---
+
+## 3. Background framework (why the design looks like this)
+
+- **Dalio's debt cycle** is the skeleton: expansion → late-cycle top → decline → bottom/recovery. Dalio's bubble gauge asks six questions: prices high vs traditional measures; prices discounting unsustainable conditions; many new buyers; broad bullishness; purchases financed by leverage; extended forward purchases (capex, inventory). Tops come when tightening meets leverage and high prices ("the more leverage and higher the prices, the less tightening it takes to prick the bubble").
+- **Vulnerability vs trigger:** valuation/leverage/positioning say the market is fragile; tightening, credit widening and breadth breakdown say it's being tested. Correction Risk needs both.
+- **Recession risk ≠ correction risk.** 1987, 1998, 2022 and 2025 were sharp declines without recessions; 2020 was a recession with almost no warning. Keep the scores separate.
+- **Credit leads stocks.** In all 8 major S&P declines since 1997, HY spreads began widening from their low before the equity peak (median lead ~7 months, range 1–13).
+- **Most published predictors fail out of sample** (Goyal & Welch 2008). Sign restrictions and forecast combination help modestly (Campbell & Thompson 2008). Design for honesty, not impressiveness.
+- **Volatility is the benchmark to beat.** The chance of a 10% drop within a year is mechanically higher when volatility is high, so a model that only repackages volatility adds nothing. Every warning score must beat the volatility-only estimate (§10 baselines).
+
+---
+
+## 4. Architecture
+
+```
+1. Data sources  →  2. Ingestion jobs  →  3. Point-in-time store  →  4. Indicator engine
+   →  5. Score engine (12 categories → market scores + sector scores + trend + regime)  →  6. Analog engine
+   →  7. Portfolio Risk engine (user positions × factor model × conditioned scenarios)
+   →  8. Volatility engine (realised-volatility forecast × implied volatility × level calculator, §20)
+   →  outputs: Dashboard · Sectors · Volatility · Portfolio · Alerts · Backtest harness (same engines replayed over history)
+```
+
+### Tech stack
+| Layer | Tool |
+|---|---|
+| Language | Python 3.11+ |
+| Packaging/env | `uv` (or poetry) with `pyproject.toml` |
+| Storage | DuckDB + Parquet to start; PostgreSQL/TimescaleDB later if needed |
+| Data access | `fredapi` / direct FRED & ALFRED API, `requests`, `pandas`, `yfinance` (prototype only), `pandas-datareader` (Ken French) |
+| Math | pandas, NumPy, SciPy (Mahalanobis), statsmodels / scikit-learn (logistic calibration, PCA) |
+| DTW | `dtaidistance` or `tslearn` |
+| Scheduling | GitHub Actions (cron) or Prefect |
+| API | FastAPI |
+| UI v1 | FastAPI + Jinja2 templates + htmx, charts as server-rendered inline SVG, built to match `design/` (the designs are plain HTML, so templates can follow them closely). Streamlit only for internal research views in phases 1–4. Next.js/React later if needed |
+| Calendars, statistics | `exchange_calendars` (NYSE trading days), `arch` (bootstraps, SPA, MCS) |
+| Tests/lint | pytest, hypothesis (property tests), ruff, mypy; Playwright and axe for the web app (phase 5) |
+| Accounts and security | `argon2-cffi` (passwords), server-side sessions, `pydantic-settings` (configuration), `structlog` (logs), `pip-audit` and gitleaks in CI; the payment provider's hosted checkout (§0 decision 9). Standards in §15b |
+| Alerts | email first; push later |
+
+### Repository layout
+```
+second-derivative/             # repo name (hyphen); Python package is second_derivative (underscore)
+  CLAUDE.md
+  pyproject.toml
+  .env.example                 # FRED_API_KEY=..., etc. Never commit secrets.
+  config/
+    indicators/*.yaml          # one file per indicator (schema in §6)
+    categories.yaml            # category list + weights per score (§7)
+    scores.yaml                # score targets/labels, calibration limits
+    regime.yaml                # state machine thresholds (placeholders until frozen)
+    events_manual.yaml         # append-only manual event flags and press-sourced numbers (§5 conventions)
+    publication_lags.yaml      # lags for series without vintages
+    model_portfolios.yaml      # fixed public portfolios (§19.3)
+    volatility.yaml            # windows, model ladder, parameter limits, calculator grid (§20)
+    glossary.yaml              # one-sentence definition of every term shown on a page (§19.7)
+    events.yaml                # generated event library metadata (or parquet)
+    sectors/*.yaml             # one file per sector (§9b): series/basket rule, history proxy, threshold, layers, exposures
+  src/second_derivative/
+    ingest/                    # fred.py, alfred.py, ebp.py, shiller.py, finra.py, cftc.py,
+                               # aaii.py, naaim.py, ici.py, french.py, prices.py, cboe.py
+    store/                     # schema.py, asof.py (the ONLY way to read data)
+    indicators/                # registry.py, transforms.py, normalize.py
+    scores/                    # category.py, composite.py, calibrate.py, trend.py, regime.py
+    analog/                    # events.py, library.py, snapshot.py, trajectory.py, forecast.py, diff.py
+    sectors/                   # registry.py, baskets.py (point-in-time membership), labels.py, model.py (3-layer panel), analog.py
+    backtest/                  # harness.py, labels.py, metrics.py, baselines.py, report.py
+    validation/                # §10b/§10c: metrics.py, bootstrap.py, tests.py, events.py, grade.py, report.py,
+                               # montecarlo.py, surrogates.py, cv.py, score.py, simulation_study.py, compare.py, discovery.py
+    portfolio/                 # §9c: adapters/, positions.py, factor_model.py, simulate.py, margin.py, report.py
+    volatility/                # §20: realised.py, models.py, forecast.py, implied.py, touch.py, evaluate.py, report.py
+    api/                       # FastAPI app
+    alerts/
+    accounts/                  # sign-up, sessions, plans, billing webhooks, data export and deletion (§15b)
+    rules/                     # member-written rules and their triggers (§19.4)
+  app/                         # web UI: Jinja templates, static files (phase 5); research_app/ = optional Streamlit views
+  spec/                        # detailed specification by section (map in §0), decisions log
+  research/                    # indicator_registry.csv (all ids), candidate basket (§8.4), simulations
+  design/                      # page designs (.dc.html), visual spec only (§12)
+  notebooks/                   # exploration only; nothing production lives here
+  reports/                     # backtest outputs, frozen-commit records
+  data/                        # gitignored (raw/, parquet/, second_derivative.duckdb)
+  tests/
+  docs/                        # data-inventory.md, generated OpenAPI document
+  CHANGELOG.md, SECURITY.md
+  .github/workflows/           # ingest-daily.yml, ingest-weekly.yml, ci.yml
+```
+
+---
+
+## 5. Point-in-time store
+
+Single table for raw observations:
+
+```sql
+CREATE TABLE observations (
+  series_id      TEXT,        -- e.g. 'fred:T10Y3M', 'finra:margin_debt'
+  period_date    DATE,        -- the period the value describes
+  available_at   TIMESTAMP,   -- when it became public (vintage date or period_date + lag)
+  value          DOUBLE,
+  vintage        DATE,        -- ALFRED realtime_start where applicable, else NULL
+  source         TEXT,
+  ingested_at    TIMESTAMP,
+  PRIMARY KEY (series_id, period_date, available_at)
+);
+```
+
+- `asof(series_id, as_of_date)` returns, for each `period_date`, the latest value with `available_at <= as_of_date`. **All engine code reads through this function.**
+- Derived tables (indicator values, scores, analog outputs) are cached per as-of date with the code version.
+- Revised series (e.g., Fed EBP revises its whole history monthly): store every download as a new vintage.
+
+### Conventions (apply everywhere)
+- **Clock and calendar.** All timestamps in America/New_York. Trading days come from the NYSE calendar. "Weekly" means the last NYSE trading day of the week (usually Friday). "As of date D" means data with `available_at` ≤ 18:00 ET on D; a release after 18:00 counts for the next day.
+- **Prices.** Market labels and market indicators use index closing prices (price return). Sector labels, Relative Risk and all portfolio work use total-return series (adjusted closes; French industry returns are total returns). Never mix the two inside one calculation. The Nasdaq Composite starts in 1971; before that the Correction and Bear Risk labels use the S&P 500 alone.
+- **Missing and stale data.** Each indicator has `max_staleness_days` (default 3× its normal release gap). Within that limit the last value is carried forward; beyond it the indicator is dropped from its category for that date and the others are reweighted. A category with no usable indicator is dropped and the remaining categories renormalised. Every score stores `coverage` = the share of prior weight that was present and fresh: below 70% the score shows "reduced inputs", below 50% it is not published for that date. The backtest follows the same rules (indicators enter when their history starts), so past scores have the coverage they would really have had.
+- **Model-based series with look-ahead.** Indices that are re-estimated over their whole history (NFCI, EBP, CFNAI, GSCPI, any PCA- or factor-based index) contain future information for dates before their stored vintages begin. Mark them `lookahead_risk: true`. They may be used, but their training grade is capped at B, their scorecards say so, and every gate report shows the composite both with and without them.
+- **Company filings.** Values from SEC filings (capex, cash flow, revenue retention) take `available_at` from the filing's acceptance time (EDGAR submissions / `companyfacts` API), never the fiscal period end.
+- **Manual event flags** (policy events, capex guidance, regulatory actions) live in one append-only file, `config/events_manual.yaml`: `event_date`, `entered_at`, `sectors`, `direction`, `rule_id`, `source_url`, `entered_by`. `available_at` = `entered_at`. Entries added with hindsight carry `backfilled: true` and are excluded from every test, so flag-based indicators start at grade U and can only earn a grade from flags entered in real time. The rule for what counts as an event is written in the indicator's YAML before the first entry.
+- **Press-sourced numbers** (prime-broker leverage, fund-manager cash) use the same file; `available_at` = the article's publication date. Expect grade U for a long time.
+
+---
+
+## 6. Indicator specification (YAML)
+
+Every indicator is one YAML file. Required fields:
+
+```yaml
+id: hy_oas_off_trough
+name: High-yield spread widening off its 12-month low
+category: credit                       # one of the 12 categories in §7
+source:
+  provider: fred                       # fred | alfred | fed_ebp | shiller | finra | cftc | aaii | naaim | ici | french | prices | cboe | sec | manual
+  series: BAMLH0A0HYM2
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: 1996-12-31            # note: FRED now serves only ~3 years of ICE series; see license note
+transform:
+  type: distance_from_rolling_min      # see transform list below
+  window_days: 252
+scope: market                          # market | sector_generic | sector_specific
+sectors: []                            # for sector_specific: e.g. [semis, ai_infra]; empty for market/sector_generic
+feeds:                                 # FIXED signs; calibration cannot flip them
+  correction_risk: +1
+  recession_risk: +1
+sector_feeds: {}                       # optional per-sector signs, e.g. {energy: {sector_correction_risk: -1}}; overrides `feeds` for that sector
+thresholds:
+  - {name: warning, value: 0.75, unit: pct_points, note: "rising off a very low trough"}
+phase_tags: [top, decline]
+min_history_months: 60                 # excluded from scores until this much history exists
+max_staleness_days: 5                  # carry-forward limit (§5 conventions); default 3× the normal release gap
+lookahead_risk: false                  # true for re-estimated model-based series (§5 conventions)
+evidence: "Credit spreads widened before all 8 major S&P peaks since 1997 (median lead 7 months)."
+citation: "Eco3min HY spread dataset; Investing.com on bear markets vs corrections"
+license_note: "ICE data: raw values may not be redistributed without ICE permission."
+status: mvp                            # mvp | phase2 | experimental | paid
+tier: A                                # A published | B plausible | C wild | P combination | M meta (§10b.10)
+family: credit                         # testing family for FDR control
+hypothesis: "Spreads widen as lenders price rising default risk before equity peaks; CRS +."   # written BEFORE testing
+combination: null                      # for tier P: {form: ratio|spread|zproduct|and_quintile|divergence|conditional|meta, components: [...], rule: "..."}
+primary_target: {score: correction_risk, horizon_months: 12, statistic: auc}   # §10c.2: the only target the headline Accuracy Score uses
+timing: leading                        # leading | coincident (§10c.2); coincident indicators are graded on detection speed
+role: trigger                          # vulnerability | trigger | confirmation; default = its category's role (§7)
+```
+
+Category ids (§7): `credit`, `liquidity`, `monetary`, `valuation`, `earnings`, `leverage`, `breadth`, `sentiment`, `theme`, `macro`, `consumer_global`, `insiders`. File name = `config/indicators/<id>.yaml`, with ids from `research/indicator_registry.csv`.
+
+Supported transforms (implement in `transforms.py`): `level`, `change` (N periods), `pct_change`, `yoy`, `distance_from_rolling_min`, `distance_from_rolling_max`, `drawdown`, `zscore_rolling`, `above_ma` (price vs N-day MA), `ma_cross_count`, `ratio` (two series), `spread` (two series), `excess_over` (e.g., margin-debt yoy minus S&P yoy), `streak`, `count_in_window` (e.g., 90% down days in 30 days), `detrend` (for short interest), `custom` (named Python function for complex ones: GSADF, absorption ratio, VRP, industry run-up, sentiment PLS).
+
+Normalization (`normalize.py`): expanding-window percentile of the transformed value vs that indicator's own history **up to the as-of date**, oriented so 100 = more of what the score measures. Also emit binary threshold flags.
+
+---
+
+## 13. Build roadmap and gates
+
+The holdout (US 2000–2026 and the held-out markets) is opened once, in phase 4 (§2 rule 3). Every gate before that uses pre-2000 data.
+
+| Phase | Weeks | Deliverables | Gate |
+|---|---|---|---|
+| 1. Foundations and prototype | 1–8 | Repo scaffold; store + `asof`; conventions (§5); MVP ingestion (§8.1); labels and event library v0; transforms; **validation module (§10b, §10c) with the simulation study (M7) run and hurdles frozen; held-out markets assigned by seed**; baselines (§10); Correction Risk + Bear Risk on pre-2000 data | **Pre-2000 walk-forward: Correction and Bear Risk beat the base rate and the volatility-only estimate (log loss, Diebold-Mariano p < 0.10); every MVP indicator has a training scorecard; negative controls fail; the no-look-ahead property test passes.** If the gate fails: stop and report (kill criteria below). |
+| 2. Pipeline and basket | 9–14 | Automated jobs and vintages; Recession, Bottoming and Rebound scores; trend metrics; score read-outs (§7); regime machine; phase-2 free indicators; wave 1 of the candidate basket (pre-registered, §10b.10) | Data health green for 2 weeks; each score beats its baselines in pre-2000 walk-forward or is switched to percentile display; graveyard report produced |
+| 3. Analog engine | 15–18 | Event library (all tiers + near misses); snapshot + DTW matching; forecast; decline type; difference report | Leave-one-episode-out on pre-2000 episodes: 80% ranges cover about 80%; beats the base-rate analog forecast |
+| 3b. Sector scores | 19–23 | Sector YAMLs and point-in-time baskets; French-industry history; generic sector layer; sector-specific indicators (free sources first); pooled 3-layer model; sector labels with frozen T_s | Pre-2000 walk-forward on the industry history: sector Correction Risk beats each sector's 200-day rule and base rate in most sectors; sectors that fail are shown as "experimental" or hidden |
+| 3c-i. Portfolio engine and model portfolios | 24–27 | Asset mapping and ETF look-through; factor model; conditioned scenario engine; margin and liquidation model on the leveraged model portfolio; market drawdown outlook (§7); the fixed model portfolios (§19.3). No broker connection and no personal data | Unconditioned engine passes Kupiec/Christoffersen coverage tests at 1m–1y; conditioned engine passes them on pre-2000 industry-and-bond portfolios. Pages stay private until the lawyer confirms model portfolios are general information |
+| 3c-ii. Personal Portfolio Risk | 28–31 | **Legal opinion received first (§9c, §14).** `BrokerAdapter` (IBKR read-only + CSV import); personal positions; relative-movement analysis; margin from the broker | Margin model matches broker figures within tolerance; zero calls to order tools (tested); §15b brokerage rules verified |
+| 3d. Volatility outlook | 32–34 | Realised-volatility estimators; the model ladder (§20.3); forecasts with a likely range at 9, 30 and 93 days; the Cboe implied indices and the gap; the level calculator on the §9c path engine; the record report. No trade suggestions of any kind (§20.1) | Pre-2000 walk-forward: the published model beats EWMA and GARCH at every horizon (QLIKE, Diebold-Mariano p < 0.10); the 80% range passes its coverage tests; the comparison with implied volatility is reported whatever it shows (`reports/volatility_gate.md`). A horizon that does not beat implied volatility is published as implied volatility and labelled |
+| 4. Freeze and holdout | 35–38 | `git tag frozen-v1`; open the holdout once for everything (market scores, sectors, analogs, volatility forecasts, portfolio engine on the model portfolios); full-history walk-forward; robustness; all scorecards, Accuracy Scores and grades; outcome tables (§19.2); report; then the production refit (`production-v1`, §10 protocol 6) | Owner reviews the report and chooses: launch path, narrower product, or stop |
+| 5. Web app, accounts and alerts | 39–46 | Web UI matching `design/` (§4 tech stack) to the standards in §15b and §15c; API; alerts; every page in §12; accounts, plans and billing built but switched off (§12 "Subscriptions"); the §19 features (time machine, outcome panel, member rules, past-decline pages, data calendar, plain view); the volatility pages (§20.8); changelog | Owner sign-off; OWASP walk-through in `reports/`; accessibility and colour-blind checks pass |
+| 6. Live tracking | Month 11+ | Append-only live log; monitoring (§15d); monthly live-versus-backtest comparison; post-decline reviews (§19.8) | ≥3–6 months live before any paid launch |
+
+If the legal opinion is not in hand at week 28, skip 3c-ii, run phase 4 with the model portfolios only and build 3c-ii afterwards. Its 2000–2026 validation then uses the scores already published by the holdout run, so no second opening is needed.
+
+**Waitlist page (§19.11).** Not a phase: it can be built in a day at any time once the name is cleared (§0 decision 6), and it shows no real data.
+
+**Owner tasks in parallel:** the §0 decisions, above all the securities-law opinion (needed before phase 3c-ii, and before model portfolios or member rules are public) and the data-vendor choice (needed before anything public).
+
+### Phase 1 work breakdown
+One PR-sized step each. Show the owner after steps 4, 9 and 13.
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Scaffold: `pyproject.toml` (uv), ruff, mypy, pytest, CI, `.env.example`, package skeleton (§4) | CI green on an empty test |
+| 2 | Store: `observations`, `asof()`, vintages; conventions module (calendar, weekly grid, staleness, coverage) | No-look-ahead property test passes on synthetic data with revisions |
+| 3 | Ingestion v0: FRED/ALFRED client with vintages, prices, Shiller, Fed EBP, Cboe, French; data-health checks; if the sandbox blocks the network, write the jobs and have the owner or GitHub Actions run them (§11) | `reports/data_readiness.md` reproduces the §11 readiness table from real downloads: history start, vintages found, row counts, gaps |
+| 4 | Labels and event library v0: CRS/BRS/RRS labels, drawdown episodes, base rates at 1/3/6/12 months | `reports/events_v0.md` lists every episode from prices (replacing the from-memory depths in §10) with the base rates. **Show owner.** |
+| 5 | Transforms, normalisation and YAML loader for the §8.1 indicators | One fixture test per transform; YAMLs validate against the §6 schema |
+| 6 | Validation core: metrics, bootstraps (M1), purged walk-forward, CPCV, leave-one-episode-out | Unit tests against hand-computed fixtures |
+| 7 | Monte Carlo: M2, M3 (IAAFT, multivariate), M4, M5, M6 controls | Positive controls pass and negative controls fail on synthetic data |
+| 8 | Simulation study M7 with the real event counts and each indicator's real persistence, including regime-switching nulls; **freeze the hurdles; assign held-out markets by seed** (§0 decision 1) | `reports/m7_v1.md`: test size at or below nominal, realised false discovery rate ≤ 10%, bootstrap coverage, noise line; hurdles and seed committed |
+| 9 | Baselines (§10): base rate, volatility-only, drawdown state, 200-day rule, yield curve, Baa spread, each with a scorecard | `reports/baselines_v1.md`. **Show owner.** |
+| 10 | Training scorecards, Accuracy Scores and grades for the MVP indicators; graveyard v0 | Every §8.1 indicator has a scorecard from training samples only |
+| 11 | Composite: categories, weights, joint Correction/Bear calibration (ordered logit), coverage, attribution | Bear Risk ≤ Correction Risk on every date (property test); contributions sum to the score change |
+| 12 | Phase-1 gate report: pre-2000 walk-forward of Correction and Bear Risk against the baselines, with and without `lookahead_risk` indicators | `reports/phase1_gate.md` |
+| 13 | **Show owner. Stop until the owner approves phase 2.** | — |
+
+### Kill criteria (agreed in advance)
+If at the phase-1 or phase-2 gate the composite does not beat both the base rate and the volatility-only estimate on pre-2000 walk-forward, do not add indicators or tune to rescue it. Report, and the owner chooses between:
+1. **Narrower product:** the volatility-only estimate, the analog engine, sector Relative Risk and Portfolio Risk, which are useful without a predictive composite.
+2. **Percentile display:** show how unusual conditions are, without claiming a probability.
+3. **Stop.**
+
+---
+
+## 15. Engineering standards
+
+These are part of "done". A step that works but breaks one of them is not finished.
+
+### 15.1 Environment and commands
+- Python 3.12 (3.11 minimum), managed with `uv`; `uv.lock` is committed. Nothing is installed globally.
+- One command each, also wired into `make` and CI: `uv sync` (install), `uv run pytest` (tests), `uv run ruff check .` and `uv run ruff format --check .` (lint, format), `uv run mypy src` (types), `uv run sd <command>` (the project CLI: `ingest`, `score --as-of`, `vol --as-of`, `backtest`, `report`, `serve`).
+- `pre-commit` runs ruff, format, mypy and the secret scan before every commit.
+- Configuration comes from environment variables read through one `pydantic-settings` class; `.env.example` lists every variable with a comment and no real values. YAML config is validated by pydantic models on load: a bad file stops the run with the file, field and reason.
+
+### 15.2 Code
+- **Style.** ruff with rule sets E, F, I, B, UP, SIM, PT, S (security), RUF; line length 100; ruff format. mypy in strict mode, no `Any` in public signatures, `# type: ignore` only with the error code and a reason.
+- **Shape.** Small pure functions for anything numerical: data in, data out, no hidden state. No module-level mutable state, no wildcard imports, no mutable default arguments. One responsibility per module, following the layout in §4.
+- **Time.** Never call `datetime.now()`, `date.today()` or `time.time()` in engine code: take the as-of date or an injected clock. All dates and calendars go through the conventions module (§5). Timestamps are timezone-aware.
+- **Data access.** Engine code reads observations only through `asof()` (§5). SQL is always parameterised; never build a query by joining strings.
+- **pandas and numbers.** Explicit dtypes; no chained assignment; never `inplace=True`; index by date explicitly. float64 throughout; compare with a tolerance, never `==`. Missing values follow the staleness rules (§5): never fill silently, never let a NaN reach a score.
+- **Randomness.** A seeded `numpy.random.Generator` is passed in as an argument. No global seed, no unseeded draws.
+- **Errors.** One exception hierarchy (`SecondDerivativeError` → `DataError`, `ConfigError`, `LicenceError`, `ValidationError`). Fail loudly on bad data. No bare `except`, no swallowed exceptions; catch only what you can handle, and log the rest with context.
+- **Logging.** `structlog`, JSON, one event per line with the run id, as-of date and code hash. No `print`. Never log secrets, tokens, emails, positions, rule text or licensed raw values.
+- **Names and units.** Names say the unit where it could be confused: `spread_pct_points`, `lead_weeks`, `prob` (0–1) against `score` (0–100). Ids match `research/indicator_registry.csv`.
+- **Docstrings.** Every public function: one line on what it returns, the units, and what "as of" means for it. Comments explain why, not what.
+
+### 15.3 Tests
+- pytest. No network in tests: ingestion is tested against recorded responses. Tests are deterministic (fixed seeds) and independent of order and of today's date.
+- **Required property tests** (hypothesis): (1) no look-ahead: for random dates t1 < t2, scores as of t1 are identical whether or not data after t1 exists; (2) Bear Risk ≤ Correction Risk on every date; (3) category contributions sum to the change in the score; (4) coverage and staleness rules; (5) the time machine equals the cached as-of outputs (§19.1); (6) the level calculator: the chance of touching a level is never below the chance of finishing beyond it, falls as the level moves away and rises with the date (§20.7).
+- **Required unit tests.** One fixture test per transform; every metric and bootstrap against a hand-computed fixture; every indicator's YAML validates; positive controls pass and negative controls fail (§10c).
+- **Required web tests** (phase 5): each template renders with the fixture store; an automated accessibility check (axe) on every page; Playwright smoke tests for sign-up, sign-in, cancel, delete account, the time machine and a rule trigger; authorisation tests proving one member can never read another's data.
+- **Coverage.** At least 90% of lines in `store`, `indicators`, `scores`, `validation`, `volatility`; at least 80% overall. Coverage is a floor, not the goal.
+- Test data is synthetic or public and small. Never commit licensed raw data, real portfolio data or real email addresses.
+
+### 15.4 Git, review and CI
+- One branch and one pull request per step in the work breakdown (§13); nothing goes straight to `main`. Conventional commit messages (`feat:`, `fix:`, `test:`, `docs:`, `chore:`).
+- Every pull request says: what and why, the spec section it implements, how it was tested, and any §0 decision it touches. Update `CHANGELOG.md` for anything a reader of the site could notice.
+- CI on every pull request: ruff, format, mypy, pytest with coverage, `pip-audit`, a secret scan (gitleaks), and a licence check on dependencies. A red check is never merged. Actions are pinned by commit hash and run with the least permissions that work.
+- Tags `frozen-v1`, `production-v1` and their successors are never moved or deleted (§2 rule 3). Never rewrite history on `main`.
+
+### 15.5 Dependencies
+- Prefer the libraries named in §4. A new dependency needs one line of reason in the pull request.
+- Licences: MIT, BSD, Apache-2.0, ISC, PSF and MPL-2.0 are fine. Anything GPL, AGPL or "non-commercial" needs the owner's yes first.
+- Versions are pinned through `uv.lock`; one update pull request a week; `pip-audit` findings are fixed or documented within 7 days.
+
+### 15.6 Data and reproducibility
+- Raw downloads are stored unchanged with a checksum and the download time; ingestion is idempotent (running it twice changes nothing).
+- Reports are generated files in `reports/` carrying the git hash, the data snapshot date and the library versions. A report is never edited by hand.
+- Schema changes are numbered migration files, applied in order and never edited after merging.
+- Derived tables are cached by as-of date and code version; a code change invalidates the cache, never silently reuses it.
+- Nightly encrypted backup of the store and the live log; a restore is tested every quarter and the result noted in `reports/`.
+
+### 15.7 Performance
+- The daily job (ingest, indicators, scores, analogs) finishes within 15 minutes on the owner's machine.
+- Pages are served from cached outputs: 300 ms at the 95th percentile on the server; under 300 KB per page without fonts. Charts are server-rendered SVG. No client-side framework; htmx only where a page needs partial updates.
+
+### 15.8 Definition of done
+A step is done when: the "done when" line in §13 is met; tests exist and CI is green; the standards in §15–§15c hold; no secret, personal data or licensed raw value is in the repo or the logs; the affected spec section is still true (or was updated, with an entry in `spec/decisions.md`); and the owner has been shown what was built, including what failed.
+
+---
+
+## 15b. Security and privacy standards
+
+The site will hold email addresses, payment relationships, members' own rules and, later, brokerage positions. Treat every one of those as something that must not leak. These rules apply from the first line of web code; "single user for now" is not a reason to skip any of them.
+
+### Secrets
+- Secrets live only in environment variables or the hosting platform's secret store. Never in the repo, in config files, in logs, in error messages or in test fixtures. `.env` is gitignored; the secret scan runs in pre-commit and CI.
+- Each secret has one purpose and the least access that works. Rotate on any suspicion and at least yearly. A leaked secret is rotated first and investigated second.
+
+### Accounts and sessions
+- Passwords: at least 12 characters, hashed with argon2id, never stored or logged in any other form, never emailed. Sign-in links are single-use and expire in 15 minutes.
+- Sessions are server-side, in a cookie that is `HttpOnly`, `Secure`, `SameSite=Lax`; the id is rotated at sign-in and destroyed at sign-out; 30 days idle, 12 hours for anything under Account.
+- Sign-in, sign-up, reset and sign-in-link requests are rate-limited per address and per account, and answer the same way whether or not the account exists.
+- Two-step sign-in (an authenticator app) is offered to everyone and required before a brokerage account can be connected.
+- Changing the email, the password, the plan or the broker connection, and deleting the account, all ask for the password again and send a notice to the old address.
+
+### Authorisation
+- Deny by default. Every request for personal data checks that the row belongs to the signed-in member, in one shared function, not page by page. Tests prove a member cannot read or change another member's rules, alerts, positions or invoices by changing an id.
+- There is one plan. Access checks (signed out; signed in on trial or subscribed; ended) are made on the server for every protected response. Hiding something in the page is not a control.
+- No shared or default admin accounts. Admin actions are the owner's, behind two-step sign-in, and every one is written to the audit log.
+
+### Web
+- Jinja autoescaping stays on. Never mark user content as safe. Member-written text (rule actions, notes) is always escaped and never interpreted as HTML or as a template.
+- Every state-changing request carries a CSRF token and uses POST. GET never changes anything.
+- Headers on every response: a Content-Security-Policy that allows scripts and styles only from our own origin (so production uses a stylesheet and no inline scripts; the designs use inline styles only for portability), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `frame-ancestors 'none'`.
+- All input is validated by pydantic models at the edge: types, ranges, lengths. Reject, do not repair.
+- File uploads (positions as CSV): 1 MB limit, parsed as text with a strict schema, never executed, never stored in a web-served folder. CSV downloads prefix any cell starting with `=`, `+`, `-` or `@` so a spreadsheet cannot run it.
+- The server never fetches an address supplied by a user.
+- Error pages show a reference number, never a stack trace or a query.
+
+### Payments
+- Card details never touch our servers: use the payment provider's hosted checkout and customer portal (§0 decision 9). We store only the provider's customer id, the plan and its status.
+- Webhooks are verified by signature, handled idempotently and logged without card data. Plan status comes from the provider, not from the browser.
+
+### Brokerage and portfolio data (§9c)
+- Read-only access only. The client code has no order, transfer or instruction method at all, and a test proves it (§2 rule 11).
+- Tokens are encrypted with a key held outside the database, never logged, and revoked at the provider when the member disconnects.
+- Positions, balances, rule text and notes are encrypted at the field level as well as on disk. Store the minimum: no full account numbers, no names, no addresses.
+- Every call to a broker is written to an append-only audit log: who, when, which endpoint, result.
+
+### Personal data and privacy
+- Keep an inventory (`docs/data-inventory.md`): each item of personal data, why it is held, where, for how long, who can read it. Nothing is collected that is not on that list.
+- "Download my data" and "delete my account" work without contacting anyone (§12). Deletion removes the data within 30 days, including from backups as they roll over; invoices are kept as tax law requires and nothing else.
+- No advertising or third-party tracking scripts. Usage measurement is self-hosted and cookieless, with no personal data. The only cookie is the session.
+- Personal data never leaves production: no copies on a laptop, in a notebook, in a test fixture or in an issue.
+- Email: SPF, DKIM and DMARC are set up before the first send; every commercial email has the sender's name, a postal address and a one-click unsubscribe; consent and its wording are recorded (§14).
+- Transport is TLS 1.2 or newer everywhere, including between our own services.
+
+### Logs, monitoring and incidents
+- Application logs hold no personal data and are kept 90 days. The audit log (sign-ins, admin actions, broker calls, plan changes, data exports, deletions) is append-only and kept at least a year.
+- Alert the owner on: repeated failed sign-ins, any authorisation failure on personal data, a webhook signature failure, a secret-scan hit, a failed backup.
+- If personal data may have been exposed: stop the leak, tell the owner at once, write down what is known and when, and prepare the notices the law requires (§14). `SECURITY.md` and `/.well-known/security.txt` say how to report a problem.
+
+### Before real users
+- Before any second user: the checks above, a privacy notice, and a written walk-through of the OWASP Top 10 against the app, kept in `reports/`.
+- Before billing is switched on: a review by an outside tester (§0 decision 12) and a restore test.
+
+---
+
+## 15c. Web, accessibility and API standards
+
+- **Accessibility.** WCAG 2.2 level AA. Semantic HTML first (headings in order, real buttons and links, labelled form fields, tables with header cells); everything works by keyboard with a visible focus ring; text contrast at least 4.5:1; nothing depends on colour alone (signs, words or shapes carry the meaning as well); respect `prefers-reduced-motion`. Every chart has a text summary and a link to its numbers as a table.
+- **Colour-blind readers and light use.** The coral and aqua pair is checked in simulated red-green colour blindness at the phase-5 gate; if two states cannot be told apart without colour, fix the design. A light theme is required for the Weekly brief and How it works (reading in daylight and printing) and follows `prefers-color-scheme` elsewhere once its tokens are approved by the owner.
+- **Browsers and sizes.** The last two versions of Chrome, Safari, Firefox and Edge; iOS Safari 16 and later. Layouts from 360 px to 1920 px with no sideways scrolling of the page (§12 phone rules).
+- **Words and numbers.** English, sentence case, the wording rules of §12. Times are Eastern and say so. Numbers use the formats in §12 (64.0; +1.75 /wk; 2026-11-06 in logs).
+- **Public pages** (home, how it works, evidence, weekly brief, past declines, pricing): a unique title and description, one canonical address, a sitemap entry, structured data where it fits. Account pages are marked `noindex`.
+- **API.** FastAPI under `/api/v1`. Every read takes `as_of` and goes through the same engine as the pages. Requests and responses are pydantic models; errors are `application/problem+json` with a stable `type`; lists are paginated; responses carry an `ETag`; requests are rate-limited. The OpenAPI document is generated and checked into `docs/`. Licensed raw values are never returned (§14).
+- **Email.** Table-based HTML with a plain-text part, tested in the major mail clients, charts as images with alt text.
+
+---
+
+## 15d. Operations and live monitoring
+- **v1 is single-user (the owner).** Owner's machine or one small VM; scheduled jobs in GitHub Actions; DuckDB + Parquet with a nightly copy to object storage; secrets only in environment variables or Actions secrets. Before any second user: everything under "Before real users" in §15b.
+- Every job writes a run record (start, end, rows, source status, code hash). Failures email the owner.
+- **Monitoring from launch**, reported monthly: (1) data drift: population stability index of each indicator's last 52 weeks against its training distribution, flagged above 0.25; (2) calibration drift: running live Brier and log loss against the range the backtest implies (CUSUM alarm); (3) jump check: a day-to-day score move above 8 points is held for a data-error check before it is published; (4) revision check: recompute the last 52 weeks with the latest vintages and report the gap to the as-published values; (5) baseline check: live score against the volatility-only estimate.
+- **Post-decline review** within 14 days of every 10% S&P 500 decline, and of every expired warning (§19.8).
+- Model changes only at the January refit (§10 protocol 7); every change goes in the public changelog (§12 screen 12).
+
+---
+
+## 18. How to work with the owner
+
+- Lead with results and evidence; flag weaknesses and failed tests plainly.
+- Disagree when the evidence says so; cite sources.
+- Before any irreversible or costly step (paid data, publishing, changing frozen rules), ask.
+- When a decision changes: edit the affected section in place (CLAUDE.md or the `spec/` file) **and** append a dated entry to `spec/decisions.md`.

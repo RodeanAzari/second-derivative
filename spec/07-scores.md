@@ -1,0 +1,58 @@
+# Second Derivative spec: Scores: categories, weights, calibration, read-outs, regime
+
+Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means section 9c wherever it lives (map in CLAUDE.md §0).
+
+## 7. Categories and starting weights
+
+Average indicators within a category first (available indicators only; equal weight among those with training grade A or B, half weight for C, zero for U, §10b.6), then combine categories. Weights (%) are priors; calibration may adjust within ±50% of each prior, never flip sign, never zero out a category.
+
+| Category (id) | Role | Correction Risk | Recession Risk | Bottoming | Rebound |
+|---|---|---|---|---|---|
+| Credit and financial conditions (`credit`) | trigger | 15 | 15 | 10 | 15 |
+| Liquidity, funding and the dollar (`liquidity`) | trigger | 5 | 5 | 5 | 5 |
+| Monetary policy, rates, inflation, energy (`monetary`) | trigger | 15 | 10 | 0 | 5 |
+| Valuation and capex (`valuation`) | vulnerability | 12 | 0 | 0 | 0 |
+| Earnings (`earnings`) | trigger | 8 | 5 | 0 | 5 |
+| Leverage, positioning and flows (`leverage`) | vulnerability | 15 | 0 | 10 | 15 |
+| Breadth and trend (`breadth`) | trigger | 12 | 0 | 25 | 35 |
+| Sentiment, volatility and options (`sentiment`) | vulnerability | 8 | 0 | 40 | 0 |
+| Theme stress, AI (`theme`) | vulnerability | 10 | 0 | 0 | 0 |
+| Macro and labor (`macro`) | trigger | 0 | 50 | 0 | 10 |
+| Consumer and global stress (`consumer_global`) | trigger | 0 | 15 | 0 | 0 |
+| Insiders (`insiders`) | confirmation | 0 | 0 | 10 | 10 |
+
+Twelve categories (changed 2026-11-10: liquidity and earnings were folded into credit and valuation in the weights table while the dashboard design already showed them as their own rows; they are now separate everywhere, and each column still sums to 100). Bear Risk uses the Correction Risk weights. Research-paper indicators (§8.3) and candidates (§8.4) are assigned to one of the twelve at pre-registration. "Role" drives the fragile-or-triggered read-out below; an indicator can override its category's role in its YAML.
+
+### Calibration
+- Raw composite = weighted average of category scores (0–100).
+- Convert to probability with a logistic regression fit on the training period against the score's label (§10). Report the calibration curve.
+- Scores with too few training events (Bottoming/Rebound) may use isotonic calibration or report a percentile instead of a probability — document the choice.
+
+### Trend metrics (every score)
+- Level smoothed with a 5-day mean (daily scores) or 4-week mean (weekly).
+- Δ4w, Δ13w; 13-week OLS slope (points/week); acceleration = slope now − slope 13 weeks ago.
+- Streak: consecutive weeks up/down.
+- Percentile vs all history, and vs the 12 months before each past top.
+
+### Score read-outs (computed for every score, stored weekly, shown on the score page)
+- **Normal level:** the score's base rate.
+- **Uncertainty band:** 80% band from the block bootstrap of the calibration fit (§10c M1), shown as "64 (57–70)".
+- **Coverage:** share of inputs present and fresh (§5 conventions).
+- **Why it moved:** the composite is a weighted average, so its change over any window splits exactly into category contributions (weight × change in category score) and, inside a category, indicator contributions. On the probability scale, contributions are rescaled to sum to the change in the published score. Show the top movers up and down.
+- **Fragile or triggered** (Correction and Bear Risk): two sub-scores, the weighted averages of the vulnerability categories and of the trigger categories, each as a percentile of its own history. Four states with one cut-off at the 70th percentile: calm (both below), fragile (only vulnerability at or above), triggered (only trigger at or above), fragile and triggered (both). Display only; the cut-offs are placeholders frozen with the regime thresholds, and the combination is tested as the candidate `meta_vuln_x_trigger`.
+- **Risk by horizon:** the same composite calibrated to the 1-, 3-, 6- and 12-month labels, constrained so the probability never falls as the horizon lengthens, each with its own normal level and its own Accuracy Score. A horizon graded below C is greyed out with "no proven skill at this horizon". Twelve months stays the headline.
+- **Market drawdown outlook:** the §9c scenario engine run on the S&P 500 itself (and on each sector): median, 1-in-4 and 1-in-10 worst drop over 12 months, next to the same figures in normal conditions. Built with the engine in phase 3c; graded as a distribution forecast (§10c.8).
+- **Model versus volatility:** the score next to the volatility-only estimate (`vol_touch_prob`), so a user sees what the model adds.
+- **Decline type:** from the analog engine (§9).
+
+### Regime state machine (`regime.yaml`; thresholds are placeholders until frozen; use hysteresis)
+Correction Risk's normal level is near 50, so when the thresholds are frozen express them relative to each score's normal level (for example "CRS at least 10 points above normal and rising"), not as the absolute numbers in this placeholder table.
+| State | Enter | Exit |
+|---|---|---|
+| Expansion | Rebound confirmed and CRS < 40 | CRS > 50 and rising 8+ weeks |
+| Late cycle | CRS > 50 and rising | S&P below 200-day for 10 days with credit widening |
+| Decline | Trend break confirmed by credit or breadth | BTS > 60 |
+| Capitulation | BTS > 60 | RBS > 60 → Recovery; or BTS < 40 → back to Decline (failed bottom) |
+| Recovery | RBS > 60 | Breadth and credit normal 13 weeks → Expansion |
+
+**See also §19.2** (`spec/19-product-features.md`): the empirical "when the score was here before" outcome tables, shown beside the model-based drawdown outlook and labelled separately.

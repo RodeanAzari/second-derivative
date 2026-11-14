@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Second Derivative · Sector</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;600;700;800&amp;family=Red+Hat+Text:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b1029;font-variant-numeric:tabular-nums}a{color:#5fe3cb;text-decoration:none}a:hover{text-decoration:underline}::placeholder{color:#7d86c2}input,select,textarea{background:#121a40 !important;color:#eef0ff !important;border-color:#4a55a8 !important}.sd-menu{display:none}.sd-menu summary{list-style:none;cursor:pointer}.sd-menu summary::-webkit-details-marker{display:none}.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px 48px}.g21{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:36px 48px}@media (max-width:1100px){.sd-nav,.sd-date{display:none !important}.sd-menu{display:block}}@media (max-width:960px){.g2,.g21,.g-hero{grid-template-columns:minmax(0,1fr) !important}}@media (max-width:520px){.d-word{font-size:16px !important}.sd-pill{display:none !important}}@media (max-width:760px){.rt-wrap{min-width:0 !important}.rt-head{display:none !important}.rt-row{grid-template-columns:1fr 1fr !important;gap:6px 14px !important}.rt-row>:first-child,.rt-row>.rt-full{grid-column:1/-1}.rt-row>[data-l]{display:block !important}.rt-row>[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:#a4abdc;font-weight:400;margin-bottom:2px}.rt-hide{display:none !important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b1029; color: #eef0ff; font-family: 'Red Hat Text', sans-serif; font-size: 14px">
+  <header style="border-bottom: 1px solid #232b5c">
+    <div style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; min-height: 60px; display: flex; align-items: center; gap: 12px 32px">
+      <a class="d-word" href="Instrument.dc.html" style="display: flex; align-items: center; gap: 10px; color: #eef0ff; font-family: 'Red Hat Display', sans-serif; font-weight: 700; font-size: 18px; white-space: nowrap; text-decoration: none"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 21 C 10 21, 13 7, 24 4" fill="none" stroke="#ff7a59" stroke-width="2.5" stroke-linecap="round"></path><line x1="13" y1="3" x2="13" y2="23" stroke="#a4abdc" stroke-width="1" stroke-dasharray="2 3"></line></svg>Second Derivative</a>
+      <nav class="sd-nav" aria-label="Main" style="display: flex; gap: 24px; font-size: 14px; white-space: nowrap"><a href="Instrument.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Dashboard</a><a href="Sector.dc.html" style="color: #eef0ff; font-weight: 600; padding: 8px 0; border-bottom: 2px solid #ff7a59">Sectors</a><a href="VolOutlook.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Volatility</a><a href="Portfolio.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Portfolio</a><a href="Analogs.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Analogs</a><a href="Brief.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Weekly brief</a><a href="Indicators.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Evidence</a></nav>
+      <div style="margin-left: auto; display: flex; align-items: center; gap: 16px; white-space: nowrap">
+        <span class="sd-date" role="group" aria-label="View" style="display: inline-flex; border: 1px solid #232b5c; font-size: 12px"><a href="PlainView.dc.html" style="padding: 4px 9px; color: #a4abdc; background: transparent">Plain</a><a href="Instrument.dc.html" style="padding: 4px 9px; color: #0b1029; background: #eef0ff">Full</a></span>
+        <span class="sd-pill" style="font-size: 12px; color: #ffd66b; border: 1px solid #6d5f2e; padding: 4px 8px; border-radius: 2px; font-family: 'Red Hat Mono', monospace">Late cycle</span>
+        <a class="sd-nav" href="Account.dc.html" style="color: #a4abdc; font-size: 14px; font-weight: 400">Account</a>
+        <details class="sd-menu" style="position: relative">
+          <summary style="font-weight: 600; font-size: 14px; color: #eef0ff; border: 1px solid #4a55a8; border-radius: 2px; padding: 0 14px; min-height: 44px; display: flex; align-items: center">Menu</summary>
+          <div style="position: absolute; right: 0; top: 50px; width: 250px; background: #121a40; border: 1px solid #232b5c; padding: 8px; display: flex; flex-direction: column; z-index: 10; font-size: 15px"><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Dashboard</span><a href="Instrument.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Today</a><a href="TimeMachine.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Time machine</a><a href="Calendar.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Data calendar</a><a href="Sector.dc.html" style="color: #eef0ff; background: #121a40; padding: 12px">Sectors</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Volatility</span><a href="VolOutlook.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Outlook</a><a href="VolLevels.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Level calculator</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Portfolio</span><a href="ModelPortfolios.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Model portfolios</a><a href="Portfolio.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">My portfolio</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Analogs</span><a href="Analogs.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Closest matches</a><a href="Declines.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Past declines</a><a href="Brief.dc.html" style="color: #eef0ff; background: transparent; padding: 12px">Weekly brief</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Evidence</span><a href="Indicators.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Indicators</a><a href="Backtest.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Backtest</a><a href="VolRecord.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Volatility record</a><a href="TrackRecord.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Live track record</a><a href="Graveyard.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Rejected indicators</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Account</span><a href="Account.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Plan and billing</a><a href="AlertSettings.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Alerts</a><a href="Rules.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">My rules</a></div>
+        </details>
+      </div>
+    </div>
+    <div style="border-top: 1px solid #232b5c">
+      <div style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 8px; padding-bottom: 8px; font-size: 13px; color: #a4abdc; font-family: 'Red Hat Mono', monospace">
+        <span>As of 2026-11-06 16:00 ET</span><span style="border-left: 1px solid #232b5c; padding-left: 14px">Model production-v1</span><span style="border-left: 1px solid #232b5c; padding-left: 14px">Coverage 94%, 121 of 133 inputs</span><span class="sd-date" style="border-left: 1px solid #232b5c; padding-left: 14px">S&amp;P 500 6,853, 6% below its high</span><span class="sd-date" style="border-left: 1px solid #232b5c; padding-left: 14px">Sample data</span>
+      </div>
+    </div>
+  </header>
+
+  <main style="max-width: 1320px; margin: 0 auto; padding: 24px 28px 28px; display: flex; flex-direction: column; gap: 20px">
+    <nav aria-label="Choose a sector" style="overflow-x: auto; margin: 0 -4px; padding: 0 4px 4px">
+      <div style="display: flex; gap: 6px; min-width: max-content">
+        <sc-for list="{{sectors}}" as="s" hint-placeholder-count="15">
+          <button type="button" onClick="{{s.pick}}" aria-pressed="{{s.pressed}}" style="display: inline-flex; align-items: center; gap: 8px; font: 500 13px 'Red Hat Text', sans-serif; color: {{s.chipText}}; background: {{s.chipBg}}; border: 1px solid {{s.chipBorder}}; border-radius: 2px; padding: 8px 12px; min-height: 38px; cursor: pointer; white-space: nowrap">
+            {{s.name}}<span style="font-weight: 700; font-size: 12px; color: {{s.numColor}}">{{s.crs}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </nav>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px">
+      <div style="max-width: 860px">
+        <p style="margin: 0 0 6px; font-size: 13px; color: #a4abdc"><a href="Sector.dc.html">Sectors</a> › {{cur.name}}</p>
+        <h1 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 30px; font-weight: 600">{{cur.name}}</h1>
+        <p style="margin: 6px 0 0; color: #c9cef2; font-size: 15px; line-height: 1.5">{{cur.summary}}</p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+        <sc-if value="{{cur.experimental}}" hint-placeholder-val="{{ true }}">
+          <span style="font-size: 12px; font-weight: 600; color: #ffd66b; background: #3a3524; padding: 6px 10px; border-radius: 2px">Experimental · short history</span>
+        </sc-if>
+        <span style="font-size: 12px; color: #a4abdc; background: #232b5c; padding: 6px 10px; border-radius: 2px">Sample data</span>
+      </div>
+    </div>
+
+    <section aria-label="Sector scores" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+      <sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
+        <article style="background: #0b1029; border: 1px solid {{c.border}}; border-radius: 2px; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+            <h2 style="margin: 0; font-size: 15px; font-weight: 600">{{c.name}}</h2>
+            <span style="font-size: 12px; font-weight: 600; color: {{c.chipText}}; background: {{c.chipBg}}; padding: 4px 9px; border-radius: 2px">{{c.chip}}</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 14px">
+            <svg viewBox="0 0 120 68" width="120" height="68" role="img" aria-label="{{c.name}} at {{c.level}} of 100">
+              <path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#232b5c" stroke-width="10" stroke-linecap="round"></path>
+              <path d="{{c.gauge}}" fill="none" stroke="{{c.color}}" stroke-width="10" stroke-linecap="round"></path>
+              <text x="60" y="58" text-anchor="middle" font-family="Red Hat Display, sans-serif" font-size="26" font-weight="700" fill="#eef0ff">{{c.level}}</text>
+            </svg>
+            <p style="margin: 0; font-size: 13px; line-height: 1.45; color: #c9cef2">{{c.def}}</p>
+          </div>
+          <p style="margin: 0; font-size: 13px; color: #a4abdc; border-top: 1px solid #1c2450; padding-top: 10px">{{c.note}}</p>
+        </article>
+      </sc-for>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px">
+      <section aria-label="Where the risk comes from" style="flex: 1 1 380px; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 16px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Where the risk comes from</h2>
+        <div style="display: flex; height: 18px; border-radius: 2px; overflow: hidden">
+          <span style="width: {{split.mW}}; background: #5fe3cb"></span>
+          <span style="width: {{split.gW}}; background: #5fe3cb"></span>
+          <span style="width: {{split.sW}}; background: #ff7a59"></span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px; font-size: 14px">
+          <span style="display: flex; align-items: center; gap: 8px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #5fe3cb"></span><b style="font-weight: 600">{{split.m}}%</b> market-wide drivers</span>
+          <span style="display: flex; align-items: center; gap: 8px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #5fe3cb"></span><b style="font-weight: 600">{{split.g}}%</b> sector trend, breadth, run-up and flows</span>
+          <span style="display: flex; align-items: center; gap: 8px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #ff7a59"></span><b style="font-weight: 600">{{split.s}}%</b> sector-specific indicators</span>
+        </div>
+        <h3 style="margin: 6px 0 0; font-size: 14px; font-weight: 600">How much market drivers matter here</h3>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <sc-for list="{{exposures}}" as="e" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 130px 1fr 72px; gap: 10px; align-items: center; font-size: 13px">
+              <span style="color: #c9cef2">{{e.label}}</span>
+              <span style="height: 8px; background: #1c2450; border-radius: 4px; overflow: hidden"><span style="display: block; height: 8px; width: {{e.w}}; background: {{e.color}}"></span></span>
+              <span style="font-weight: 600; color: {{e.textColor}}">{{e.level}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+
+      <section aria-label="Sector history" style="flex: 999 1 600px; min-width: 0; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+        <h2 style="margin: 0 0 14px; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Correction Risk and sector drawdown, 2 years</h2>
+        <svg viewBox="0 0 1000 280" style="width: 100%; height: auto; display: block" role="img" aria-label="Sector Correction Risk and drawdown over two years">
+          <rect x="0" y="150" width="1000" height="120" fill="#121a40"></rect>
+          <line x1="0" y1="{{warnY}}" x2="1000" y2="{{warnY}}" stroke="#ff7a59" stroke-width="1" stroke-dasharray="5 5"></line>
+          <line x1="0" y1="150" x2="1000" y2="150" stroke="#4a55a8" stroke-width="1"></line>
+          <path d="{{ddPath}}" fill="#1f4a5c" stroke="#5fe3cb" stroke-width="1.5"></path>
+          <path d="{{crsPath}}" fill="none" stroke="#ff7a59" stroke-width="2.5" stroke-linejoin="round"></path>
+          <text x="8" y="20" font-family="Red Hat Text, sans-serif" font-size="12" fill="#a4abdc">Correction Risk (0–100)</text>
+          <text x="8" y="168" font-family="Red Hat Text, sans-serif" font-size="12" fill="#a4abdc">Drawdown from high (0 to −40%)</text>
+        </svg>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; font-size: 13px; color: #a4abdc">
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 3px; background: #ff7a59; display: inline-block"></span>Sector Correction Risk</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; background: #1f4a5c; border-top: 1.5px solid #5fe3cb; display: inline-block"></span>Sector drawdown</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 0; border-top: 1px dashed #ff7a59; display: inline-block"></span>Warning level 50</span>
+          <span>Current drawdown: <b style="color: #eef0ff; font-weight: 600">{{cur.dd}}</b></span>
+        </div>
+      </section>
+    </div>
+
+    <section aria-label="Sector-specific indicators" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Indicators specific to {{cur.name}}</h2>
+        <a href="Indicators.dc.html" style="font-size: 13px; font-weight: 600; padding: 4px 0">All indicators for this sector</a>
+      </div>
+      <div style="overflow-x: auto">
+        <div style="min-width: 720px">
+          <div style="display: grid; grid-template-columns: 3fr 1.4fr 1.6fr 1fr; gap: 14px; padding: 10px 8px; font-size: 12px; font-weight: 600; color: #a4abdc; border-bottom: 1px solid #232b5c">
+            <span>Indicator</span><span>Reading</span><span>Percentile</span><span>Signal</span>
+          </div>
+          <sc-for list="{{inds}}" as="r" hint-placeholder-count="6">
+            <div style="display: grid; grid-template-columns: 3fr 1.4fr 1.6fr 1fr; gap: 14px; align-items: center; padding: 12px 8px; border-bottom: 1px solid #1c2450">
+              <span style="font-weight: 500">{{r.name}}</span>
+              <span style="font-weight: 600">{{r.reading}}</span>
+              <span style="display: flex; align-items: center; gap: 8px"><span style="flex: 1 1 auto; height: 6px; background: #232b5c; border-radius: 3px; overflow: hidden"><span style="display: block; height: 6px; width: {{r.pctW}}; background: {{r.bar}}"></span></span><span style="min-width: 26px; text-align: right">{{r.pct}}</span></span>
+              <span><span style="font-size: 12px; font-weight: 600; color: {{r.t}}; background: {{r.bg}}; padding: 4px 9px; border-radius: 2px">{{r.signal}}</span></span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="All sectors compared" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">All sectors, highest risk first</h2>
+        <span style="font-size: 13px; color: #a4abdc">Each sector's threshold is scaled to its own volatility · select a row to open it</span>
+      </div>
+      <div style="overflow-x: auto">
+        <div style="min-width: 860px">
+          <div style="display: grid; grid-template-columns: 2.2fr 1fr 1.8fr 0.9fr 1.3fr 1.1fr; gap: 14px; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #a4abdc; border-bottom: 1px solid #232b5c">
+            <span>Sector</span><span>Threshold</span><span>Correction Risk</span><span>13 wk</span><span>Relative Risk</span><span>Drawdown</span>
+          </div>
+          <sc-for list="{{ranked}}" as="s" hint-placeholder-count="15">
+            <button type="button" onClick="{{s.pick}}" style="display: grid; grid-template-columns: 2.2fr 1fr 1.8fr 0.9fr 1.3fr 1.1fr; gap: 14px; align-items: center; width: 100%; text-align: left; padding: 11px 12px; margin-top: 2px; border: 1px solid {{s.rowBorder}}; border-radius: 2px; background: {{s.rowBg}}; font: 400 14px 'Red Hat Text', sans-serif; color: #eef0ff; cursor: pointer">
+              <span style="font-weight: 600">{{s.name}}</span>
+              <span style="color: #c9cef2">{{s.th}}+</span>
+              <span style="display: flex; align-items: center; gap: 8px"><span style="flex: 1 1 auto; height: 6px; background: #232b5c; border-radius: 3px; overflow: hidden"><span style="display: block; height: 6px; width: {{s.crsW}}; background: {{s.numColor}}"></span></span><b style="font-weight: 600; min-width: 24px; text-align: right">{{s.crs}}</b></span>
+              <span style="color: {{s.dColor}}; font-weight: 600">{{s.d13}}</span>
+              <span>{{s.rel}}</span>
+              <span style="color: #c9cef2">{{s.dd}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="Closest sector analogs" style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 18px 22px">
+      <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Closest past episodes for this sector</h2>
+      <span style="color: #c9cef2">{{cur.analogs}}</span>
+      <a href="Analogs.dc.html" style="margin-left: auto; font-weight: 600; padding: 8px 0">Open sector analogs</a>
+    </section>
+
+    <footer style="padding: 8px 0 20px; text-align: center; font-size: 13px; color: #a4abdc">Not investment advice. Probabilities, not predictions. <a href="Method.dc.html" style="color: #a4abdc; text-decoration: underline">How it works</a></footer>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2100}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sel: 'ai_infra' }; }
+  renderVals() {
+    var self = this;
+    var D = [
+      ['ai_infra', 'AI infrastructure', 25, 78, 21, 71, 18, 4, '−19%', [35, 30, 35], true, 'Most of the risk is specific to AI: capex is outrunning cash flow, credit spreads on AI borrowers are widening and the run-up is extreme.', [88, 85, 15, 92, 40], '2000 internet hardware · 2022 semiconductors · Jul 2024 AI pullback',
+        [['Hyperscaler capex vs operating cash flow', '92%', 99, 'Warning'], ['Credit spreads on AI-infrastructure borrowers', 'Widening', 98, 'Warning'], ['AI basket run-up vs market, 2 years', '+118%', 97, 'Warning'], ['GPU rental prices, 3-month change', '−14%', 80, 'Watch'], ['Recent AI IPOs below offer price', '3 of 5', 85, 'Watch'], ['Policy: data-centre moratorium risk', 'Active', 95, 'Warning']]],
+      ['semis', 'Semiconductors', 20, 69, 15, 58, 15, 5, '−16%', [40, 30, 30], false, 'Chip demand is still growing but slowing, and the sector is losing leadership against the market.', [80, 70, 15, 85, 55], '2018 semiconductors · 2022 semiconductors · 2000 tech',
+        [['Global chip sales, 3-month yoy', '+22%, slowing', 70, 'Watch'], ['Korea chip exports yoy', '+9%', 60, 'Normal'], ['Memory contract prices, 3 months', '−6%', 75, 'Watch'], ['SOX vs S&P 500, 6-month strength', 'Breaking down', 82, 'Warning'], ['Chip inventory days', 'Rising', 65, 'Normal']]],
+      ['big_tech', 'Big Tech', 15, 66, 12, 52, 12, 6, '−13%', [45, 30, 25], false, 'Record concentration and thin free-cash-flow yields leave the largest companies exposed to the AI unwind.', [70, 85, 10, 88, 40], '2000 mega-cap tech · 2022 growth bear · 1973 Nifty Fifty',
+        [['Top-10 share of S&P 500', '41%', 99, 'Warning'], ['Free-cash-flow yield vs real 10-year', 'Below by 0.9 pp', 92, 'Warning'], ['Cloud revenue growth', 'Slowing', 60, 'Normal'], ['Hedge fund crowding (GVIP vs SPY)', 'High', 88, 'Watch'], ['Antitrust and regulatory actions', 'Quiet', 30, 'Normal']]],
+      ['utilities', 'Utilities', 10, 44, 9, 36, 8, 7, '−7%', [45, 25, 30], false, 'Usually defensive, but recent gains rode AI power demand, so an AI unwind and rising yields both hurt.', [40, 90, 30, 50, 25], '2022 rate shock · 1994 bond selloff',
+        [['AI power-demand premium in prices', 'High', 90, 'Warning'], ['10-year yield, 12-month change', '+0.9 pp', 80, 'Warning'], ['Natural gas price', 'Rising', 60, 'Normal'], ['Rate-case climate', 'Mixed', 45, 'Normal']]],
+      ['homebuilders', 'Homebuilders', 20, 55, 8, 47, 10, 6, '−12%', [50, 25, 25], false, 'High mortgage rates and rising unsold inventory weigh on builders.', [60, 92, 20, 45, 70], '2022 housing slowdown · 2006 housing top',
+        [['30-year mortgage rate', '7.3%', 88, 'Warning'], ['New-home months of supply', '9.1', 85, 'Warning'], ['Builder sentiment', 'Falling', 70, 'Watch'], ['Lumber costs', 'Stable', 40, 'Normal']]],
+      ['software', 'Software', 20, 52, 6, 44, 10, 8, '−11%', [45, 30, 25], false, 'Rising real yields and AI disruption of seat-based pricing are the main pressures.', [55, 88, 10, 60, 45], '2022 growth bear · 2000 software',
+        [['Real 10-year yield, 12-month change', '+0.4 pp', 78, 'Watch'], ['Net revenue retention, median', '108%', 55, 'Normal'], ['Customers cutting seats', 'Rising', 70, 'Watch'], ['Billings growth', 'Steady', 45, 'Normal']]],
+      ['retail_discretionary', 'Retail & discretionary', 15, 47, 5, 41, 9, 7, '−8%', [50, 25, 25], false, 'Higher gasoline prices and a thin savings cushion weigh on spending, though jobs remain solid.', [55, 60, 70, 40, 75], '2022 retail inventory glut · 2018 Q4',
+        [['Real retail sales, 3 months', 'Flat', 50, 'Normal'], ['Credit card delinquencies', 'Rising', 62, 'Watch'], ['Personal saving rate', 'Low', 75, 'Watch'], ['Gasoline prices', 'Rising', 68, 'Watch']]],
+      ['reits', 'Real estate (REITs)', 15, 46, 5, 38, 9, 7, '−9%', [50, 25, 25], false, 'Rates are the main pressure; office and data-centre REITs carry extra risk.', [65, 92, 15, 40, 50], '2022 rate shock · 2013 taper tantrum',
+        [['10-year yield level', '5.35% peak', 85, 'Warning'], ['Office vacancy', 'Near record', 80, 'Watch'], ['Data-centre REIT exposure to AI capex', 'High', 75, 'Watch']]],
+      ['industrials', 'Industrials & transports', 15, 41, 6, 33, 9, 8, '−7%', [55, 25, 20], false, 'Factory data are healthy; the risk is spill-over from AI data-centre construction.', [55, 50, 45, 45, 70], '2018 Q4 · 2011 slowdown',
+        [['ISM manufacturing', '54.5', 25, 'Normal'], ['Core capital goods orders', 'Rising', 40, 'Normal'], ['Freight shipments yoy', 'Flat', 55, 'Normal'], ['Data-centre construction (AI spill-over)', 'At risk', 80, 'Watch']]],
+      ['financials', 'Banks & financials', 15, 39, 4, 31, 9, 8, '−6%', [55, 25, 20], false, 'Banks look stable; watch private-credit and commercial real-estate stress.', [85, 45, 20, 40, 65], '2023 regional banks · 2011 euro crisis',
+        [['Yield curve, 10Y−3M', '+0.70 pp', 30, 'Normal'], ['Commercial real-estate delinquencies', 'Rising', 62, 'Watch'], ['Private-credit fund discounts', 'Widening', 78, 'Watch'], ['Deposit flows', 'Stable', 35, 'Normal']]],
+      ['metals_materials', 'Metals & materials', 15, 38, 3, 30, 9, 8, '−6%', [55, 25, 20], false, 'Industrial metals depend on global and Chinese demand, which is mixed rather than weak.', [55, 40, 40, 40, 70], '2015 China slowdown · 2011 commodities',
+        [['Copper price, 6 months', 'Flat', 50, 'Normal'], ['China manufacturing PMI', 'Below 50', 60, 'Watch'], ['Copper / gold ratio', 'Falling', 65, 'Watch']]],
+      ['energy', 'Energy', 20, 31, -4, 22, 8, 10, '−4%', [40, 25, 35], false, 'High oil prices from the Hormuz disruption support energy companies; the risk is a sudden supply release.', [45, 30, 90, 40, 55], '2008 oil top · 2014 OPEC supply shock',
+        [['WTI oil, 12-month change', '+38%', 20, 'Normal'], ['Futures curve', 'Backwardation', 25, 'Normal'], ['Crude inventories vs 5-year average', '−6%', 30, 'Normal'], ['Strait of Hormuz disruption', 'Ongoing', 30, 'Normal']]],
+      ['staples', 'Consumer staples', 10, 29, 1, 9, 9, 9, '−2%', [55, 20, 25], false, 'Staples are holding up as investors rotate to defensives; the main risk is rising yields.', [30, 70, 35, 30, 45], '1999 rotation into tech · 2022 rate shock',
+        [['Valuation premium vs S&P 500', 'Moderate', 60, 'Normal'], ['Food input-cost inflation', 'Easing', 45, 'Normal'], ['Volume growth', 'Slightly positive', 55, 'Normal'], ['10-year yield, 12-month change', '+0.9 pp', 70, 'Watch']]],
+      ['healthcare', 'Healthcare', 15, 27, 0, 14, 9, 9, '−3%', [55, 20, 25], false, 'Healthcare is behaving defensively; policy risk is the main watch item.', [35, 50, 15, 30, 35], '2016 drug-pricing scare · 1993 reform',
+        [['Drug-pricing and coverage policy', 'Pending', 65, 'Watch'], ['Insurer medical cost ratios', 'Stable', 55, 'Normal'], ['Biotech funding window', 'Open', 40, 'Normal']]],
+      ['precious_miners', 'Gold & silver miners', 25, 24, -2, 12, 9, 10, '−3%', [40, 25, 35], false, 'Miners have held up as gold rose; rising real yields and a stronger dollar are the risks.', [40, 75, 20, 70, 20], '2013 gold crash · 2008 liquidation',
+        [['Gold price, 12 months', '+21%', 25, 'Normal'], ['Real 10-year yield', 'Rising', 65, 'Watch'], ['Miners vs gold', 'In line', 45, 'Normal'], ['Speculative gold positioning (CFTC)', 'Crowded', 72, 'Watch']]]
+    ];
+    var sigc = { Warning: ['#ffa58c', '#372332', '#ff7a59'], Watch: ['#ffd66b', '#3a3524', '#ffd66b'], Normal: ['#c9cef2', '#1c2450', '#5fe3cb'] };
+    var colorFor = function (v) { return v >= 60 ? '#ff7a59' : (v >= 45 ? '#ffd66b' : '#5fe3cb'); };
+    var cur = D.filter(function (d) { return d[0] === self.state.sel; })[0] || D[0];
+    var sign = function (x) { return x > 0 ? '+' + x : (x < 0 ? '−' + Math.abs(x) : '0'); };
+    var mk = function (d) {
+      var on = d[0] === cur[0];
+      return { id: d[0], name: d[1], crs: d[3], crsW: d[3] + '%', th: d[2] + '%', d13: sign(d[4]), dColor: d[4] > 2 ? '#ff7a59' : '#c9cef2', rel: d[5], dd: d[8],
+        numColor: colorFor(d[3]), chipText: on ? '#0b1029' : '#eef0ff', chipBg: on ? '#5fe3cb' : '#0b1029', chipBorder: on ? '#5fe3cb' : '#232b5c', pressed: on ? 'true' : 'false',
+        rowBg: on ? '#161d45' : '#0b1029', rowBorder: on ? '#5fe3cb' : '#1c2450', pick: function () { self.setState({ sel: d[0] }); } };
+    };
+    var gauge = function (v) { var th = Math.PI * (1 - v / 100); return 'M12 60 A48 48 0 0 1 ' + (60 + 48 * Math.cos(th)).toFixed(1) + ' ' + (60 - 48 * Math.sin(th)).toFixed(1); };
+    var card = function (name, v, def, note, hot) {
+      var c = colorFor(v);
+      return { name: name, level: v, def: def, note: note, gauge: gauge(v), color: hot ? c : '#5fe3cb', border: hot && v >= 60 ? '#7a3f45' : '#232b5c',
+        chip: v >= 60 ? 'High' : (v >= 45 ? 'Elevated' : 'Normal'), chipText: v >= 60 ? '#ffa58c' : (v >= 45 ? '#ffd66b' : '#c9cef2'), chipBg: v >= 60 ? '#372332' : (v >= 45 ? '#3a3524' : '#1c2450') };
+    };
+    var N = 104, crsS = [], ddS = [];
+    for (var i = 0; i < N; i++) {
+      crsS.push(30 + 5 * Math.sin(i / 6 + cur[3]) + 2 * Math.sin(i / 2.2) + (i > 70 ? (i - 70) * (cur[4] / 13) : 0));
+      var dd = -3 - 2 * Math.abs(Math.sin(i / 5 + cur[2])) - (i > 96 ? (i - 96) * (parseFloat(cur[8].replace('−', '')) / 7) : 0);
+      ddS.push(dd);
+    }
+    var shift = cur[3] - crsS[N - 1]; crsS = crsS.map(function (v) { return Math.max(2, Math.min(98, v + shift)); });
+    var X = function (k) { return k * 1000 / (N - 1); };
+    var crsPath = crsS.map(function (v, k) { return (k ? 'L' : 'M') + X(k).toFixed(1) + ' ' + (140 - v * 1.25).toFixed(1); }).join(' ');
+    var ddPath = 'M0 150 ' + ddS.map(function (v, k) { return 'L' + X(k).toFixed(1) + ' ' + (150 - Math.max(-40, v) * 3).toFixed(1); }).join(' ') + ' L1000 150 Z';
+    var expLabels = ['Credit', 'Rates & real yields', 'Oil price', 'Positioning & crowding', 'Economy & jobs'];
+    var exposures = cur[12].map(function (v, k) {
+      var inverse = cur[0] === 'energy' && k === 2;
+      return { label: expLabels[k], w: v + '%', color: inverse ? '#5fe3cb' : '#5fe3cb', level: inverse ? 'Inverse' : (v >= 70 ? 'High' : (v >= 40 ? 'Medium' : 'Low')), textColor: inverse ? '#7fead6' : '#eef0ff' };
+    });
+    var ranked = D.slice().sort(function (a, b) { return b[3] - a[3]; }).map(mk);
+    return {
+      sectors: D.map(mk), ranked: ranked,
+      cur: { name: cur[1], summary: cur[11], experimental: cur[10], dd: cur[8], analogs: cur[13] },
+      cards: [
+        card('Correction Risk', cur[3], 'Chance of a ' + cur[2] + '%+ drop within 12 months (threshold scaled to this sector’s volatility).', 'Change over 13 weeks: ' + sign(cur[4]) + ' points', true),
+        card('Relative Risk', cur[5], 'Chance it trails the S&P 500 by 10+ points over 12 months.', 'Compares this sector with the whole market', true),
+        card('Bottoming', cur[6], 'If a drop is under way, chance the low is in or near.', 'Low until a selloff matures', false),
+        card('Rebound', cur[7], 'Chance a new uptrend is confirmed.', 'Low until a bottom forms', false)
+      ],
+      split: { m: cur[9][0], g: cur[9][1], s: cur[9][2], mW: cur[9][0] + '%', gW: cur[9][1] + '%', sW: cur[9][2] + '%' },
+      exposures: exposures,
+      inds: cur[14].map(function (r) { var c = sigc[r[3]]; return { name: r[0], reading: r[1], pct: r[2], pctW: r[2] + '%', signal: r[3], t: c[0], bg: c[1], bar: c[2] }; }),
+      crsPath: crsPath, ddPath: ddPath, warnY: (140 - 50 * 1.25).toFixed(1)
+    };
+  }
+}
+</script>
+</body>
+</html>

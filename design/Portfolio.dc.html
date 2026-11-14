@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Second Derivative · Portfolio risk</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;600;700;800&amp;family=Red+Hat+Text:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b1029;font-variant-numeric:tabular-nums}a{color:#5fe3cb;text-decoration:none}a:hover{text-decoration:underline}::placeholder{color:#7d86c2}input,select,textarea{background:#121a40 !important;color:#eef0ff !important;border-color:#4a55a8 !important}.sd-menu{display:none}.sd-menu summary{list-style:none;cursor:pointer}.sd-menu summary::-webkit-details-marker{display:none}.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px 48px}.g21{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:36px 48px}@media (max-width:1100px){.sd-nav,.sd-date{display:none !important}.sd-menu{display:block}}@media (max-width:960px){.g2,.g21,.g-hero{grid-template-columns:minmax(0,1fr) !important}}@media (max-width:520px){.d-word{font-size:16px !important}.sd-pill{display:none !important}}@media (max-width:760px){.rt-wrap{min-width:0 !important}.rt-head{display:none !important}.rt-row{grid-template-columns:1fr 1fr !important;gap:6px 14px !important}.rt-row>:first-child,.rt-row>.rt-full{grid-column:1/-1}.rt-row>[data-l]{display:block !important}.rt-row>[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:#a4abdc;font-weight:400;margin-bottom:2px}.rt-hide{display:none !important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b1029; color: #eef0ff; font-family: 'Red Hat Text', sans-serif; font-size: 14px">
+  <header style="border-bottom: 1px solid #232b5c">
+    <div style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; min-height: 60px; display: flex; align-items: center; gap: 12px 32px">
+      <a class="d-word" href="Instrument.dc.html" style="display: flex; align-items: center; gap: 10px; color: #eef0ff; font-family: 'Red Hat Display', sans-serif; font-weight: 700; font-size: 18px; white-space: nowrap; text-decoration: none"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 21 C 10 21, 13 7, 24 4" fill="none" stroke="#ff7a59" stroke-width="2.5" stroke-linecap="round"></path><line x1="13" y1="3" x2="13" y2="23" stroke="#a4abdc" stroke-width="1" stroke-dasharray="2 3"></line></svg>Second Derivative</a>
+      <nav class="sd-nav" aria-label="Main" style="display: flex; gap: 24px; font-size: 14px; white-space: nowrap"><a href="Instrument.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Dashboard</a><a href="Sector.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Sectors</a><a href="VolOutlook.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Volatility</a><a href="Portfolio.dc.html" style="color: #eef0ff; font-weight: 600; padding: 8px 0; border-bottom: 2px solid #ff7a59">Portfolio</a><a href="Analogs.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Analogs</a><a href="Brief.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Weekly brief</a><a href="Indicators.dc.html" style="color: #a4abdc; font-weight: 400; padding: 8px 0; border-bottom: 2px solid transparent">Evidence</a></nav>
+      <div style="margin-left: auto; display: flex; align-items: center; gap: 16px; white-space: nowrap">
+        <span class="sd-date" role="group" aria-label="View" style="display: inline-flex; border: 1px solid #232b5c; font-size: 12px"><a href="PlainView.dc.html" style="padding: 4px 9px; color: #a4abdc; background: transparent">Plain</a><a href="Instrument.dc.html" style="padding: 4px 9px; color: #0b1029; background: #eef0ff">Full</a></span>
+        <span class="sd-pill" style="font-size: 12px; color: #ffd66b; border: 1px solid #6d5f2e; padding: 4px 8px; border-radius: 2px; font-family: 'Red Hat Mono', monospace">Late cycle</span>
+        <a class="sd-nav" href="Account.dc.html" style="color: #a4abdc; font-size: 14px; font-weight: 400">Account</a>
+        <details class="sd-menu" style="position: relative">
+          <summary style="font-weight: 600; font-size: 14px; color: #eef0ff; border: 1px solid #4a55a8; border-radius: 2px; padding: 0 14px; min-height: 44px; display: flex; align-items: center">Menu</summary>
+          <div style="position: absolute; right: 0; top: 50px; width: 250px; background: #121a40; border: 1px solid #232b5c; padding: 8px; display: flex; flex-direction: column; z-index: 10; font-size: 15px"><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Dashboard</span><a href="Instrument.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Today</a><a href="TimeMachine.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Time machine</a><a href="Calendar.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Data calendar</a><a href="Sector.dc.html" style="color: #eef0ff; background: transparent; padding: 12px">Sectors</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Volatility</span><a href="VolOutlook.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Outlook</a><a href="VolLevels.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Level calculator</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Portfolio</span><a href="ModelPortfolios.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Model portfolios</a><a href="Portfolio.dc.html" style="color: #eef0ff; background: #121a40; padding: 12px 12px 12px 24px">My portfolio</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Analogs</span><a href="Analogs.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Closest matches</a><a href="Declines.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Past declines</a><a href="Brief.dc.html" style="color: #eef0ff; background: transparent; padding: 12px">Weekly brief</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Evidence</span><a href="Indicators.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Indicators</a><a href="Backtest.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Backtest</a><a href="VolRecord.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Volatility record</a><a href="TrackRecord.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Live track record</a><a href="Graveyard.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Rejected indicators</a><span style="padding: 10px 12px 2px; font-size: 13px; color: #a4abdc">Account</span><a href="Account.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Plan and billing</a><a href="AlertSettings.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">Alerts</a><a href="Rules.dc.html" style="color: #eef0ff; background: transparent; padding: 12px 12px 12px 24px">My rules</a></div>
+        </details>
+      </div>
+    </div>
+    <div style="border-top: 1px solid #232b5c">
+      <div style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 8px; padding-bottom: 8px; font-size: 13px; color: #a4abdc; font-family: 'Red Hat Mono', monospace">
+        <span>As of 2026-11-06 16:00 ET</span><span style="border-left: 1px solid #232b5c; padding-left: 14px">Model production-v1</span><span style="border-left: 1px solid #232b5c; padding-left: 14px">Coverage 94%, 121 of 133 inputs</span><span class="sd-date" style="border-left: 1px solid #232b5c; padding-left: 14px">S&amp;P 500 6,853, 6% below its high</span><span class="sd-date" style="border-left: 1px solid #232b5c; padding-left: 14px">Sample data</span>
+      </div>
+    </div><div style="border-top: 1px solid #232b5c"><nav aria-label="Portfolio" style="max-width: 1380px; margin: 0 auto; padding-left: 28px; padding-right: 28px; display: flex; overflow-x: auto; font-size: 14px"><a href="ModelPortfolios.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #a4abdc; font-weight: 400; border-bottom: 2px solid transparent">Model portfolios</a><a href="Portfolio.dc.html" style="padding: 11px 0; margin-right: 26px; white-space: nowrap; color: #eef0ff; font-weight: 600; border-bottom: 2px solid #ff7a59">My portfolio</a></nav></div>
+  </header>
+
+  <main style="max-width: 1320px; margin: 0 auto; padding: 28px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px">
+      <div style="max-width: 860px">
+        <h1 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 30px; font-weight: 600">Portfolio risk</h1>
+        <p style="margin: 6px 0 0; color: #c9cef2; font-size: 15px; line-height: 1.5">In a typical year this portfolio's worst drop is about 19%; in a bad year (1 in 10) about 37%. A 27% Nasdaq fall would trigger forced liquidation, or 19% if the broker raises margin requirements.</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+        <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #7fead6; background: #123a45; padding: 7px 12px; border-radius: 2px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 50%; background: #5fe3cb"></span>Interactive Brokers ••••567 · read-only</span>
+        <button type="button" style="font: 600 13px 'Red Hat Text', sans-serif; color: #5fe3cb; background: #0b1029; border: 1px solid #4a55a8; border-radius: 2px; padding: 10px 14px; min-height: 44px">Import CSV instead</button>
+        <span style="font-size: 12px; color: #a4abdc; background: #232b5c; padding: 6px 10px; border-radius: 2px">Sample portfolio</span>
+      </div>
+    </div>
+
+    <section aria-label="Account summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px">
+      <sc-for list="{{summary}}" as="s" hint-placeholder-count="5">
+        <div style="background: #0b1029; border: 1px solid {{s.border}}; border-radius: 2px; padding: 18px"><span style="font-size: 13px; color: #a4abdc">{{s.label}}</span><br><b style="font-family: 'Red Hat Mono', monospace; font-size: 28px; font-weight: 500; color: {{s.color}}">{{s.value}}</b><br><span style="font-size: 13px; color: #a4abdc">{{s.sub}}</span></div>
+      </sc-for>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px">
+      <section aria-label="Drawdown outlook" style="flex: 999 1 640px; min-width: 0; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+        <h2 style="margin: 0 0 4px; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">How far could it fall?</h2>
+        <p style="margin: 0 0 14px; font-size: 13px; color: #a4abdc">Worst peak-to-trough drop of the whole portfolio within each period, from 10,000 simulated paths conditioned on today's scores. Shown up to 1 year: nothing in the system has proven skill beyond that.</p>
+        <svg viewBox="0 0 1000 300" style="width: 100%; height: auto; display: block" role="img" aria-label="Expected worst drop by horizon: median and bad-case ranges growing from 1 month to 1 year">
+          <sc-for list="{{grid}}" as="g" hint-placeholder-count="4"><line x1="60" y1="{{g.y}}" x2="990" y2="{{g.y}}" stroke="#1c2450"></line><text x="52" y="{{g.ty}}" text-anchor="end" font-family="Red Hat Text, sans-serif" font-size="12" fill="#a4abdc">{{g.label}}</text></sc-for>
+          <sc-for list="{{fan}}" as="f" hint-placeholder-count="4">
+            <line x1="{{f.cx}}" y1="{{f.yMed}}" x2="{{f.cx}}" y2="{{f.y95}}" stroke="#ff7a59" stroke-width="2"></line>
+            <rect x="{{f.x}}" y="{{f.yMed}}" width="72" height="{{f.hBox}}" rx="6" fill="#372332" stroke="#ff7a59" stroke-width="1.5"></rect>
+            <line x1="{{f.x}}" y1="{{f.yMed}}" x2="{{f.x2}}" y2="{{f.yMed}}" stroke="#eef0ff" stroke-width="3"></line>
+            <text x="{{f.cx}}" y="285" text-anchor="middle" font-family="Red Hat Text, sans-serif" font-size="13" font-weight="600" fill="#eef0ff">{{f.label}}</text>
+          </sc-for>
+        </svg>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 16px; font-size: 13px; color: #a4abdc">
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 3px; background: #eef0ff; display: inline-block"></span>Typical (median)</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; background: #372332; border: 1.5px solid #ff7a59; display: inline-block"></span>Typical to bad case (1 in 10)</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 2px; height: 12px; background: #ff7a59; display: inline-block"></span>Severe case (1 in 20)</span>
+        </div>
+        <div style="overflow-x: auto">
+          <table style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px">
+            <thead><tr style="text-align: left; font-size: 12px; color: #a4abdc">
+              <th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Period</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Typical worst drop</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Bad case (1 in 10)</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Severe (1 in 20)</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Chance of 20%+ drop</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Accuracy</th>
+            </tr></thead>
+            <tbody>
+              <sc-for list="{{fan}}" as="f" hint-placeholder-count="4">
+                <tr><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; font-weight: 600">{{f.label}}</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450">−{{f.med}}%</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; font-weight: 600; color: #ff7a59">−{{f.p90}}%</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450">−{{f.p95}}%</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450">{{f.p20}}%</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450"><span style="font-size: 12px; font-weight: 600; color: {{f.bt}}; background: {{f.bb}}; padding: 4px 9px; border-radius: 2px">{{f.basis}}</span></td></tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-label="Leverage and liquidation" style="flex: 1 1 360px; background: #0b1029; border: 1px solid #7a3f45; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Margin and liquidation</h2>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; justify-content: space-between; font-size: 13px"><span style="color: #c9cef2">Margin used</span><b style="font-weight: 600">79% of limit</b></div>
+          <span style="height: 10px; background: #1c2450; border-radius: 2px; overflow: hidden"><span style="display: block; width: 79%; height: 10px; background: #ff7a59"></span></span>
+          <span style="font-size: 12px; color: #a4abdc">Excess liquidity $88,000 · about 9 typical bad days of cushion</span>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px">
+          <thead><tr style="text-align: left; font-size: 12px; color: #a4abdc"><th style="padding: 8px 4px; border-bottom: 1px solid #232b5c; font-weight: 600">Fall that triggers…</th><th style="padding: 8px 4px; border-bottom: 1px solid #232b5c; font-weight: 600">Normal</th><th style="padding: 8px 4px; border-bottom: 1px solid #232b5c; font-weight: 600">If margin raised</th></tr></thead>
+          <tbody>
+            <tr><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450">Warning zone · Nasdaq</td><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450; font-weight: 600">−21%</td><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450; font-weight: 600">−14%</td></tr>
+            <tr><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450">Liquidation · Nasdaq</td><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450; font-weight: 600; color: #ff7a59">−27%</td><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450; font-weight: 600; color: #ff7a59">−19%</td></tr>
+            <tr><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450">Liquidation · S&amp;P 500</td><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450; font-weight: 600">−22%</td><td style="padding: 10px 4px; border-bottom: 1px solid #1c2450; font-weight: 600">−16%</td></tr>
+            <tr><td style="padding: 10px 4px">Liquidation · NVDA alone</td><td style="padding: 10px 4px; font-weight: 600">−58%</td><td style="padding: 10px 4px; font-weight: 600">−41%</td></tr>
+          </tbody>
+        </table>
+        <h3 style="margin: 4px 0 0; font-size: 14px; font-weight: 600">Chance of forced liquidation</h3>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{liq}}" as="l" hint-placeholder-count="4">
+            <div style="background: #2a1d33; border-radius: 2px; padding: 10px; text-align: center"><span style="font-size: 12px; color: #a4abdc">{{l.h}}</span><br><b style="font-family: 'Red Hat Mono', monospace; font-size: 22px; font-weight: 500">{{l.p}}</b><br><span style="font-size: 11px; color: #a4abdc">{{l.s}} if raised</span></div>
+          </sc-for>
+        </div>
+        <p style="margin: 0; font-size: 13px; color: #a4abdc; line-height: 1.5">Includes intraday moves: IBKR can liquidate in real time without a margin call. Your broker's own figures are authoritative.</p>
+      </section>
+    </div>
+
+    <section aria-label="Holdings" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">How each holding moves vs the market and its sector</h2>
+        <span style="font-size: 13px; color: #a4abdc">Beta 1.0 = moves with it · down-capture 150% = falls 1.5× as much in down weeks</span>
+      </div>
+      <div style="overflow-x: auto">
+        <div class="rt-wrap" style="min-width: 1180px">
+          <div class="rt-head" style="display: grid; grid-template-columns: 1.6fr 0.9fr 0.7fr 1.3fr 0.7fr 0.8fr 0.8fr 1.3fr 1.4fr 1fr; gap: 12px; padding: 10px 8px; font-size: 12px; font-weight: 600; color: #a4abdc; border-bottom: 1px solid #232b5c">
+            <span>Holding</span><span>Type</span><span>Weight</span><span>Sector / driver</span><span>Beta mkt</span><span>Beta sector</span><span>Crisis beta</span><span>Down-capture mkt / sector</span><span>Share of risk</span><span>Alone liquidates</span>
+          </div>
+          <sc-for list="{{holdings}}" as="h" hint-placeholder-count="10">
+            <div class="rt-row" style="display: grid; grid-template-columns: 1.6fr 0.9fr 0.7fr 1.3fr 0.7fr 0.8fr 0.8fr 1.3fr 1.4fr 1fr; gap: 12px; align-items: center; padding: 12px 8px; border-bottom: 1px solid #1c2450">
+              <span><b style="font-weight: 600">{{h.t}}</b><br><span style="font-size: 12px; color: #a4abdc">{{h.n}}</span></span>
+              <span class="rt-hide" style="color: #c9cef2">{{h.type}}</span>
+              <span data-l="Weight">{{h.w}}%</span>
+              <span class="rt-hide" style="color: #c9cef2">{{h.sec}}</span>
+              <span data-l="Beta vs market" style="font-weight: 600">{{h.bm}}</span>
+              <span class="rt-hide">{{h.bs}}</span>
+              <span data-l="Crisis beta" style="font-weight: 600; color: {{h.cbColor}}">{{h.cb}}</span>
+              <span class="rt-hide">{{h.dc}}</span>
+              <span data-l="Share of risk" style="display: flex; align-items: center; gap: 8px"><span class="rt-hide" style="flex: 1 1 auto; height: 6px; background: #232b5c; border-radius: 3px; overflow: hidden"><span style="display: block; height: 6px; width: {{h.rsW}}; background: #ff7a59"></span></span><span style="min-width: 32px; text-align: right">{{h.rs}}%</span></span>
+              <span data-l="Alone liquidates" style="color: #c9cef2">{{h.liq}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      <p style="margin: 12px 0 0; font-size: 13px; color: #a4abdc">NVDA, QQQ and MSFT fell 1.3–2.3× as much as the market in past selloffs and together carry 64% of this portfolio's risk. Bonds and gold miners have offset some losses in past declines, but not in 2022, when bonds and stocks fell together.</p>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px">
+      <section aria-label="Risk breakdown" style="flex: 1 1 420px; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">Where the risk comes from</h2>
+        <sc-for list="{{factors}}" as="f" hint-placeholder-count="6">
+          <div style="display: grid; grid-template-columns: 170px 1fr 44px; gap: 10px; align-items: center; font-size: 13px">
+            <span style="color: #c9cef2">{{f.name}}</span>
+            <span style="height: 10px; background: #1c2450; border-radius: 2px; overflow: hidden"><span style="display: block; height: 10px; width: {{f.w}}; background: {{f.c}}"></span></span>
+            <b style="font-weight: 600; text-align: right">{{f.v}}%</b>
+          </div>
+        </sc-for>
+        <p style="margin: 0; font-size: 13px; color: #c9cef2">Top 5 holdings = 81% of the portfolio's value. Effective number of independent bets: 3.2.</p>
+      </section>
+
+      <section aria-label="Stress replay" style="flex: 999 1 560px; min-width: 0; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+        <h2 style="margin: 0 0 12px; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">If past selloffs happened to today's portfolio</h2>
+        <div style="overflow-x: auto">
+          <table style="width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px">
+            <thead><tr style="text-align: left; font-size: 12px; color: #a4abdc"><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Episode</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Portfolio worst drop</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">Liquidated?</th><th style="padding: 10px 8px; border-bottom: 1px solid #232b5c; font-weight: 600">When</th></tr></thead>
+            <tbody>
+              <sc-for list="{{replay}}" as="r" hint-placeholder-count="6">
+                <tr><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; font-weight: 500">{{r.e}}</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450">{{r.dd}}</td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450"><span style="font-size: 12px; font-weight: 600; color: {{r.t}}; background: {{r.b}}; padding: 4px 9px; border-radius: 2px">{{r.liq}}</span></td><td style="padding: 11px 8px; border-bottom: 1px solid #1c2450; color: #c9cef2">{{r.when}}</td></tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section aria-label="Options you hold" style="background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 22px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px"><h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600; line-height: 1.2">Options you hold: chance each strike is touched</h2><span style="font-size: 13px; color: #a4abdc">S&amp;P 500 options only · closing basis · <a href="VolLevels.dc.html" style="color: #eef0ff; text-decoration: underline">level calculator</a></span></div>
+      <div style="overflow-x: auto"><table style="width: 100%; min-width: 820px; border-collapse: collapse; font-size: 14px"><thead><tr><th style="padding: 8px 10px; text-align: left; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Position</th><th style="padding: 8px 10px; text-align: left; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Expiry</th><th style="padding: 8px 10px; text-align: right; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Contracts</th><th style="padding: 8px 10px; text-align: right; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Strike from the last close</th><th style="padding: 8px 10px; text-align: right; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Touched before expiry, model</th><th style="padding: 8px 10px; text-align: right; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Priced by options</th><th style="padding: 8px 10px; text-align: right; font-weight: 500; font-size: 12px; color: #a4abdc; border-bottom: 1px solid #232b5c; white-space: nowrap">Change this week, points</th></tr></thead><tbody><tr><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; ">SPX 6,400 put, sold</td><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #c9cef2; font-weight: 400; ">2026-12-18</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">−2</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">−6.6%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">20%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">33%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">+5</td></tr><tr><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; ">SPX 7,250 call, sold</td><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #c9cef2; font-weight: 400; ">2026-12-18</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">−2</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">+5.8%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">26%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">39%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">−2</td></tr><tr><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; ">SPY 640 put, bought</td><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #c9cef2; font-weight: 400; ">2027-01-15</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">+10</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">−6.6%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">32%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">46%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">+6</td></tr><tr><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; ">NVDA 150 call, sold</td><td style="padding: 9px 10px; text-align: left; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #c9cef2; font-weight: 400; ">2026-11-20</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">−5</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">+8.2%</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">not covered</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace">not covered</td><td style="padding: 9px 10px; text-align: right; border-bottom: 1px solid #232b5c; white-space: nowrap; color: #eef0ff; font-weight: 400; font-family: 'Red Hat Mono', monospace"></td></tr></tbody></table></div>
+      <p style="margin: 12px 0 0; font-size: 13px; color: #a4abdc; line-height: 1.5">Read from your broker, read-only. The figures describe the index reaching the strike; they are not a view on whether to hold or close anything.</p>
+    </section>
+
+    <section aria-label="How accurate is this" style="display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; background: #0b1029; border: 1px solid #232b5c; border-radius: 2px; padding: 20px 22px">
+      <span style="display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 2px; background: #1b2456; color: #aebcff; font-family: 'Red Hat Display', sans-serif; font-size: 26px; font-weight: 700">B</span>
+      <div style="flex: 1 1 520px">
+        <h2 style="margin: 0; font-family: 'Red Hat Display', sans-serif; font-size: 18px; font-weight: 600">How accurate is this?</h2>
+        <p style="margin: 4px 0 0; font-size: 14px; color: #c9cef2; line-height: 1.5">Tested on 5,000 simulated portfolios started monthly from 2000 to 2026 using only data available at the time. The "bad case" drop was exceeded 11.2% of the time (target 10%; Kupiec p = 0.31). Liquidation chances were within 3 points of what happened. Grade B for every horizon from 1 month to 1 year.</p>
+      </div>
+      <a href="IndicatorDetail.dc.html" style="font-weight: 600; padding: 8px 0">Full scorecard and method</a>
+    </section>
+
+    <footer style="padding: 8px 0 20px; text-align: center; font-size: 13px; color: #a4abdc">Information only. Not investment advice. Broker margin rules can change without notice; your broker's own figures are authoritative. <a href="Method.dc.html" style="color: #a4abdc; text-decoration: underline">How it works</a></footer>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var Y = function (pct) { return 10 + pct / 50 * 250; };
+    var H = [['1 month', 6, 14, 18, 4, 'Grade B'], ['3 months', 10, 22, 28, 13, 'Grade B'], ['6 months', 14, 29, 35, 24, 'Grade B'], ['1 year', 19, 37, 44, 38, 'Grade B']];
+    var step = 930 / 4;
+    var fan = H.map(function (h, i) {
+      var cx = 60 + step * i + step / 2, cond = true;
+      return { label: h[0], med: h[1], p90: h[2], p95: h[3], p20: h[4], basis: h[5],
+        bt: cond ? '#aebcff' : '#ffd66b', bb: cond ? '#1b2456' : '#3a3524',
+        cx: cx.toFixed(1), x: (cx - 36).toFixed(1), x2: (cx + 36).toFixed(1),
+        yMed: Y(h[1]).toFixed(1), hBox: (Y(h[2]) - Y(h[1])).toFixed(1), y95: Y(h[3]).toFixed(1) };
+    });
+    var grid = [0, 10, 20, 30, 40, 50].map(function (v) { return { y: Y(v).toFixed(1), ty: (Y(v) + 4).toFixed(1), label: v === 0 ? '0%' : '−' + v + '%' }; });
+    var hold = [
+      ['NVDA', 'Nvidia', 'Stock', 22, 'AI infrastructure', '1.9', '1.1', '2.3', '185% / 104%', 24, '−58%'],
+      ['QQQ', 'Invesco QQQ', 'ETF', 28, 'Big Tech (look-through)', '1.2', '1.0', '1.4', '121% / 98%', 21, '−71%'],
+      ['MSFT', 'Microsoft', 'Stock', 20, 'Big Tech', '1.1', '0.9', '1.3', '112% / 95%', 19, '—'],
+      ['SMH', 'VanEck Semiconductor', 'ETF', 12, 'Semiconductors', '1.6', '1.0', '1.9', '160% / 100%', 12, '—'],
+      ['SHOP', 'Shopify', 'Stock', 10, 'Software', '1.8', '1.3', '2.2', '178% / 126%', 9, '—'],
+      ['BTC', 'Bitcoin (spot ETF)', 'Crypto', 8, 'Crypto factor', '1.6', '—', '2.1', '150% / —', 8, '—'],
+      ['RY', 'Royal Bank of Canada', 'Stock', 8, 'Banks & financials', '0.9', '1.0', '1.1', '92% / 101%', 3, '—'],
+      ['XLP', 'Consumer Staples ETF', 'ETF', 8, 'Consumer staples', '0.55', '1.0', '0.6', '58% / 100%', 1, '—'],
+      ['GDX', 'Gold miners ETF', 'ETF', 7, 'Gold & silver miners', '0.6', '1.0', '0.9', '64% / 100%', 1, '—'],
+      ['TLT', '20+ yr Treasury ETF', 'Bond ETF', 12, 'Rates (duration 16)', '−0.2', '—', '+0.3 (2022)', 'Rate-driven', 2, '—']
+    ];
+    var holdings = hold.map(function (h) {
+      var cb = parseFloat(h[7]);
+      return { t: h[0], n: h[1], type: h[2], w: h[3], sec: h[4], bm: h[5], bs: h[6], cb: h[7], cbColor: !isNaN(cb) && cb >= 1.5 ? '#ff7a59' : '#eef0ff', dc: h[8], rs: h[9], rsW: (h[9] * 3) + '%', liq: h[10] };
+    });
+    var fct = [['Market', 44, '#5fe3cb'], ['Sector: AI, semis, Big Tech', 24, '#ff7a59'], ['Individual companies', 13, '#b79cff'], ['Crypto', 9, '#f08cc8'], ['Interest rates', 6, '#5fe3cb'], ['Currency (USD vs CAD)', 4, '#8f97cf']];
+    var factors = fct.map(function (f) { return { name: f[0], v: f[1], w: (f[1] * 2) + '%', c: f[2] }; });
+    var yes = ['#ff9a9a', '#3d1f33'], no = ['#7fead6', '#123a45'];
+    var rp = [['1987 crash', '−41%', 'Yes', 'Day 1 (intraday)', yes], ['2000–02 dot-com bust', '−72%', 'Yes', 'Day 87', yes], ['2008 financial crisis', '−58%', 'Yes', 'Day 241', yes], ['2020 pandemic', '−39%', 'Yes', 'Day 17 (intraday)', yes], ['2022 inflation bear', '−44%', 'Yes', 'Day 162', yes], ['2025 tariff shock', '−26%', 'No', 'Cushion fell to 3%', no]];
+    return {
+      summary: [
+        { label: 'Net liquidation value', value: '$412,000', sub: 'CAD base · 10 holdings', border: '#232b5c', color: '#eef0ff' },
+        { label: 'Gross exposure', value: '1.35×', sub: 'margin loan $144,000', border: '#7a3f45', color: '#ff7a59' },
+        { label: 'Margin cushion', value: '21%', sub: 'excess liquidity ÷ net value', border: '#232b5c', color: '#eef0ff' },
+        { label: 'Bad-year drop (1 in 10)', value: '−37%', sub: 'typical year −19%', border: '#7a3f45', color: '#ff7a59' },
+        { label: 'Chance of liquidation, 1 year', value: '19%', sub: '28% if margin raised', border: '#7a3f45', color: '#ff7a59' }
+      ],
+      fan: fan, grid: grid,
+      liq: [{ h: '1 month', p: '2%', s: '4%' }, { h: '3 months', p: '7%', s: '12%' }, { h: '6 months', p: '12%', s: '19%' }, { h: '1 year', p: '19%', s: '28%' }],
+      holdings: holdings, factors: factors,
+      replay: rp.map(function (r) { return { e: r[0], dd: r[1], liq: r[2], when: r[3], t: r[4][0], b: r[4][1] }; })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+done 0.0 210
+done 0.5 416
+0.0 p_rot reject@5% 0.078 reject@1% 0.03 p<=min 0.02
+0.0 p_iaaft reject@5% 0.045 reject@1% 0.012 p<=min 0.005
+0.5 p_rot reject@5% 0.865 reject@1% 0.708 p<=min 0.672
+0.5 p_iaaft reject@5% 0.81 reject@1% 0.485 p<=min 0.298

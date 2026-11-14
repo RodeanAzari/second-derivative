@@ -1,0 +1,29 @@
+true AUC by signal level: {'0.0': 0.489, '0.25': 0.631, '0.5': 0.721, '0.75': 0.749}
+
+signal 0.0 (true AUC 0.489) runs=1000 median 10%-episodes in test=10
+  observed AUC median 0.505, 10-90% range 0.392-0.615
+  reject at 5%: naive Mann-Whitney 38.7% | Newey-West t>1.645 11.0% | NW t>3 1.7% | rotation 8.3% (1%: 4.0%)
+  bootstrap 2.5% lower bound below true AUC in 91.6% of runs (target 97.5%)
+  Accuracy Score [p10] median 0; p90 20; p95 35; p99 52; share>=25 7.4%, >=50 1.2%, >=70 0.1%
+  Accuracy Score [point] median 6; p90 42; p95 58; p99 74; share>=25 21.4%, >=50 7.0%, >=70 2.0%
+
+signal 0.25 (true AUC 0.631) runs=1000 median 10%-episodes in test=10
+  observed AUC median 0.620, 10-90% range 0.524-0.723
+  reject at 5%: naive Mann-Whitney 88.9% | Newey-West t>1.645 56.3% | NW t>3 22.8% | rotation 47.9% (1%: 31.6%)
+  bootstrap 2.5% lower bound below true AUC in 94.2% of runs (target 97.5%)
+  Accuracy Score [p10] median 22; p90 63; p95 74; p99 89; share>=25 48.0%, >=50 19.6%, >=70 7.0%
+  Accuracy Score [point] median 48; p90 88; p95 92; p99 97; share>=25 74.6%, >=50 48.4%, >=70 29.3%
+
+signal 0.5 (true AUC 0.721) runs=1000 median 10%-episodes in test=10
+  observed AUC median 0.709, 10-90% range 0.617-0.793
+  reject at 5%: naive Mann-Whitney 99.7% | Newey-West t>1.645 93.0% | NW t>3 69.7% | rotation 88.0% (1%: 73.8%)
+  bootstrap 2.5% lower bound below true AUC in 95.5% of runs (target 97.5%)
+  Accuracy Score [p10] median 60; p90 88; p95 91; p99 97; share>=25 89.2%, >=50 64.7%, >=70 36.4%
+  Accuracy Score [point] median 88; p90 96; p95 99; p99 100; share>=25 96.9%, >=50 89.6%, >=70 76.9%
+
+signal 0.75 (true AUC 0.749) runs=1000 median 10%-episodes in test=10
+  observed AUC median 0.746, 10-90% range 0.672-0.822
+  reject at 5%: naive Mann-Whitney 100.0% | Newey-West t>1.645 99.5% | NW t>3 91.6% | rotation 97.4% (1%: 90.1%)
+  bootstrap 2.5% lower bound below true AUC in 94.4% of runs (target 97.5%)
+  Accuracy Score [p10] median 79; p90 93; p95 95; p99 99; share>=25 98.1%, >=50 85.7%, >=70 63.9%
+  Accuracy Score [point] median 92; p90 99; p95 100; p99 100; share>=25 100.0%, >=50 97.6%, >=70 92.0%
