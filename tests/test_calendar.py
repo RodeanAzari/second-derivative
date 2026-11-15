@@ -35,6 +35,53 @@ def test_known_sessions(day: date, open_: bool) -> None:
     assert is_trading_day(day) is open_
 
 
+@pytest.mark.parametrize(
+    ("day", "open_"),
+    [
+        # Regular holidays before 1970, which exchange_calendars 4.13.3 drops on its own because
+        # pandas' holiday calendars start at 1970-01-01. Each matches Yahoo's S&P 500 dates.
+        (date(1929, 11, 28), False),  # Thanksgiving
+        (date(1950, 2, 22), False),  # Washington's Birthday
+        (date(1951, 10, 12), False),  # Columbus Day (observed until 1953)
+        (date(1952, 2, 12), False),  # Lincoln's Birthday (observed until 1953)
+        (date(1955, 11, 24), False),  # Thanksgiving
+        (date(1960, 12, 26), False),  # Christmas on a Sunday, observed Monday
+        (date(1964, 9, 7), False),  # Labor Day
+        (date(1965, 1, 1), False),  # New Year's Day
+        (date(1965, 7, 5), False),  # Independence Day on a Sunday, observed Monday
+        (date(1968, 11, 5), False),  # Election Day
+        (date(1969, 5, 30), False),  # Memorial Day
+        (date(1965, 12, 24), False),  # Christmas Eve: an ad hoc closure that year
+        (date(1965, 12, 23), True),  # an ordinary Thursday
+        (date(1969, 11, 26), True),  # the day before Thanksgiving
+    ],
+)
+def test_known_sessions_before_1970(day: date, open_: bool) -> None:
+    assert is_trading_day(day) is open_
+    assert (day in trading_days(day, day)) is open_
+
+
+def test_every_year_has_its_weekday_holidays() -> None:
+    # The NYSE closes on 7 or more weekdays every year in the calendar's range. A year with fewer
+    # means holidays were dropped, as happened before 1970 with exchange_calendars alone.
+    for year in range(CALENDAR_START.year + 1, CALENDAR_END.year + 1):
+        sessions = set(trading_days(date(year, 1, 1), date(year, 12, 31)))
+        weekdays = {
+            date(year, 1, 1) + timedelta(days=i)
+            for i in range(366)
+            if (date(year, 1, 1) + timedelta(days=i)).year == year
+            and (date(year, 1, 1) + timedelta(days=i)).weekday() < 5
+        }
+        assert len(weekdays - sessions) >= 7, year
+
+
+def test_weekly_grid_skips_pre_1970_holiday() -> None:
+    # Thanksgiving 1955 was Thursday 24 November; the Friday was a session.
+    assert weekly_grid(date(1955, 11, 21), date(1955, 11, 27)) == [date(1955, 11, 25)]
+    # Christmas 1959 was a Friday, so that week ends on Thursday.
+    assert weekly_grid(date(1959, 12, 21), date(1959, 12, 27)) == [date(1959, 12, 24)]
+
+
 def test_trading_days_inclusive_and_skip_closures() -> None:
     assert trading_days(date(2001, 9, 10), date(2001, 9, 17)) == [
         date(2001, 9, 10),

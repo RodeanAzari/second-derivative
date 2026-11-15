@@ -17,8 +17,17 @@ CALENDAR_END = date(2040, 12, 31)
 
 
 @functools.cache
-def _nyse() -> xcals.ExchangeCalendar:
-    return xcals.get_calendar("XNYS", start=CALENDAR_START, end=CALENDAR_END)
+def _sessions() -> pd.DatetimeIndex:
+    nyse = xcals.get_calendar("XNYS", start=CALENDAR_START, end=CALENDAR_END)
+    # exchange_calendars (4.13.3) builds its sessions from a pandas HolidayCalendar without a
+    # start date, and pandas' AbstractHolidayCalendar defaults to 1970-01-01, so every regular
+    # holiday before 1970 is dropped. Its holiday rules are right; apply them over the full range.
+    regular = nyse.regular_holidays
+    if regular is None:
+        raise RuntimeError("XNYS calendar has no regular holidays")
+    holidays = regular.holidays(pd.Timestamp(CALENDAR_START), pd.Timestamp(CALENDAR_END))
+    sessions: pd.DatetimeIndex = nyse.sessions.difference(holidays)
+    return sessions
 
 
 def asof_cutoff(as_of: date) -> datetime:
@@ -42,14 +51,16 @@ def trading_days(start: date, end: date) -> list[date]:
     Note: the NYSE traded on some Saturdays before 1952; the calendar used here does not.
     """
     _check_range(start, end)
-    sessions = _nyse().sessions_in_range(pd.Timestamp(start), pd.Timestamp(end))
-    return [ts.date() for ts in sessions]
+    sessions = _sessions()
+    lo = sessions.searchsorted(pd.Timestamp(start), side="left")
+    hi = sessions.searchsorted(pd.Timestamp(end), side="right")
+    return [ts.date() for ts in sessions[lo:hi]]
 
 
 def is_trading_day(day: date) -> bool:
     """Return True if the NYSE was (or will be) open on `day`."""
     _check_range(day, day)
-    return bool(_nyse().is_session(pd.Timestamp(day)))
+    return pd.Timestamp(day) in _sessions()
 
 
 def weekly_grid(start: date, end: date) -> list[date]:
