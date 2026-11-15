@@ -9,6 +9,11 @@ dependencies = [
     "exchange-calendars>=4.13.3",
     "pandas>=3.1.1",
     "pydantic-settings>=2.16.3",
+    "python-calamine>=0.9.1",
+    "pyyaml>=6.0.3",
+    "requests>=2.34.2",
+    "structlog>=26.1.0",
+    "yfinance>=1.8.0",
 ]
 
 [project.scripts]
@@ -25,6 +30,8 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.5",
+    "types-pyyaml>=6.0.12.20261113",
+    "types-requests>=2.33.0.20261030",
 ]
 
 [build-system]
@@ -68,5 +75,5 @@ show_missing = true
 skip_covered = true
 
 [[tool.mypy.overrides]]
-module = ["exchange_calendars"]  # ships no type information
+module = ["exchange_calendars", "yfinance"]  # ship no type information
 ignore_missing_imports = true
