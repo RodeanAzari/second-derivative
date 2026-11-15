@@ -150,6 +150,32 @@ def asof(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> pd.Data
     )
 
 
+def stored_rows(con: duckdb.DuckDBPyConnection, series_id: str) -> pd.DataFrame:
+    """Return every stored row of one series, whatever its publication time.
+
+    For ingestion (to detect revisions) and data-health checks only: engine code reads through
+    `asof`. Columns: `period_date` (datetime64), `available_at` (New York time), `value`
+    (float64), `vintage` (datetime64, NaT when the publication time comes from a lag). Ordered by
+    period, then publication time.
+    """
+    frame = con.execute(
+        """
+        SELECT period_date, available_at, value, vintage
+        FROM observations WHERE series_id = ?
+        ORDER BY period_date, available_at
+        """,
+        [series_id],
+    ).df()
+    return pd.DataFrame(
+        {
+            "period_date": pd.to_datetime(frame["period_date"]).astype("datetime64[us]"),
+            "available_at": _ny(frame["available_at"]),
+            "value": frame["value"].astype("float64"),
+            "vintage": pd.to_datetime(frame["vintage"]).astype("datetime64[us]"),
+        }
+    )
+
+
 def _ny(naive_utc: pd.Series) -> pd.DatetimeIndex:
     stamps = pd.DatetimeIndex(pd.to_datetime(naive_utc).astype("datetime64[us]"))
     return stamps.tz_localize(UTC).tz_convert(NEW_YORK)

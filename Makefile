@@ -20,7 +20,8 @@ test:
 audit:
 	uv run pip-audit --skip-editable
 
+# peewee (a yfinance dependency) is MIT: its wheel ships the MIT text but no licence metadata.
 licences:
-	uv run pip-licenses --from=mixed --partial-match --ignore-packages second-derivative --allow-only "MIT;BSD;Apache;ISC;Python Software Foundation;PSF;MPL;Mozilla Public License 2.0"
+	uv run pip-licenses --from=mixed --partial-match --ignore-packages second-derivative peewee --allow-only "MIT;BSD;Apache;ISC;Python Software Foundation;PSF;MPL;Mozilla Public License 2.0"
 
 check: lint typecheck test audit licences

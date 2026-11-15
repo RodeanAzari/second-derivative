@@ -1,0 +1,69 @@
+# Publication lags and the list of datasets ingested (CLAUDE.md §5, §11; spec/decisions.md 2026-11-15).
+#
+# available_at for a period's first publication = period_date + lag_days, at 18:00 New York time
+# (so it counts for that date). period_date is the date the source gives the period: FRED and
+# Shiller monthly data use the first day of the month, FRED weekly data the last day of the week.
+#
+# FRED series: ALFRED vintages give the real publication date for every period after the series'
+# first vintage. The lag here is used only for periods already in that first vintage (history
+# from before ALFRED coverage), and the data-health check compares it with the delays seen in
+# real vintages. Every other source has no vintages: the lag applies to every period, and a later
+# change to a stored value is stored as a revision at the time we downloaded it.
+#
+# Lags err on the late side: a lag that is too short is look-ahead; one that is too long only
+# delays a value.
+
+datasets:
+  # --- FRED / ALFRED ---------------------------------------------------------------------------
+  - {source: fred, dataset: T10Y3M, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
+  - {source: fred, dataset: T10Y2Y, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
+  - {source: fred, dataset: DGS10, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
+  - {source: fred, dataset: DFII10, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
+  - {source: fred, dataset: DFF, frequency: daily, lag_days: 1, note: "NY Fed publishes the effective rate the next morning"}
+  - {source: fred, dataset: BAA10Y, frequency: daily, lag_days: 1, note: "Moody's Baa minus 10y, posted the next business day"}
+  - {source: fred, dataset: BAMLH0A0HYM2, frequency: daily, lag_days: 1, note: "ICE HY OAS; FRED serves a rolling 3 years only (CLAUDE.md §0 decision 2)"}
+  - {source: fred, dataset: DCOILWTICO, frequency: daily, lag_days: 1, note: "WTI spot settlement, public at the close"}
+  - {source: fred, dataset: VIXCLS, frequency: daily, lag_days: 1, note: "Cboe VIX close via FRED, posted the next business day"}
+  - {source: fred, dataset: GS10, frequency: monthly, lag_days: 35, note: "monthly average, out in the first days of the next month"}
+  - {source: fred, dataset: TB3MS, frequency: monthly, lag_days: 35, note: "monthly average, out in the first days of the next month"}
+  - {source: fred, dataset: FEDFUNDS, frequency: monthly, lag_days: 35, note: "monthly average, out in the first days of the next month"}
+  - {source: fred, dataset: BAA, frequency: monthly, lag_days: 35, note: "Moody's Baa monthly average, from 1919"}
+  - {source: fred, dataset: WTISPLC, frequency: monthly, lag_days: 45, note: "WTI monthly average, pre-1986 oil history"}
+  - {source: fred, dataset: CPIAUCSL, frequency: monthly, lag_days: 50, note: "BLS CPI, released mid next month"}
+  - {source: fred, dataset: PERMIT, frequency: monthly, lag_days: 50, note: "Census new residential construction, about the 17th of the next month"}
+  - {source: fred, dataset: TEMPHELPS, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
+  - {source: fred, dataset: SAHMREALTIME, frequency: monthly, lag_days: 40, note: "computed from the employment report"}
+  - {source: fred, dataset: IC4WSA, frequency: weekly, lag_days: 5, note: "week ending Saturday, released the next Thursday"}
+  - {source: fred, dataset: CCSA, frequency: weekly, lag_days: 12, note: "week ending Saturday, released the Thursday after next"}
+  - {source: fred, dataset: NFCI, frequency: weekly, lag_days: 5, note: "week ending Friday, released the next Wednesday; re-estimated weekly (lookahead_risk)"}
+  - {source: fred, dataset: USREC, frequency: monthly, lag_days: 640, note: "NBER dates, announced 4-21 months late; labels only, never a feature"}
+
+  # --- Prices (prototype only: Yahoo terms forbid commercial use, CLAUDE.md §0 decision 3) ----
+  - {source: yahoo, dataset: "^GSPC", frequency: daily, lag_days: 0, note: "S&P 500 open, high, low, close; public at the close"}
+  - {source: yahoo, dataset: "^IXIC", frequency: daily, lag_days: 0, note: "Nasdaq Composite open, high, low, close; public at the close"}
+
+  # --- Cboe volatility indices (closes; Cboe display terms) ------------------------------------
+  - {source: cboe, dataset: VIX, frequency: daily, lag_days: 0, note: "public at the close"}
+  - {source: cboe, dataset: VIX3M, frequency: daily, lag_days: 0, note: "public at the close"}
+  - {source: cboe, dataset: VIX9D, frequency: daily, lag_days: 0, note: "public at the close"}
+  - {source: cboe, dataset: VIX6M, frequency: daily, lag_days: 0, note: "public at the close"}
+  - {source: cboe, dataset: VIX1Y, frequency: daily, lag_days: 0, note: "public at the close"}
+  - {source: cboe, dataset: VVIX, frequency: daily, lag_days: 0, note: "public at the close"}
+  - {source: cboe, dataset: SKEW, frequency: daily, lag_days: 0, note: "public at the close"}
+
+  # --- Shiller ie_data.xls (one download, one dataset per column) -----------------------------
+  - {source: shiller, dataset: price, frequency: monthly, lag_days: 35, note: "monthly average close, complete after the month ends"}
+  - {source: shiller, dataset: gs10, frequency: monthly, lag_days: 35, note: "monthly long rate"}
+  - {source: shiller, dataset: cpi, frequency: monthly, lag_days: 50, note: "CPI, released mid next month"}
+  - {source: shiller, dataset: dividend, frequency: monthly, lag_days: 153, note: "4 months after the month ends (spec/11-data.md)"}
+  - {source: shiller, dataset: earnings, frequency: monthly, lag_days: 153, note: "4 months after the month ends (spec/11-data.md)"}
+  - {source: shiller, dataset: cape, frequency: monthly, lag_days: 153, note: "earnings-based, so the earnings lag"}
+
+  # --- Fed excess bond premium (whole history revises: lookahead_risk) ------------------------
+  - {source: fed_ebp, dataset: ebp, frequency: monthly, lag_days: 40, note: "about the 4th business day of the next month"}
+  - {source: fed_ebp, dataset: gz_spread, frequency: monthly, lag_days: 40, note: "about the 4th business day of the next month"}
+  - {source: fed_ebp, dataset: est_prob, frequency: monthly, lag_days: 40, note: "about the 4th business day of the next month"}
+
+  # --- Ken French Data Library (daily; updated about monthly with a lag) ----------------------
+  - {source: french, dataset: 49_Industry_Portfolios_daily, frequency: daily, lag_days: 75, note: "value-weighted returns, %; a day is public once its month is posted, up to ~45 days after the month ends"}
+  - {source: french, dataset: F-F_Research_Data_Factors_daily, frequency: daily, lag_days: 75, note: "Mkt-RF, SMB, HML, RF, %; same release as the industries"}

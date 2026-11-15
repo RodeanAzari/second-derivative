@@ -55,7 +55,7 @@ def test_migrations_apply_once(tmp_path: Path) -> None:
     con.close()
     con = connect(path)
     versions = con.execute("SELECT version FROM schema_migrations").fetchall()
-    assert versions == [(1,)]
+    assert versions == [(1,), (2,)]
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 
 ## 0. Status and open decisions (read first)
 
-**Status (2026-11-14):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Next: step 3, ingestion (§13 "Phase 1 work breakdown").
+**Status (2026-11-15):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Step 3 (ingestion) built: Yahoo, Cboe, Shiller and EBP ingested from real downloads; FRED/ALFRED waits for `FRED_API_KEY`, and Ken French is unreachable from the build machine, so `reports/data_readiness.md` is not complete yet. Known issue: the NYSE calendar lacks most holidays before 1970 (fix in its own pull request before step 4).
 
 **In this folder**
 | Path | What |
@@ -135,7 +135,7 @@ A system that turns about 130 market indicators and 160 sector indicators (plus 
 | Language | Python 3.11+ |
 | Packaging/env | `uv` (or poetry) with `pyproject.toml` |
 | Storage | DuckDB + Parquet to start; PostgreSQL/TimescaleDB later if needed |
-| Data access | `fredapi` / direct FRED & ALFRED API, `requests`, `pandas`, `yfinance` (prototype only), `pandas-datareader` (Ken French) |
+| Data access | `fredapi` / direct FRED & ALFRED API, `requests`, `pandas`, `yfinance` (prototype only); Ken French CSV zips read directly (no `pandas-datareader`) |
 | Math | pandas, NumPy, SciPy (Mahalanobis), statsmodels / scikit-learn (logistic calibration, PCA) |
 | DTW | `dtaidistance` or `tslearn` |
 | Scheduling | GitHub Actions (cron) or Prefect |
