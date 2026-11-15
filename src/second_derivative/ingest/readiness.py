@@ -190,10 +190,7 @@ def build_report(
         "",
         "Vintages: for FRED, periods dated by a real ALFRED vintage vs by the configured lag "
         "(history from before the series' first vintage holds the earliest value ALFRED has, "
-        "which may be revised). Gaps for daily series are counted against the NYSE calendar. "
-        "Known issue: the calendar (exchange_calendars) lacks most regular NYSE holidays before "
-        "1970, so daily 'missing' counts that reach back before 1970 include about 10 holidays "
-        "a year; a calendar fix follows in its own pull request.",
+        "which may be revised). Gaps for daily series are counted against the NYSE calendar.",
         "",
         "| Dataset | Freq | Lag (d) | Series | History | Periods | Vintages | Gaps | Age (d) "
         "| Status |",
