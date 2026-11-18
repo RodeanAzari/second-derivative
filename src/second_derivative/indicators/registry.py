@@ -1,0 +1,140 @@
+"""Load indicator YAMLs (`config/indicators/<id>.yaml`) and apply their transforms."""
+
+import csv
+from collections.abc import Mapping
+from pathlib import Path
+
+import pandas as pd
+import pydantic
+import yaml
+
+from second_derivative.errors import ConfigError
+from second_derivative.indicators import transforms as tf
+from second_derivative.indicators.schema import (
+    AboveMa,
+    Change,
+    CountInWindow,
+    Custom,
+    Detrend,
+    Distance,
+    Drawdown,
+    ExcessOver,
+    IndicatorSpec,
+    Level,
+    MaCrossCount,
+    SeriesRef,
+    Streak,
+    Transform,
+    TwoSeries,
+    WindowSpec,
+    Yoy,
+    ZScore,
+)
+
+INDICATOR_DIR = Path("config/indicators")
+REGISTRY_CSV = Path("research/indicator_registry.csv")
+
+
+def registry_ids(path: Path = REGISTRY_CSV) -> set[str]:
+    """Return every indicator id in the research registry."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        return {row["id"] for row in csv.DictReader(handle)}
+
+
+def _custom_functions(t: Transform) -> list[str]:
+    if isinstance(t, Custom):
+        return [t.function]
+    if isinstance(t, Streak | CountInWindow):
+        return _custom_functions(t.of)
+    return []
+
+
+def load_indicator(path: Path, known_ids: set[str]) -> IndicatorSpec:
+    """Return one validated indicator; any problem raises `ConfigError` naming the file."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        spec = IndicatorSpec.model_validate(raw)
+    except OSError as exc:
+        raise ConfigError(f"{path}: cannot read: {exc}") from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: not valid YAML: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+    if spec.id != path.stem:
+        raise ConfigError(f"{path}: id {spec.id!r} does not match the file name")
+    if spec.id not in known_ids:
+        raise ConfigError(f"{path}: id {spec.id!r} is not in {REGISTRY_CSV}")
+    missing = [name for name in _custom_functions(spec.transform) if name not in tf.CUSTOM]
+    if missing:
+        raise ConfigError(f"{path}: custom transform not implemented: {missing}")
+    return spec
+
+
+def load_indicators(
+    directory: Path = INDICATOR_DIR, registry: Path = REGISTRY_CSV
+) -> dict[str, IndicatorSpec]:
+    """Return every indicator in `directory`, keyed by id."""
+    known = registry_ids(registry)
+    specs = [load_indicator(p, known) for p in sorted(directory.glob("*.yaml"))]
+    return {s.id: s for s in specs}
+
+
+def series_key(ref: SeriesRef) -> str:
+    """Return the key under which a second input series is passed to `apply_transform`."""
+    return f"{ref.provider}:{ref.series}"
+
+
+def _window(w: WindowSpec) -> tf.Window:
+    return tf.Window(periods=w.periods, days=w.days)
+
+
+def apply_transform(
+    t: Transform, x: pd.Series, others: Mapping[str, pd.Series] | None = None
+) -> pd.Series:
+    """Return transform `t` of series `x`; `others` holds second inputs keyed by `series_key`."""
+    tf.check_series(x)
+    extra = others or {}
+
+    def other(ref: SeriesRef) -> pd.Series:
+        key = series_key(ref)
+        if key not in extra:
+            raise ConfigError(f"transform needs series {key!r}, which was not supplied")
+        return extra[key]
+
+    if isinstance(t, Level):
+        return tf.level(x)
+    if isinstance(t, Change):
+        if t.type == "change":
+            return tf.change(x, _window(t.window))
+        return tf.pct_change(x, _window(t.window))
+    if isinstance(t, Yoy):
+        return tf.yoy(x)
+    if isinstance(t, Distance):
+        if t.type == "distance_from_rolling_min":
+            return tf.distance_from_rolling_min(x, _window(t.window), t.ratio)
+        return tf.distance_from_rolling_max(x, _window(t.window), t.ratio)
+    if isinstance(t, Drawdown):
+        return tf.drawdown(x, _window(t.window))
+    if isinstance(t, ZScore):
+        return tf.zscore_rolling(x, _window(t.window))
+    if isinstance(t, AboveMa):
+        return tf.above_ma(x, t.periods)
+    if isinstance(t, MaCrossCount):
+        return tf.ma_cross_count(x, t.periods, _window(t.window))
+    if isinstance(t, TwoSeries):
+        if t.type == "ratio":
+            return tf.ratio(x, other(t.other))
+        return tf.spread(x, other(t.other))
+    if isinstance(t, ExcessOver):
+        return tf.excess_over(x, other(t.other), _window(t.window))
+    if isinstance(t, Streak):
+        return tf.streak(apply_transform(t.of, x, others), t.negative)
+    if isinstance(t, CountInWindow):
+        inner = apply_transform(t.of, x, others)
+        return tf.count_in_window(inner, t.threshold, t.above, _window(t.window))
+    if isinstance(t, Detrend):
+        return tf.detrend(x, t.min_periods)
+    fn_custom = tf.CUSTOM.get(t.function)
+    if fn_custom is None:
+        raise ConfigError(f"custom transform not implemented: {t.function!r}")
+    return fn_custom(x, *[other(r) for r in t.others], **t.params)
