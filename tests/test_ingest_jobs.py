@@ -1,11 +1,12 @@
 """Jobs end to end with fake downloads: idempotent, raw files kept once, failures isolated."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
 import duckdb
+import pandas as pd
 import pytest
 import requests
 
@@ -116,19 +117,30 @@ def test_unknown_dataset_of_a_shared_file_is_an_error(
 # --- FRED ------------------------------------------------------------------------------------
 
 
-def fake_fred(pages: list[list[tuple[str, str, str]]]) -> object:
+def fake_fred(
+    pages: list[list[tuple[str, str, str]]],
+    vintages: Sequence[str] = (),
+    counts: Sequence[int] | None = None,
+) -> object:
+    """A stand-in for `get_bytes`: serves `vintages`, then `pages` in order, one per request.
+
+    `counts` is each response's `count` (rows in its request window); default: all rows.
+    """
     total = sum(len(p) for p in pages)
     seen: list[Mapping[str, str]] = []
 
-    def get(_session: requests.Session, _url: str, params: Mapping[str, str]) -> bytes:
+    def get(_session: requests.Session, url: str, params: Mapping[str, str]) -> bytes:
+        if url == fred.VINTAGE_DATES_URL:
+            return json.dumps({"count": len(vintages), "vintage_dates": list(vintages)}).encode()
         seen.append(params)
         rows = pages[len(seen) - 1]
         observations = [
             {"realtime_start": rt, "realtime_end": "9999-12-31", "date": d, "value": v}
             for d, rt, v in rows
         ]
+        count = total if counts is None else counts[len(seen) - 1]
         return json.dumps(
-            {"count": total, "offset": params["offset"], "observations": observations}
+            {"count": count, "offset": params["offset"], "observations": observations}
         ).encode()
 
     get.seen = seen  # type: ignore[attr-defined]  # test spy
@@ -143,6 +155,50 @@ def test_fred_fetch_pages_and_keeps_the_key_out_of_urls(monkeypatch: pytest.Monk
     assert [p["offset"] for p in getter.seen] == ["0", "1"]  # type: ignore[attr-defined]
     assert all("s3cret" not in p.url and "api_key" not in p.url for p in pages)
     assert pages[1].name == "CPIAUCSL_p1.json"
+
+
+def test_vintage_windows_hold_at_most_the_limit() -> None:
+    assert fred.vintage_windows([]) == [("1776-07-04", "9999-12-31")]
+    days = pd.date_range("2000-01-03", periods=2500, freq="D").strftime("%Y-%m-%d").tolist()
+    windows = fred.vintage_windows(days)
+    assert windows == [
+        ("1776-07-04", "2002-09-28"),  # the day before the 1,001st vintage (2002-09-29)
+        ("2002-09-29", "2005-06-24"),
+        ("2005-06-25", "9999-12-31"),
+    ]
+    for start, end in windows:
+        inside = [d for d in days if start <= d <= end]
+        assert 0 < len(inside) <= fred.MAX_VINTAGES_PER_REQUEST < 2000
+    assert len(fred.vintage_windows(days[:1000])) == 1
+    assert len(fred.vintage_windows(days[:1001])) == 2
+
+
+def test_fred_fetch_splits_many_vintages_and_merges_window_edges(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    days = pd.date_range("2010-01-01", periods=1500, freq="D").strftime("%Y-%m-%d").tolist()
+    edge = days[1000]
+    # Window 1 sees the first release; window 2 sees the same value again, clipped to its start,
+    # then a real revision.
+    getter = fake_fred(
+        [
+            [("2009-12-31", "2010-01-01", "5.0")],
+            [("2009-12-31", edge, "5.0"), ("2009-12-31", "2016-01-01", "5.5")],
+        ],
+        vintages=days,
+        counts=[1, 2],
+    )
+    monkeypatch.setattr(fred, "get_bytes", getter)
+    pages = fred.fetch(requests.Session(), "DGS10", "k")
+    windows = [(p["realtime_start"], p["realtime_end"]) for p in getter.seen]  # type: ignore[attr-defined]
+    assert windows == [("1776-07-04", days[999]), (edge, "9999-12-31")]
+    assert [p.name for p in pages] == ["DGS10_w0_p0.json", "DGS10_w1_p0.json"]
+    out = fred.parse([p.content for p in pages])
+    assert out["realtime_start"].tolist() == [
+        pd.Timestamp("2010-01-01"),
+        pd.Timestamp("2016-01-01"),
+    ]
+    assert out["value"].tolist() == [5.0, 5.5]
 
 
 def test_fred_without_key_is_a_config_error() -> None:
