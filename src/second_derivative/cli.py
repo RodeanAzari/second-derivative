@@ -14,6 +14,7 @@ from second_derivative.conventions.calendar import NEW_YORK
 from second_derivative.provenance import git_hash
 
 READINESS_REPORT = Path("reports/data_readiness.md")
+EVENTS_REPORT = Path("reports/events_v0.md")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--dataset", action="append", help="only this dataset (repeatable)")
 
     report = commands.add_parser("report", help="generate a report into reports/")
-    report.add_argument("name", choices=["data-readiness"])
+    report.add_argument("name", choices=["data-readiness", "events"])
     return parser
 
 
@@ -75,19 +76,33 @@ def _ingest(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
+    from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
     from second_derivative.ingest.readiness import build_report
     from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
     from second_derivative.store.schema import connect
 
     settings = Settings()
     con = connect(settings.data_dir / "second_derivative.duckdb")
     now = datetime.now(NEW_YORK)
-    text = build_report(con, load_datasets(), now.date(), now)
+    if args.name == "events":
+        snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+        inputs = ReportInputs(
+            spx=asof(con, "yahoo:^GSPC:close", now.date())["value"],
+            ndx=asof(con, "yahoo:^IXIC:close", now.date())["value"],
+            usrec=asof(con, "fred:USREC", now.date())["value"],
+            as_of=now.date(),
+            generated_at=now,
+            snapshot=str(snapshot[0]) if snapshot else "—",
+        )
+        path, text = EVENTS_REPORT, build_events_report(inputs)
+    else:
+        path, text = READINESS_REPORT, build_report(con, load_datasets(), now.date(), now)
     con.close()
-    READINESS_REPORT.parent.mkdir(parents=True, exist_ok=True)
-    READINESS_REPORT.write_text(text, encoding="utf-8")
-    print(f"wrote {READINESS_REPORT}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    print(f"wrote {path}")
     return 0
 
 
