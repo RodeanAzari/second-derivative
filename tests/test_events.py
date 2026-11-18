@@ -79,8 +79,8 @@ def test_episode_invariants(values: list[float]) -> None:
         inside = s[after & (s.index < e.recovery)] if e.recovery is not None else s[after]
         assert (inside < e.peak_close).all()
         assert inside.min() == e.trough_close
-    for leg in swing_declines(s, reversal=0.05):
-        assert leg.depth >= 0.05 - 1e-9
+    for leg in swing_declines(s):
+        assert leg.depth >= 0.10 - 1e-9
         assert s[leg.peak : leg.trough].max() == leg.peak_close
         assert s[leg.peak : leg.trough].min() == leg.trough_close
 

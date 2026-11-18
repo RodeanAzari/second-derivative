@@ -76,8 +76,7 @@ def test_report_has_every_section() -> None:
         "## Base rates",
         "## NBER recession starts in the data",
         "## S&P 500 primary episodes, 5%+",
-        "## S&P 500 internal swings",
-        "## For owner review: S&P 500 down legs of a 10% zigzag",
+        "## S&P 500 internal swings (10% zigzag",
         "## S&P 500 grading windows",
         "## Nasdaq Composite primary episodes, 5%+",
     ):

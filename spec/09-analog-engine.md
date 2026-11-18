@@ -5,7 +5,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 ## 9. Analog engine
 
 ### Event library (built automatically from prices — never hand-picked)
-- Detect every peak-to-trough decline ≥5% in S&P 500 closes since 1950 (also run on Nasdaq Composite, MSCI World, KOSPI). Primary definition: an episode starts at a running high, includes the lowest close before price recovers to that high. Also record internal swings with a 5% zigzag for long bear markets.
+- Detect every peak-to-trough decline ≥5% in S&P 500 closes since 1950 (also run on Nasdaq Composite, MSCI World, KOSPI). Primary definition: an episode starts at a running high, includes the lowest close before price recovers to that high. Also record internal swings for long bear markets: the down legs of a zigzag that turns on a 10% move in closes (owner decision 2026-11-18; a 5% zigzag split 2008 into eleven legs and cut 2010 and 2011 short).
 - **Tiers:** pullback 5–10% (~40 since 1950), correction 10–20% (~25), bear 20%+ (~14). Yardeni counts ~40 10%+ declines since 1950; ~60 5%+ pullbacks from all-time highs.
 - **Near misses:** periods where CRS ≥ warning level for 13+ weeks with no 10% decline in the next 12 months (e.g., 1996–97, 2023–24). Generated after scores exist.
 - **Episode record:** peak/trough/recovery dates, depth, duration, recession flag, trigger tags (rate shock, credit, oil, theme bubble, exogenous shock, policy), and weekly history of all 4 scores + 12 category scores from 104 weeks before peak to 52 weeks after trough.

@@ -10,7 +10,12 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from second_derivative.analog.events import Decline, declines_from_highs, swing_declines
+from second_derivative.analog.events import (
+    SWING_REVERSAL,
+    Decline,
+    declines_from_highs,
+    swing_declines,
+)
 from second_derivative.backtest.labels import (
     BEAR,
     CORRECTION,
@@ -130,10 +135,12 @@ def build_events_report(inputs: ReportInputs) -> str:
     spx, ndx, usrec = inputs.spx, inputs.ndx, inputs.usrec
     spx_eps = declines_from_highs(spx, 0.05)
     ndx_eps = declines_from_highs(ndx, 0.05)
-    legs = [leg for leg in swing_declines(spx, 0.05) if leg.depth >= 0.10 - 1e-12]
     primary_keys = {(d.peak, d.trough) for d in spx_eps}
-    internal = [leg for leg in legs if (leg.peak, leg.trough) not in primary_keys]
-    legs10 = [leg for leg in swing_declines(spx, 0.10) if leg.depth >= 0.10 - 1e-12]
+    internal = [
+        leg
+        for leg in swing_declines(spx, SWING_REVERSAL)
+        if (leg.peak, leg.trough) not in primary_keys
+    ]
     labels = weekly_labels(inputs)
     starts = recession_starts(usrec)
     versions = ", ".join(f"{k} {v}" for k, v in library_versions().items())
@@ -171,9 +178,11 @@ def build_events_report(inputs: ReportInputs) -> str:
         "- **Episode (primary, spec/09):** from a close that is a new all-time high to the "
         "lowest close before the index closes at or above that high again. Depth is from "
         "the peak close. Tiers: pullback 5-10%, correction 10-20%, bear 20%+.",
-        "- **Internal swing:** a down leg of a 5% zigzag (turns on a 5% move in closes). "
-        "Listed when 10%+ deep and not itself a primary episode: declines inside a long bear "
-        "market, such as those after the 2007 high and before its 2013 recovery.",
+        "- **Internal swing:** a down leg of a 10% zigzag (turns only on a 10% move in "
+        "closes, so every leg is 10%+). Listed when not itself a primary episode: declines "
+        "inside a long bear market, such as 2010 and 2011 after the 2007 high and before its "
+        "2013 recovery. (Owner decision 2026-11-18: 10%, not spec/09's earlier 5%, which split "
+        "2008 into eleven legs and cut 2010 and 2011 short.)",
         "",
         "## Base rates (share of weekly dates with a positive label)",
         "",
@@ -190,18 +199,9 @@ def build_events_report(inputs: ReportInputs) -> str:
         "",
         *_decline_rows(spx_eps, usrec),
         "",
-        "## S&P 500 internal swings, 10%+ (inside a primary episode)",
+        "## S&P 500 internal swings (10% zigzag, inside a primary episode)",
         "",
         *_decline_rows(internal, usrec),
-        "",
-        "## For owner review: S&P 500 down legs of a 10% zigzag, 10%+",
-        "",
-        "Not the spec/09 definition. The 5% zigzag above splits long bear markets into many "
-        "short legs (eleven in 2008) and cuts 2010 and 2011 short at a 5% rebound. A zigzag "
-        "that turns only on a 10% move gives the depths usually quoted for the declines inside "
-        "long bear markets (2010 -16%, 2011 -19%).",
-        "",
-        *_decline_rows(legs10, usrec),
         "",
         "## S&P 500 grading windows for Bottoming and Rebound (10%+ primary episodes)",
         "",

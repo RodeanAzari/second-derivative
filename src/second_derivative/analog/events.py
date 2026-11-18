@@ -14,6 +14,8 @@ from second_derivative.errors import DataError
 # bear 20%+. A decline of exactly 10% is a correction.
 TIERS: tuple[tuple[str, float], ...] = (("bear", 0.20), ("correction", 0.10), ("pullback", 0.05))
 _TOL = 1e-12
+# Internal swings turn on a 10% move (owner decision 2026-11-18; spec/09).
+SWING_REVERSAL = 0.10
 
 
 def tier(depth: float) -> str | None:
@@ -84,7 +86,7 @@ def declines_from_highs(closes: pd.Series, min_depth: float = 0.05) -> list[Decl
     return [d for d in out if d.depth >= min_depth - _TOL]
 
 
-def swing_declines(closes: pd.Series, reversal: float = 0.05) -> list[Decline]:
+def swing_declines(closes: pd.Series, reversal: float = SWING_REVERSAL) -> list[Decline]:
     """Return the down legs of a zigzag that turns on `reversal` (a fraction) moves.
 
     A swing high is confirmed once the index closes `reversal` below it, and a swing low once it

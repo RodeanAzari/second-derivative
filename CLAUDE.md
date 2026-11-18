@@ -8,7 +8,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 
 ## 0. Status and open decisions (read first)
 
-**Status (2026-11-15):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Step 4 (labels, event library v0, `reports/events_v0.md`) built, awaiting owner review. Step 3 (ingestion) done: every configured source (FRED/ALFRED, Yahoo, Cboe, Shiller, EBP, Ken French) ingested from real downloads (2026-11-18) and `reports/data_readiness.md` regenerated; open item: the health check flags several publication lags as shorter than first-release delays seen in ALFRED (owner to review). The NYSE calendar now has its pre-1970 holidays (matches Yahoo's S&P 500 dates 1928–1974 exactly).
+**Status (2026-11-15):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Step 4 (labels, event library v0, `reports/events_v0.md`) done and reviewed by the owner (2026-11-18). Step 3 (ingestion) done: every configured source (FRED/ALFRED, Yahoo, Cboe, Shiller, EBP, Ken French) ingested from real downloads (2026-11-18) and `reports/data_readiness.md` regenerated; open item: the health check flags several publication lags as shorter than first-release delays seen in ALFRED (owner to review). The NYSE calendar now has its pre-1970 holidays (matches Yahoo's S&P 500 dates 1928–1974 exactly).
 
 **In this folder**
 | Path | What |
