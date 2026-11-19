@@ -1,0 +1,50 @@
+# vrp: pre-registered 2026-11-19 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: vrp
+name: Variance risk premium (VIX squared over 12 minus last month's realised variance)
+category: sentiment
+source:
+  provider: fred
+  series: VIXCLS
+  frequency: daily
+  vintages: true
+  publication_lag_days: 1
+  history_start: '1990-01-02'
+transform:
+  type: custom
+  function: variance_risk_premium
+  params:
+    window_days: 30
+  others:
+  - provider: prices
+    series: ^GSPC
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+  rebound: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: A high variance risk premium predicted high quarterly stock returns, over 15% of their
+  variation in 1990-2005.
+citation: Bollerslev, Tauchen & Zhou, RFS 2009 (5-minute returns there; daily returns here);
+  spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: vrp
+hypothesis: When investors pay a large premium for protection, fear is priced in and later
+  returns are higher; a higher premium = more Bottoming and Rebound (sign +1).
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

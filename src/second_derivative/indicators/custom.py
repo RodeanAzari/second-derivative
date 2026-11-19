@@ -3,10 +3,16 @@
 Like every transform, each uses only observations dated on or before t (tested).
 """
 
+import math
+
 import numpy as np
 import pandas as pd
 
+from second_derivative.errors import DataError
 from second_derivative.indicators.transforms import CUSTOM, Window, align, lagged, pct_change, yoy
+
+DAYS_PER_YEAR = 365.25
+TRADING_DAYS_PER_YEAR = 252
 
 
 def uninversion(x: pd.Series, y: pd.Series, min_inverted_days: int, within_days: int) -> pd.Series:
@@ -51,10 +57,282 @@ def excess_cape_yield(cape: pd.Series, gs10: pd.Series, cpi: pd.Series) -> pd.Se
     return 100.0 / cape - real
 
 
+def _positions_back(dates: pd.DatetimeIndex, months: int) -> np.ndarray:
+    """Return, for each date, the position of the last date on or before it minus `months`
+    calendar months (-1 when that is before the first date)."""
+    targets = dates - pd.DateOffset(months=months)
+    return np.asarray(dates.searchsorted(targets, side="right")) - 1
+
+
+def _take(values: np.ndarray, pos: np.ndarray) -> np.ndarray:
+    """Return values at positions, NaN where the position is -1."""
+    out = np.full(len(pos), np.nan)
+    ok = pos >= 0
+    out[ok] = values[pos[ok]]
+    return out
+
+
+def _hp_trend_last(y: np.ndarray, lam: float) -> float:
+    """Return the last point of the Hodrick-Prescott trend of y (the one-sided filter's value)."""
+    n = len(y)
+    d = np.zeros((n - 2, n))
+    for i in range(n - 2):
+        d[i, i : i + 3] = (1.0, -2.0, 1.0)
+    trend = np.linalg.solve(np.eye(n) + lam * d.T @ d, y)
+    return float(trend[-1])
+
+
+def vol_paradox(x: pd.Series, lam: float, years: int, min_years: int) -> pd.Series:
+    """Return Danielsson, Valenzuela & Zer's (2018) "low volatility": how far annual volatility
+    sat below its trend, averaged over the last `years` annual points (annualised fraction).
+
+    At each date t: sigma(t) = standard deviation of the 12 monthly log returns ending at t,
+    times sqrt(12) (prices taken at t, t - 1 month, ... t - 12 months). The annual series
+    sigma(t), sigma(t - 12m), ... is detrended with a one-sided Hodrick-Prescott filter (the
+    filter run on data up to each point, keeping its last value; lambda = `lam`, 5000 in the
+    paper); low(t) = max(trend - sigma, 0). The value is the mean of low over t, t - 12m, ...
+    (`years` points). NaN until `min_years` annual points exist for every one of them.
+    Departures from the paper: a monthly-updated rolling year instead of July-June calendar
+    years, nominal price returns, no winsorising.
+    """
+    dates = pd.DatetimeIndex(x.index)
+    logp = np.log(x.to_numpy(dtype="float64"))
+    grid = np.column_stack([_take(logp, _positions_back(dates, k)) for k in range(13)])
+    rets = grid[:, :-1] - grid[:, 1:]
+    full = ~np.isnan(rets).any(axis=1)
+    sigma = np.full(len(dates), np.nan)
+    sigma[full] = rets[full].std(axis=1, ddof=1) * math.sqrt(12.0)
+    # The annual chain behind each date: positions of t, t - 12m, t - 24m, ...
+    chains = [np.arange(len(dates))]
+    while True:
+        back = _positions_back(dates, 12 * len(chains))
+        if (back < 0).all():
+            break
+        chains.append(back)
+    chain = np.column_stack(chains)  # column j = position of t - 12j months, or -1
+    trend = np.full(len(dates), np.nan)
+    for i in range(len(dates)):
+        pos = chain[i][chain[i] >= 0][::-1]  # oldest first
+        ys = sigma[pos]
+        valid = ~np.isnan(ys)
+        if not valid.any():
+            continue
+        first = int(np.argmax(valid))
+        ys = ys[first:]
+        if np.isnan(ys).any() or len(ys) < min_years:
+            continue
+        trend[i] = _hp_trend_last(ys, lam)
+    low = np.maximum(trend - sigma, 0.0)
+    low[np.isnan(trend) | np.isnan(sigma)] = np.nan
+    last = chain[:, :years] if chain.shape[1] >= years else None
+    out = np.full(len(dates), np.nan)
+    if last is not None:
+        lows = np.where(last >= 0, low[np.clip(last, 0, None)], np.nan)
+        ok = ~np.isnan(lows).any(axis=1)
+        out[ok] = lows[ok].mean(axis=1)
+    return pd.Series(out, index=x.index)
+
+
+def variance_risk_premium(vix: pd.Series, prices: pd.Series, window_days: int) -> pd.Series:
+    """Return Bollerslev, Tauchen & Zhou's (2009) variance risk premium in percent squared:
+    VIX^2 / 12 (implied variance for the next month) minus realised variance, the sum of squared
+    daily log returns (in percent) over the last `window_days` calendar days.
+
+    On VIX's dates; realised variance from prices dated on or before each. NaN until prices
+    cover a full window. The paper uses 5-minute returns; daily returns are the free stand-in.
+    """
+    dates = pd.DatetimeIndex(prices.index)
+    values = prices.to_numpy(dtype="float64")
+    r = pd.Series(100.0 * np.diff(np.log(values), prepend=np.nan), index=prices.index)
+    rv = (r * r).rolling(f"{window_days}D").sum()
+    if len(dates):
+        rv = rv.where(dates - pd.Timedelta(days=window_days) >= dates[0])
+    return vix * vix / 12.0 - align(rv.dropna(), pd.DatetimeIndex(vix.index))
+
+
+def _weighted_absorption(window: np.ndarray, weights: np.ndarray, fraction: float) -> float:
+    """Return the share of weighted return variance taken up by the top `fraction` of
+    eigenvectors (at least one)."""
+    mean = weights @ window
+    dev = window - mean
+    cov = (dev * weights[:, None]).T @ dev
+    eig = np.linalg.eigvalsh(cov)
+    total = float(eig.sum())
+    if total <= 0.0:
+        return float("nan")
+    n = max(1, round(fraction * window.shape[1]))
+    return float(eig[-n:].sum()) / total
+
+
+def absorption_shift(
+    panel: pd.DataFrame,
+    window: int,
+    half_life: float,
+    fraction: float,
+    min_assets: int,
+    short: int,
+    long: int,
+) -> pd.Series:
+    """Return Kritzman, Li, Page & Rigobon's (2011) standardised shift in the absorption ratio.
+
+    Absorption ratio at t: share of the variance of the panel's returns explained by the top
+    `fraction` of eigenvectors (1/5 in the paper), from an exponentially weighted covariance of
+    the last `window` observations (half-life `half_life` observations); only the series with
+    no missing value in that window take part, and at least `min_assets` must. The shift is
+    (mean of the last `short` ratios - mean of the last `long`) / standard deviation of the last
+    `long` (a z-score; 15 and 252 days in the paper). Unitless.
+    """
+    values = panel.to_numpy(dtype="float64")
+    age = np.arange(window - 1, -1, -1, dtype="float64")
+    weights = 0.5 ** (age / half_life)
+    weights /= weights.sum()
+    ratio = np.full(len(values), np.nan)
+    for i in range(window - 1, len(values)):
+        block = values[i - window + 1 : i + 1]
+        block = block[:, ~np.isnan(block).any(axis=0)]
+        if block.shape[1] >= min_assets:
+            ratio[i] = _weighted_absorption(block, weights, fraction)
+    ar = pd.Series(ratio, index=panel.index)
+    recent = ar.rolling(short, min_periods=short).mean()
+    base = ar.rolling(long, min_periods=long)
+    sd = base.std(ddof=1)
+    return ((recent - base.mean()) / sd).where(sd > 0)
+
+
+def _window_returns(log_wealth: np.ndarray, nans: np.ndarray, pos: np.ndarray) -> np.ndarray:
+    """Return compounded returns from the close at each row's `pos` to the row's close.
+
+    NaN where `pos` is -1 or where any return after the start, up to the row, is missing."""
+    rows = np.arange(log_wealth.shape[0])
+    start = np.clip(pos, 0, None)
+    out = np.expm1(log_wealth[rows] - log_wealth[start])
+    bad = (pos < 0)[:, None] | (nans[rows] - nans[start] > 0)
+    return np.where(bad, np.nan, out)
+
+
+def industry_runup(
+    panel: pd.DataFrame,
+    mkt_rf: pd.Series,
+    rf: pd.Series,
+    firms: pd.DataFrame,
+    short_years: int,
+    long_years: int,
+    long_min: float,
+    min_firms: int,
+) -> pd.Series:
+    """Return Greenwood, Shleifer & You's (2019) largest industry price run-up, a fraction.
+
+    For each industry (daily returns in percent, as the Ken French files give them): its
+    `short_years`-year compounded return, raw and net of the market's (Mkt-RF + RF), both
+    required to be high, so the industry's run-up is the smaller of the two. An industry counts
+    only if its `long_years`-year raw return is at least `long_min` (the paper's filter against
+    recoveries: 2 years, 5 years, 50%) and it holds at least `min_firms` firms (10 in the paper;
+    `firms` has one column per industry, its latest count on or before each date). The value
+    is the largest run-up among counting industries, floored at 0 (no qualifying run-up); the
+    paper's run-up threshold is 1.0 (100%). NaN where no industry has a full long window. The
+    paper's other characteristics (volatility, turnover, age, issuance) need stock-level data
+    and are not included.
+    """
+    missing = sorted(set(panel.columns) - set(firms.columns))
+    if missing:
+        raise DataError(f"industry_runup: no firm counts for {missing}")
+    dates = pd.DatetimeIndex(panel.index)
+    market = mkt_rf + align(rf, pd.DatetimeIndex(mkt_rf.index))
+    returns = panel.copy()
+    returns["__market__"] = align(market, dates)
+    rets = np.log1p(returns.to_numpy(dtype="float64") / 100.0)
+    nans = np.cumsum(np.isnan(rets), axis=0)
+    log_wealth = np.cumsum(np.nan_to_num(rets, nan=0.0), axis=0)
+    short_ret = _window_returns(log_wealth, nans, _positions_back(dates, 12 * short_years))
+    long_ret = _window_returns(log_wealth, nans, _positions_back(dates, 12 * long_years))
+    raw = short_ret[:, :-1]
+    net = raw - short_ret[:, -1:]
+    runup = np.minimum(raw, net)
+    count = np.column_stack([align(firms[c].dropna(), dates).to_numpy() for c in panel.columns])
+    with np.errstate(invalid="ignore"):
+        counts = (long_ret[:, :-1] >= long_min) & (count >= min_firms) & ~np.isnan(runup)
+    has_data = ~np.isnan(long_ret[:, :-1]).all(axis=1)
+    best = np.where(counts, runup, -np.inf).max(axis=1)
+    out = np.where(has_data, np.maximum(best, 0.0), np.nan)
+    return pd.Series(out, index=panel.index)
+
+
+def _norm_cdf(z: np.ndarray) -> np.ndarray:
+    return np.asarray(0.5 * (1.0 + np.vectorize(math.erf)(z / math.sqrt(2.0))), dtype="float64")
+
+
+def touch_probability(
+    drift: np.ndarray, vol: np.ndarray, depth: float, horizon_years: float
+) -> np.ndarray:
+    """Return the chance that a log price with annual drift `drift` and volatility `vol`
+    (Brownian motion) falls `depth` (a fraction, e.g. 0.10) below its start at any time within
+    `horizon_years` (reflection principle)."""
+    if not 0.0 < depth < 1.0:
+        raise DataError(f"depth must be between 0 and 1, got {depth}")
+    b = math.log(1.0 - depth)
+    s = vol * math.sqrt(horizon_years)
+    m = drift * horizon_years
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        p = _norm_cdf((b - m) / s) + np.exp(2.0 * drift * b / vol**2) * _norm_cdf((b + m) / s)
+    return np.asarray(np.clip(p, 0.0, 1.0), dtype="float64")
+
+
+def vol_touch_prob(
+    prices: pd.Series,
+    vix: pd.Series,
+    depth: float,
+    horizon_years: float,
+    ewma_lambda: float,
+    min_periods: int,
+    vix_max_age_days: int,
+) -> pd.Series:
+    """Return the volatility-only chance (0-1) that the index falls `depth` below today's close
+    within `horizon_years`, if log prices were Brownian motion with today's volatility and the
+    historical drift (research/final_pass_additions.md `vol_touch_prob`; the §10 baseline).
+
+    Volatility: VIX / 100 when a VIX value dated within `vix_max_age_days` calendar days on or
+    before t exists, else EWMA realised volatility (RiskMetrics, decay `ewma_lambda`, 252 trading
+    days a year). Drift: the annualised mean log return since the first price (calendar years).
+    NaN for the first `min_periods` prices.
+    """
+    dates = pd.DatetimeIndex(prices.index)
+    logp = np.log(prices.to_numpy(dtype="float64"))
+    r = np.diff(logp, prepend=np.nan)
+    var = np.full(len(r), np.nan)
+    level = np.nan
+    for i in range(1, len(r)):
+        sq = r[i] ** 2
+        level = sq if np.isnan(level) else ewma_lambda * level + (1.0 - ewma_lambda) * sq
+        var[i] = level
+    ewma_vol = np.sqrt(var * TRADING_DAYS_PER_YEAR)
+    vol = ewma_vol
+    if len(vix):
+        vdates = pd.DatetimeIndex(vix.index)
+        pos = np.asarray(vdates.searchsorted(dates, side="right")) - 1
+        seen = _take(vix.to_numpy(dtype="float64"), pos) / 100.0
+        when = _take(vdates.to_numpy(dtype="datetime64[ns]").astype("int64"), pos)
+        age_days = (dates.to_numpy(dtype="datetime64[ns]").astype("int64") - when) / 86_400e9
+        fresh = ~np.isnan(seen) & (age_days <= vix_max_age_days)
+        vol = np.where(fresh, seen, ewma_vol)
+    if len(dates) == 0:
+        return pd.Series(np.array([], dtype="float64"), index=prices.index)
+    years = np.asarray((dates - dates[0]).days, dtype="float64") / DAYS_PER_YEAR
+    drift = np.where(years > 0, (logp - logp[0]) / np.where(years > 0, years, 1.0), np.nan)
+    p = touch_probability(drift, vol, depth, horizon_years)
+    p[:min_periods] = np.nan
+    p[np.isnan(vol) | np.isnan(drift)] = np.nan
+    return pd.Series(p, index=prices.index)
+
+
 CUSTOM.update(
     {
         "uninversion": uninversion,
         "annualised_3m_minus_yoy": annualised_3m_minus_yoy,
         "excess_cape_yield": excess_cape_yield,
+        "vol_paradox": vol_paradox,
+        "variance_risk_premium": variance_risk_premium,
+        "absorption_shift": absorption_shift,
+        "industry_runup": industry_runup,
+        "vol_touch_prob": vol_touch_prob,
     }
 )

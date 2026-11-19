@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pydantic
 import pytest
 import yaml
 from hypothesis import given, settings
@@ -278,3 +279,47 @@ def test_repository_indicators_all_validate() -> None:
     # Every committed YAML passes the schema and registry checks (CLAUDE.md 15.3).
     specs = load_indicators()
     assert len(specs) >= 35
+
+
+PANEL = {"provider": "french", "series": "49_Industry_Portfolios_daily:*"}
+
+
+def panel_spec(transform: dict[str, Any], minus: dict[str, str] | None = None) -> dict[str, Any]:
+    data = copy.deepcopy(EXAMPLE)
+    data["source"].update({"provider": PANEL["provider"], "series": PANEL["series"]})
+    if minus is not None:
+        data["source"]["minus"] = minus
+    data["transform"] = transform
+    return data
+
+
+def test_panel_source_needs_a_custom_transform() -> None:
+    ok = IndicatorSpec.model_validate(panel_spec({"type": "custom", "function": "f"}))
+    assert SeriesRef.model_validate(PANEL).is_panel
+    assert ok.source.series.endswith(":*")
+    with pytest.raises(pydantic.ValidationError, match="panel"):
+        IndicatorSpec.model_validate(panel_spec({"type": "level"}))
+    with pytest.raises(pydantic.ValidationError, match="panel"):
+        IndicatorSpec.model_validate(
+            panel_spec({"type": "custom", "function": "f"}, {"provider": "fred", "series": "X"})
+        )
+
+
+def test_panels_reach_custom_transforms_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    frame = pd.DataFrame({"a": [1.0, 2.0], "b": [3.0, 5.0]}, index=s([0, 0]).index)
+
+    def row_sum(x: pd.DataFrame, y: pd.Series) -> pd.Series:
+        return x.sum(axis=1) + y
+
+    monkeypatch.setitem(tf.CUSTOM, "row_sum", row_sum)
+    spec = IndicatorSpec.model_validate(
+        panel_spec({"type": "custom", "function": "row_sum", "others": [OTHER]})
+    )
+    x = input_series(spec, {"french:49_Industry_Portfolios_daily:*": frame})
+    assert x is frame
+    np.testing.assert_allclose(apply_transform(spec.transform, x, {"fred:Y": s([1, 1])}), [5, 8])
+    with pytest.raises(ConfigError, match="panel"):
+        apply_transform(IndicatorSpec.model_validate(EXAMPLE).transform, frame)
+    two = IndicatorSpec.model_validate(broken("transform", {"type": "ratio", "other": OTHER}))
+    with pytest.raises(ConfigError, match="panel"):
+        apply_transform(two.transform, s([1, 2]), {"fred:Y": frame})

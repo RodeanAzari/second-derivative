@@ -30,13 +30,13 @@ Every indicator in §8 and §9b has a row and a stable id in `research/indicator
 | margin_surge | Margin debt yoy and excess over S&P yoy | FINRA (NYSE history pre-2010) | yoy; excess_over | CRS + ; BTS + when yoy < 0 | 1959 (NYSE) / 1997 (FINRA) |
 | spx_trend | S&P 500 vs 200-day MA, days below | prices (`^GSPC`) | above_ma; streak | CRS + (below); RBS + (reclaim) | 1928 |
 | spx_drawdown | Drawdown from 52w high | prices | drawdown | BTS + (deeper = later stage) | 1928 |
-| vol_paradox | Months realized vol far below long-run trend | prices | custom (Danielsson et al. 2018) | CRS + | 1928 |
+| vol_paradox | Months realized vol far below long-run trend | prices | custom (Danielsson et al. 2018): 12-month vol from monthly returns, one-sided HP trend (λ = 5000 on annual points), below-trend part averaged over 5 years | CRS + | 1928 (values from 1941) |
 | vix_level | VIX | FRED `VIXCLS` (VXO 1986+) | level | BTS + (≥40 panic) | 1990 |
 | vix_term | VIX / VIX3M | CBOE (`VIX3M`, formerly VXV) | ratio; flag >1.0, >1.2 | BTS + | 2007 |
-| vrp | Variance risk premium = VIX²/12 − realized var (monthly) | VIXCLS + prices | custom (Bollerslev et al. 2009) | BTS +, RBS + | 1990 |
+| vrp | Variance risk premium = VIX²/12 − realized var (monthly) | VIXCLS + prices | custom (Bollerslev et al. 2009); realised variance from daily returns over 30 calendar days | BTS +, RBS + | 1990 |
 | aaii_bears | AAII bears %, bull-bear spread | AAII (download) | level; flag bears >50% | BTS + ; CRS + when bulls extreme | 1987 |
 | absorption | Absorption ratio of industry returns (top 1/5 of eigenvectors) | Ken French daily industries | custom (Kritzman et al. 2011), use 15d vs 1y change | CRS + | 1926 |
-| industry_runup | Max industry 2y return net of market + vol/issuance/acceleration | Ken French 49 industries | custom (Greenwood, Shleifer & You 2019) | CRS +, Theme + | 1926 |
+| industry_runup | Max industry 2y return, raw and net of market (both must be high), among industries up 50%+ over 5y with 10+ firms | Ken French 49 industries (daily returns; monthly firm counts) | custom (Greenwood, Shleifer & You 2019). Their volatility, turnover, age and issuance need stock-level data and are not built; acceleration is not built yet | CRS +, Theme + | 1926 (values from 1931) |
 | permits | Building permits off 12m high | FRED `PERMIT` (ALFRED) | distance_from_rolling_max | RRS + | 1960 |
 | temp_help | Temp help employment yoy | FRED `TEMPHELPS` (ALFRED) | yoy | RRS + (falling) | 1990 |
 | labels | NBER recession dates | FRED `USREC` (labels only, not features) | — | — | 1854 |
