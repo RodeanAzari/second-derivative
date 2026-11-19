@@ -1,0 +1,42 @@
+# ust10_rise: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: ust10_rise
+name: 10-year Treasury yield, 12-month change
+category: monetary
+source:
+  provider: fred
+  series: DGS10
+  frequency: daily
+  vintages: true
+  publication_lag_days: 1
+  history_start: '1962-01-02'
+transform:
+  type: change
+  window:
+    days: 365
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Sharp rises in long yields have preceded equity declines (1987, 1994, 2018, 2022).
+citation: spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: long_rate
+hypothesis: A faster rise in long yields = more correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

@@ -9,6 +9,7 @@ import pydantic
 import yaml
 
 from second_derivative.errors import ConfigError
+from second_derivative.indicators import custom as _custom  # noqa: F401  # registers CUSTOM
 from second_derivative.indicators import transforms as tf
 from second_derivative.indicators.schema import (
     AboveMa,
@@ -82,6 +83,36 @@ def load_indicators(
 def series_key(ref: SeriesRef) -> str:
     """Return the key under which a second input series is passed to `apply_transform`."""
     return f"{ref.provider}:{ref.series}"
+
+
+# How a YAML provider maps onto the store's series ids (`config/publication_lags.yaml`).
+_STORE_PREFIX = {"fred": "fred", "alfred": "fred", "cboe": "cboe", "shiller": "shiller",
+                 "fed_ebp": "fed_ebp", "french": "french"}  # fmt: skip
+
+
+def store_series_id(ref: SeriesRef) -> str | None:
+    """Return the store's series id for a YAML series, or None if that source is not ingested.
+
+    Prices are Yahoo index closes (`prices` + `^GSPC` -> `yahoo:^GSPC:close`).
+    """
+    if ref.provider == "prices":
+        return f"yahoo:{ref.series}:close"
+    prefix = _STORE_PREFIX.get(ref.provider)
+    return f"{prefix}:{ref.series}" if prefix else None
+
+
+def input_series(spec: IndicatorSpec, data: Mapping[str, pd.Series]) -> pd.Series:
+    """Return the series an indicator's transform starts from: its source series, minus
+    `source.minus` (aligned to the source's dates) when given. `data` is keyed by `series_key`."""
+    refs = [SeriesRef(provider=spec.source.provider, series=spec.source.series)]
+    if spec.source.minus is not None:
+        refs.append(spec.source.minus)
+    missing = [series_key(r) for r in refs if series_key(r) not in data]
+    if missing:
+        raise ConfigError(f"{spec.id}: series not supplied: {missing}")
+    x = data[series_key(refs[0])]
+    tf.check_series(x, spec.id)
+    return tf.spread(x, data[series_key(refs[1])]) if len(refs) == 2 else x
 
 
 def _window(w: WindowSpec) -> tf.Window:

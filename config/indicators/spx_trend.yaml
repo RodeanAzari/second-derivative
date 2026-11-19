@@ -1,0 +1,50 @@
+# spx_trend: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: spx_trend
+name: S&P 500 vs its 200-day average
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: above_ma
+  periods: 200
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+  bear_risk: -1
+  rebound: 1
+sector_feeds: {}
+thresholds:
+- name: below
+  value: 0.0
+  unit: fraction
+  above: false
+  note: ''
+phase_tags:
+- top
+- decline
+- recovery
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Declines below the 200-day average mark weakening trends; reclaiming it marks recovery.
+citation: Faber (2007); spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: trend
+hypothesis: Further below the average = more correction risk (sign -1); further above = more rebound (sign
+  +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

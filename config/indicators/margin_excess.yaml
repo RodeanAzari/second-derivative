@@ -1,0 +1,45 @@
+# margin_excess: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: margin_excess
+name: Margin debt growth minus S&P 500 growth (12 months)
+category: leverage
+source:
+  provider: finra
+  series: margin_debt
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 25
+  history_start: '1959-01-01'
+transform:
+  type: excess_over
+  other:
+    provider: prices
+    series: ^GSPC
+  window:
+    days: 365
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Borrowing growing faster than prices signals leverage-driven buying.
+citation: spec/08 §8.1 (margin_surge, second quantity; owner decision 2026-11-18)
+license_note: ''
+status: mvp
+tier: A
+family: margin
+hypothesis: Margin debt outgrowing the index = more fragility (sign +1). Data not ingested yet.
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

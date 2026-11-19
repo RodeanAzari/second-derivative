@@ -1,0 +1,39 @@
+# temp_help: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: temp_help
+name: Temporary help employment, year-on-year
+category: macro
+source:
+  provider: fred
+  series: TEMPHELPS
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 40
+  history_start: '1990-01-01'
+transform:
+  type: yoy
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Firms cut temporary staff first when demand weakens.
+citation: spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: labor
+hypothesis: Falling temp employment = more recession risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

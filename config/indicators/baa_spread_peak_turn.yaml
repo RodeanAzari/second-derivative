@@ -1,0 +1,48 @@
+# baa_spread_peak_turn: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: baa_spread_peak_turn
+name: Moody's Baa minus 10-year Treasury below its 3-month high
+category: credit
+source:
+  provider: fred
+  series: BAA
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 35
+  history_start: '1953-04-01'
+  minus:
+    provider: fred
+    series: GS10
+transform:
+  type: distance_from_rolling_max
+  window:
+    days: 91
+  ratio: false
+scope: market
+sectors: []
+feeds:
+  bottoming: -1
+  rebound: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- bottom
+- recovery
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Free long-history stand-in for hy_oas_peak_turn.
+citation: spec/08 §8.1 (paragraph after the table)
+license_note: ''
+status: mvp
+tier: B
+family: baa_spread
+hypothesis: A spread falling from its recent high (more negative) = stress easing, more Bottoming and
+  Rebound (sign -1).
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

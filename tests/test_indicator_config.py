@@ -20,10 +20,12 @@ from second_derivative.indicators.normalize import (
 )
 from second_derivative.indicators.registry import (
     apply_transform,
+    input_series,
     load_indicator,
     load_indicators,
+    store_series_id,
 )
-from second_derivative.indicators.schema import IndicatorSpec
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef
 
 
 def s(values: list[float]) -> pd.Series:
@@ -184,7 +186,6 @@ def test_apply_transform_dispatches_and_nests() -> None:
     np.testing.assert_allclose(apply_transform(two.transform, x, {"fred:Y": y}), x - 1)
     with pytest.raises(ConfigError, match="not supplied"):
         apply_transform(two.transform, x)
-    assert tf.CUSTOM == {}  # customs arrive with the indicators that need them
 
 
 W = {"periods": 2}
@@ -245,3 +246,35 @@ def test_unreadable_and_bad_yaml(tmp_path: Path) -> None:
     bad.write_text("id: [unclosed", encoding="utf-8")
     with pytest.raises(ConfigError, match="not valid YAML"):
         load_indicator(bad, set())
+
+
+def test_input_series_subtracts_minus() -> None:
+    data = broken("source.minus", {"provider": "fred", "series": "GS10"})
+    data["source"]["series"] = "BAA"
+    data["source"]["provider"] = "fred"
+    spec = IndicatorSpec.model_validate(data)
+    baa, gs10 = s([7, 8, 9]), s([4, 4, 5])
+    out = input_series(spec, {"fred:BAA": baa, "fred:GS10": gs10})
+    np.testing.assert_allclose(out, [3, 4, 4])
+    with pytest.raises(ConfigError, match="not supplied"):
+        input_series(spec, {"fred:BAA": baa})
+    plain = IndicatorSpec.model_validate(EXAMPLE)
+    assert input_series(plain, {"alfred:IC4WSA": baa}) is baa
+
+
+@pytest.mark.parametrize(
+    ("provider", "series", "expected"),
+    [("fred", "T10Y3M", "fred:T10Y3M"), ("alfred", "IC4WSA", "fred:IC4WSA"),
+     ("prices", "^GSPC", "yahoo:^GSPC:close"), ("cboe", "VIX3M", "cboe:VIX3M"),
+     ("shiller", "cape", "shiller:cape"), ("fed_ebp", "ebp", "fed_ebp:ebp"),
+     ("aaii", "bearish", None), ("finra", "margin_debt", None)],
+)  # fmt: skip
+def test_store_series_id(provider: str, series: str, expected: str | None) -> None:
+    ref = SeriesRef.model_validate({"provider": provider, "series": series})
+    assert store_series_id(ref) == expected
+
+
+def test_repository_indicators_all_validate() -> None:
+    # Every committed YAML passes the schema and registry checks (CLAUDE.md 15.3).
+    specs = load_indicators()
+    assert len(specs) >= 35

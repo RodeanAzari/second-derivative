@@ -162,6 +162,9 @@ class Source(_Strict):
     vintages: bool
     publication_lag_days: int = Field(ge=0)
     history_start: date | None
+    minus: SeriesRef | None = Field(
+        default=None, description="input = series minus this one (aligned), before the transform"
+    )
 
 
 class Threshold(_Strict):

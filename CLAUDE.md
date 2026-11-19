@@ -8,7 +8,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 
 ## 0. Status and open decisions (read first)
 
-**Status (2026-11-15):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Step 4 (labels, event library v0, `reports/events_v0.md`) done and reviewed by the owner (2026-11-18). Step 3 (ingestion) done: every configured source (FRED/ALFRED, Yahoo, Cboe, Shiller, EBP, Ken French) ingested from real downloads (2026-11-18) and `reports/data_readiness.md` regenerated; open item: the health check flags several publication lags as shorter than first-release delays seen in ALFRED (owner to review). The NYSE calendar now has its pre-1970 holidays (matches Yahoo's S&P 500 dates 1928–1974 exactly).
+**Status (2026-11-15):** phase 1 steps 1 (scaffold) and 2 (store, `asof`, conventions) done. Step 4 (labels, event library v0, `reports/events_v0.md`) done and reviewed by the owner (2026-11-18). Step 5 parts 1–2 done: transforms, normalisation, loader, and 35 pre-registered indicator YAMLs in `config/indicators/`; part 3 (research-paper custom transforms: `vol_paradox`, `vrp`, `absorption`, `industry_runup`, `vol_touch_prob`) next. AAII and FINRA margin debt are not ingested yet. Step 3 (ingestion) done: every configured source (FRED/ALFRED, Yahoo, Cboe, Shiller, EBP, Ken French) ingested from real downloads (2026-11-18) and `reports/data_readiness.md` regenerated; open item: the health check flags several publication lags as shorter than first-release delays seen in ALFRED (owner to review). The NYSE calendar now has its pre-1970 holidays (matches Yahoo's S&P 500 dates 1928–1974 exactly).
 
 **In this folder**
 | Path | What |
@@ -16,7 +16,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 | `CLAUDE.md` | this file: rules, architecture, conventions, roadmap |
 | `spec/` | the detailed specification, one file per section (map below) |
 | `design/` | 42 page designs (35 pages, plus seven `*Public` files showing the free-to-read pages signed out) in the "Night chart A" style, professional edition of 2026-11-18 (visual spec only, §12; file names in its table): public pages (home, how it works, pricing, sign-up, onboarding, waitlist), dashboard (full and plain view, score detail, outcome tables, time machine, data calendar), sectors, volatility (outlook, level calculator), portfolio (model portfolios, my portfolio, before holdings), analogs (closest matches, past declines index and one page), weekly brief (web, email, post-decline review), evidence (6), account (plan and billing, alerts, my rules), and two build-reference sheets (`States.dc.html`, `Locked.dc.html`) |
-| `research/indicator_registry.csv` | every indicator in one table with a stable id: 647 rows = 133 core market indicators (§8.1–8.3) + 160 sector indicators (§9b) + 354 candidates (§8.4, including 7 negative controls) |
+| `research/indicator_registry.csv` | every indicator in one table with a stable id: 656 rows = 142 core market indicators (§8.1–8.3, including 9 variants split out on 2026-11-18) + 160 sector indicators (§9b) + 354 candidates (§8.4, including 7 negative controls) |
 | `research/candidate_indicators.md` / `.csv` | the 331-candidate basket (§8.4) |
 | `research/final_pass_additions.md` / `.csv` | 23 final-pass candidates (§8.4) |
 | `research/simulations/` | prototype calibration simulation (§10c.6) |
