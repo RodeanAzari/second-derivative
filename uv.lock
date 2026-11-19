@@ -2442,6 +2442,8 @@ dependencies = [
     { name = "python-calamine" },
     { name = "pyyaml" },
     { name = "requests" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "structlog" },
     { name = "yfinance" },
 ]
@@ -2471,6 +2473,7 @@ requires-dist = [
     { name = "python-calamine", specifier = ">=0.9.1" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "scipy", specifier = ">=1.17" },
     { name = "structlog", specifier = ">=26.1.0" },
     { name = "yfinance", specifier = ">=1.8.0" },
 ]
