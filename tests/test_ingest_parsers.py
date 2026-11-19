@@ -252,3 +252,35 @@ def test_fred_parse_errors() -> None:
         fred.parse([json.dumps({"error_code": 400, "error_message": "Bad Request."}).encode()])
     with pytest.raises(DataError, match="no observations"):
         fred.parse([fred_page([], count=0)])
+
+
+FRENCH_MONTHLY = """ This file was created using the 202609 CRSP database.
+ It contains value- and equal-weighted returns for 49 industry portfolios.
+
+  Average Value Weighted Returns -- Monthly
+       ,Agric,Food ,Soda
+192607,   2.37,   0.12, -99.99
+
+  Number of Firms in Portfolios
+       ,Agric,Food ,Soda
+192607,      5,     29,    0
+192608,      5,     30,  -99.99
+
+  Average Firm Size
+       ,Agric,Food ,Soda
+192607,   9.99,   9.99,   9.99
+"""
+
+
+def test_french_firm_counts_table_monthly() -> None:
+    out = files.parse_french_csv(FRENCH_MONTHLY, "49_Industry_Portfolios")
+    assert set(out) == {f"french:49_Industry_Portfolios:{c}" for c in ("Agric", "Food", "Soda")}
+    food = out["french:49_Industry_Portfolios:Food"]
+    assert food.tolist() == [29.0, 30.0]  # the firm counts, not the returns or the sizes
+    assert list(food.index) == [pd.Timestamp("1926-07-01"), pd.Timestamp("1926-08-01")]
+    assert out["french:49_Industry_Portfolios:Soda"].isna().tolist() == [False, True]
+
+
+def test_french_named_table_missing_is_an_error() -> None:
+    with pytest.raises(DataError, match="not found"):
+        files.parse_french_csv(FRENCH_INDUSTRIES, "49_Industry_Portfolios")

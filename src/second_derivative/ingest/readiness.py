@@ -58,7 +58,11 @@ READINESS_ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("AAII survey", (), "not in step 3 (§13); needed for `aaii_bears`"),
     (
         "Ken French industries",
-        ("french:49_Industry_Portfolios_daily:*", "french:F-F_Research_Data_Factors_daily:*"),
+        (
+            "french:49_Industry_Portfolios_daily:*",
+            "french:F-F_Research_Data_Factors_daily:*",
+            "french:49_Industry_Portfolios:*",
+        ),
         "",
     ),
     ("NBER recession dates", ("fred:USREC",), "labels only"),

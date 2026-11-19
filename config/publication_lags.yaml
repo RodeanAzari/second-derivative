@@ -67,3 +67,4 @@ datasets:
   # --- Ken French Data Library (daily; updated about monthly with a lag) ----------------------
   - {source: french, dataset: 49_Industry_Portfolios_daily, frequency: daily, lag_days: 75, note: "value-weighted returns, %; a day is public once its month is posted, up to ~45 days after the month ends"}
   - {source: french, dataset: F-F_Research_Data_Factors_daily, frequency: daily, lag_days: 75, note: "Mkt-RF, SMB, HML, RF, %; same release as the industries"}
+  - {source: french, dataset: 49_Industry_Portfolios, frequency: monthly, lag_days: 80, note: "number of firms per industry only (industry_runup's ten-firm rule); dated the month's first day, posted up to ~45 days after the month ends"}
