@@ -62,11 +62,20 @@ class WindowSpec(_Strict):
         return self
 
 
+PANEL_SUFFIX = ":*"
+
+
 class SeriesRef(_Strict):
-    """A second input series (ratio, spread, excess_over)."""
+    """A second input series (ratio, spread, excess_over). A series ending in ":*" is a panel:
+    every series of that dataset, as one frame (custom transforms only)."""
 
     provider: Provider
     series: str = Field(min_length=1)
+
+    @property
+    def is_panel(self) -> bool:
+        """Return True for a whole-dataset reference such as `49_Industry_Portfolios_daily:*`."""
+        return self.series.endswith(PANEL_SUFFIX)
 
 
 class Level(_Strict):
@@ -230,4 +239,8 @@ class IndicatorSpec(_Strict):
             raise ValueError("only sector_specific indicators list sectors")
         if (self.tier == "P") != (self.combination is not None):
             raise ValueError("tier P indicators, and only they, need a combination")
+        if self.source.series.endswith(PANEL_SUFFIX) and (
+            self.transform.type != "custom" or self.source.minus is not None
+        ):
+            raise ValueError("a panel source (series ending ':*') needs a custom transform")
         return self

@@ -1,0 +1,62 @@
+# industry_runup: pre-registered 2026-11-19 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: industry_runup
+name: Largest industry price run-up over two years, raw and net of the market
+category: theme
+source:
+  provider: french
+  series: 49_Industry_Portfolios_daily:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 75
+  history_start: '1926-07-01'
+transform:
+  type: custom
+  function: industry_runup
+  params:
+    short_years: 2
+    long_years: 5
+    long_min: 0.5
+    min_firms: 10
+  others:
+  - provider: french
+    series: F-F_Research_Data_Factors_daily:Mkt-RF
+  - provider: french
+    series: F-F_Research_Data_Factors_daily:RF
+  - provider: french
+    series: 49_Industry_Portfolios:*
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds:
+- name: runup
+  value: 1.0
+  unit: fraction
+  above: true
+  note: GSY's 100% two-year run-up, raw and net of the market
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Industries up 100%+ in two years, raw and net of the market, crashed (fell 40% within
+  two years) about half the time, rising to about 80% after 150% run-ups; run-ups did not predict
+  low average returns.
+citation: Greenwood, Shleifer & You, JFE 2019, sections II-III (40 US episodes 1928-2012; this
+  rule finds 40 on the French data to 2012-03); spec/08 §8.1
+license_note: 'Ken French Data Library: confirm commercial-use terms (spec/11).'
+status: mvp
+tier: A
+family: industry_runup
+hypothesis: A very large industry run-up is a bubble candidate whose crash can drag the market;
+  a larger run-up = more risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

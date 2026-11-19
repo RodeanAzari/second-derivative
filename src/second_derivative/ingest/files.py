@@ -190,37 +190,58 @@ def fetch_french(session: requests.Session, dataset: str) -> Download:
 
 
 _DATE8 = re.compile(r"^\d{8}$")
+_DATE6 = re.compile(r"^\d{6}$")
 FRENCH_MISSING = (-99.99, -999.0)
+# Files from which one named table is kept instead of the first (value-weighted) one.
+FRENCH_TABLES = {"49_Industry_Portfolios": "Number of Firms in Portfolios"}
 
 
-def parse_french_csv(text: str, dataset: str) -> Parsed:
-    """Return the first table of a French daily CSV as `french:<dataset>:<column>` (percent).
-
-    The first table of the industry files is the value-weighted one; the factor file has one.
-    Missing values (-99.99, -999) are dropped.
-    """
-    lines = text.splitlines()
+def _french_table_start(lines: list[str], dataset: str) -> int:
+    """Return the index of the first data row of the table this dataset keeps."""
+    title = FRENCH_TABLES.get(dataset)
+    if title is not None:
+        at = next((i for i, line in enumerate(lines) if line.strip() == title), None)
+        if at is None or at + 2 >= len(lines):
+            raise DataError(f"french:{dataset}: table {title!r} not found")
+        return at + 2
     start = next(
         (i for i, line in enumerate(lines) if _DATE8.match(line.split(",")[0].strip())), None
     )
     if start is None or start == 0:
         raise DataError(f"french:{dataset}: no daily table found")
-    title = " ".join(lines[max(0, start - 4) : start - 1])
-    if "Industry" in dataset and "Value Weighted" not in title:
+    heading = " ".join(lines[max(0, start - 4) : start - 1])
+    if "Industry" in dataset and "Value Weighted" not in heading:
         raise DataError(f"french:{dataset}: first table is not value-weighted")
+    return start
+
+
+def parse_french_csv(text: str, dataset: str) -> Parsed:
+    """Return one table of a French CSV as `french:<dataset>:<column>`.
+
+    By default the first table, which must be daily (the value-weighted returns of the industry
+    files, in percent; the factor file has one table). For datasets in `FRENCH_TABLES`, the
+    named table instead, daily or monthly; a monthly row (YYYYMM) is dated the month's first
+    day. Missing values (-99.99, -999) are dropped.
+    """
+    lines = text.splitlines()
+    start = _french_table_start(lines, dataset)
     columns = [c.strip() for c in lines[start - 1].split(",")][1:]
     if not columns or any(c == "" for c in columns):
         raise DataError(f"french:{dataset}: bad header line {lines[start - 1]!r}")
+    first = lines[start].split(",")[0].strip()
+    pattern, fmt = (_DATE6, "%Y%m") if _DATE6.match(first) else (_DATE8, "%Y%m%d")
     rows: list[list[str]] = []
     for line in lines[start:]:
         fields = [f.strip() for f in line.split(",")]
-        if not _DATE8.match(fields[0]):
+        if not pattern.match(fields[0]):
             break
         if len(fields) != len(columns) + 1:
             raise DataError(f"french:{dataset}: row has {len(fields)} fields: {line!r}")
         rows.append(fields)
+    if not rows:
+        raise DataError(f"french:{dataset}: the table has no rows")
     frame = pd.DataFrame(rows, columns=["date", *columns])
-    dates = pd.to_datetime(frame["date"], format="%Y%m%d")
+    dates = pd.to_datetime(frame["date"], format=fmt)
     out: Parsed = {}
     for column in columns:
         values = pd.to_numeric(frame[column], errors="raise").astype("float64")

@@ -1,0 +1,53 @@
+# vol_touch_prob: pre-registered 2026-11-19 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: vol_touch_prob
+name: Volatility-implied chance of a 10% drop within 12 months
+category: sentiment
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: vol_touch_prob
+  params:
+    depth: 0.10
+    horizon_years: 1.0
+    ewma_lambda: 0.94
+    min_periods: 252
+    vix_max_age_days: 5
+  others:
+  - provider: fred
+    series: VIXCLS
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Mechanical - a 10% drop within a year is more likely when volatility is high. It is the
+  volatility-only benchmark every Correction Risk input must beat (§10); the Bear Risk baseline
+  is the same function with depth 0.20.
+citation: research/final_pass_additions.md (vol_touch_prob); spec/10 §10 baselines
+license_note: ''
+status: mvp
+tier: A
+family: volatility
+hypothesis: Higher volatility, from VIX (1990 on) or EWMA realised volatility (before), makes a
+  10% drop within 12 months more likely (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

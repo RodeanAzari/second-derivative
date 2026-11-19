@@ -38,8 +38,8 @@ class Window:
         return pd.Timedelta(days=self.days)
 
 
-def check_series(x: pd.Series, name: str = "series") -> None:
-    """Raise `DataError` unless `x` is float-convertible, date-indexed, increasing and unique."""
+def check_series(x: pd.Series | pd.DataFrame, name: str = "series") -> None:
+    """Raise `DataError` unless `x` (a series or a panel) is date-indexed, increasing, unique."""
     if not isinstance(x.index, pd.DatetimeIndex):
         raise DataError(f"{name}: must be indexed by date")
     if not x.index.is_monotonic_increasing or x.index.has_duplicates:

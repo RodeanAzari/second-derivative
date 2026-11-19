@@ -1,0 +1,53 @@
+# absorption: pre-registered 2026-11-19 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: absorption
+name: Absorption ratio of industry returns, standardised 15-day shift
+category: breadth
+source:
+  provider: french
+  series: 49_Industry_Portfolios_daily:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 75
+  history_start: '1926-07-01'
+transform:
+  type: custom
+  function: absorption_shift
+  params:
+    window: 500
+    half_life: 250.0
+    fraction: 0.2
+    min_assets: 10
+    short: 15
+    long: 252
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Most major US drawdowns were preceded by spikes in the absorption ratio; changes matter
+  more than the level, and not every spike led to a drawdown.
+citation: Kritzman, Li, Page & Rigobon, JPM 2011 (top 1/5 of eigenvectors and the 15-day vs
+  1-year shift confirmed from secondary sources; the 500-day window and 250-day half-life are
+  from memory of the paper, unverified); spec/08 §8.1
+license_note: 'Ken French Data Library: confirm commercial-use terms (spec/11).'
+status: mvp
+tier: A
+family: absorption
+hypothesis: When a few factors drive most industry returns, the market is tightly coupled and
+  shocks spread; a rising absorption ratio = more risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

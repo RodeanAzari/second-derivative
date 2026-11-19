@@ -16,7 +16,6 @@ from second_derivative.indicators.schema import (
     Change,
     CountInWindow,
     Custom,
-    Detrend,
     Distance,
     Drawdown,
     ExcessOver,
@@ -101,9 +100,13 @@ def store_series_id(ref: SeriesRef) -> str | None:
     return f"{prefix}:{ref.series}" if prefix else None
 
 
-def input_series(spec: IndicatorSpec, data: Mapping[str, pd.Series]) -> pd.Series:
+Data = pd.Series | pd.DataFrame  # a series, or a panel (every series of a dataset, ":*")
+
+
+def input_series(spec: IndicatorSpec, data: Mapping[str, Data]) -> Data:
     """Return the series an indicator's transform starts from: its source series, minus
-    `source.minus` (aligned to the source's dates) when given. `data` is keyed by `series_key`."""
+    `source.minus` (aligned to the source's dates) when given. `data` is keyed by `series_key`;
+    a panel source (series ending ":*") is a frame with one column per series."""
     refs = [SeriesRef(provider=spec.source.provider, series=spec.source.series)]
     if spec.source.minus is not None:
         refs.append(spec.source.minus)
@@ -112,25 +115,49 @@ def input_series(spec: IndicatorSpec, data: Mapping[str, pd.Series]) -> pd.Serie
         raise ConfigError(f"{spec.id}: series not supplied: {missing}")
     x = data[series_key(refs[0])]
     tf.check_series(x, spec.id)
-    return tf.spread(x, data[series_key(refs[1])]) if len(refs) == 2 else x
+    if len(refs) == 1:
+        return x
+    y = data[series_key(refs[1])]
+    if isinstance(x, pd.DataFrame) or isinstance(y, pd.DataFrame):
+        raise ConfigError(f"{spec.id}: source.minus needs single series, not panels")
+    return tf.spread(x, y)
 
 
 def _window(w: WindowSpec) -> tf.Window:
     return tf.Window(periods=w.periods, days=w.days)
 
 
-def apply_transform(
-    t: Transform, x: pd.Series, others: Mapping[str, pd.Series] | None = None
-) -> pd.Series:
-    """Return transform `t` of series `x`; `others` holds second inputs keyed by `series_key`."""
+def apply_transform(t: Transform, x: Data, others: Mapping[str, Data] | None = None) -> pd.Series:
+    """Return transform `t` of `x`; `others` holds second inputs keyed by `series_key`.
+
+    Panels (frames) are accepted only by custom transforms, which receive them as they are."""
     tf.check_series(x)
     extra = others or {}
 
-    def other(ref: SeriesRef) -> pd.Series:
+    def other(ref: SeriesRef) -> Data:
         key = series_key(ref)
         if key not in extra:
             raise ConfigError(f"transform needs series {key!r}, which was not supplied")
         return extra[key]
+
+    if isinstance(t, Custom):
+        fn_custom = tf.CUSTOM.get(t.function)
+        if fn_custom is None:
+            raise ConfigError(f"custom transform not implemented: {t.function!r}")
+        return fn_custom(x, *[other(r) for r in t.others], **t.params)
+    if isinstance(t, Streak):
+        return tf.streak(apply_transform(t.of, x, others), t.negative)
+    if isinstance(t, CountInWindow):
+        inner = apply_transform(t.of, x, others)
+        return tf.count_in_window(inner, t.threshold, t.above, _window(t.window))
+    if isinstance(x, pd.DataFrame):
+        raise ConfigError(f"transform {t.type!r} needs a single series, not a panel")
+
+    def single(ref: SeriesRef) -> pd.Series:
+        y = other(ref)
+        if isinstance(y, pd.DataFrame):
+            raise ConfigError(f"transform {t.type!r} needs a single series, not a panel")
+        return y
 
     if isinstance(t, Level):
         return tf.level(x)
@@ -154,18 +181,8 @@ def apply_transform(
         return tf.ma_cross_count(x, t.periods, _window(t.window))
     if isinstance(t, TwoSeries):
         if t.type == "ratio":
-            return tf.ratio(x, other(t.other))
-        return tf.spread(x, other(t.other))
+            return tf.ratio(x, single(t.other))
+        return tf.spread(x, single(t.other))
     if isinstance(t, ExcessOver):
-        return tf.excess_over(x, other(t.other), _window(t.window))
-    if isinstance(t, Streak):
-        return tf.streak(apply_transform(t.of, x, others), t.negative)
-    if isinstance(t, CountInWindow):
-        inner = apply_transform(t.of, x, others)
-        return tf.count_in_window(inner, t.threshold, t.above, _window(t.window))
-    if isinstance(t, Detrend):
-        return tf.detrend(x, t.min_periods)
-    fn_custom = tf.CUSTOM.get(t.function)
-    if fn_custom is None:
-        raise ConfigError(f"custom transform not implemented: {t.function!r}")
-    return fn_custom(x, *[other(r) for r in t.others], **t.params)
+        return tf.excess_over(x, single(t.other), _window(t.window))
+    return tf.detrend(x, t.min_periods)
