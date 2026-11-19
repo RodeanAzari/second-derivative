@@ -1,0 +1,60 @@
+# industry_runup_accel: pre-registered 2026-11-19 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: industry_runup_accel
+name: Acceleration of industry price run-ups (two-year return minus its first year)
+category: theme
+source:
+  provider: french
+  series: 49_Industry_Portfolios_daily:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 75
+  history_start: '1926-07-01'
+transform:
+  type: custom
+  function: industry_runup_accel
+  params:
+    short_years: 2
+    long_years: 5
+    long_min: 0.5
+    min_firms: 10
+    runup_min: 1.0
+  others:
+  - provider: french
+    series: F-F_Research_Data_Factors_daily:Mkt-RF
+  - provider: french
+    series: F-F_Research_Data_Factors_daily:RF
+  - provider: french
+    series: 49_Industry_Portfolios:*
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Among the 40 US industry run-ups of 100%+ (1928-2012), those that crashed had higher
+  acceleration than those that kept going (1.23 vs 0.91, t = 2.78; the only US characteristic to
+  pass the paper's false-discovery test); internationally 1.94 vs 1.13 (t = 5.31). Acceleration
+  also predicted lower 24-month raw and excess returns after run-ups.
+citation: Greenwood, Shleifer & You, JFE 2019, section IV and Tables 4, 5 and 7 (acceleration =
+  R(t-24, t) - R(t-24, t-12)); variant of industry_runup (owner decision 2026-11-19)
+license_note: 'Ken French Data Library: confirm commercial-use terms (spec/11).'
+status: mvp
+tier: A
+family: industry_runup
+hypothesis: A run-up whose gains came mostly in the latest year is more likely to end in a crash
+  that can drag the market; among industries up 100%+ (raw and net of the market, the
+  industry_runup rules), larger acceleration = more risk (sign +1); 0 when there is no run-up.
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

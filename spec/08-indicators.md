@@ -4,7 +4,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 
 ## 8. Indicator catalog
 
-Every indicator in §8 and §9b has a row and a stable id in `research/indicator_registry.csv` (656 rows: section, scope, category or sector, feeds and sign, source, cost, history start, tier, build wave). Use those ids for YAML file names. Fields marked "set at pre-registration" (category, tier, exact threshold) are fixed when the YAML is written, before any test.
+Every indicator in §8 and §9b has a row and a stable id in `research/indicator_registry.csv` (657 rows: section, scope, category or sector, feeds and sign, source, cost, history start, tier, build wave). Use those ids for YAML file names. Fields marked "set at pre-registration" (category, tier, exact threshold) are fixed when the YAML is written, before any test.
 
 ### 8.1 MVP set (phase 1 — build these first, ~30)
 
@@ -36,7 +36,8 @@ Every indicator in §8 and §9b has a row and a stable id in `research/indicator
 | vrp | Variance risk premium = VIX²/12 − realized var (monthly) | VIXCLS + prices | custom (Bollerslev et al. 2009); realised variance from daily returns over 30 calendar days | BTS +, RBS + | 1990 |
 | aaii_bears | AAII bears %, bull-bear spread | AAII (download) | level; flag bears >50% | BTS + ; CRS + when bulls extreme | 1987 |
 | absorption | Absorption ratio of industry returns (top 1/5 of eigenvectors) | Ken French daily industries | custom (Kritzman et al. 2011), use 15d vs 1y change | CRS + | 1926 |
-| industry_runup | Max industry 2y return, raw and net of market (both must be high), among industries up 50%+ over 5y with 10+ firms | Ken French 49 industries (daily returns; monthly firm counts) | custom (Greenwood, Shleifer & You 2019). Their volatility, turnover, age and issuance need stock-level data and are not built; acceleration is not built yet | CRS +, Theme + | 1926 (values from 1931) |
+| industry_runup | Max industry 2y return, raw and net of market (both must be high), among industries up 50%+ over 5y with 10+ firms | Ken French 49 industries (daily returns; monthly firm counts) | custom (Greenwood, Shleifer & You 2019). Their volatility, turnover, age and issuance need stock-level data and are not built; their acceleration is the variant `industry_runup_accel` (next row) | CRS +, Theme + | 1926 (values from 1931) |
+| industry_runup_accel | Variant of `industry_runup`: largest acceleration (2y raw return minus its first year, the paper's R(t−24,t) − R(t−24,t−12)) among industries in a 100%+ run-up under the same rules; 0 when none | Ken French 49 industries (daily returns; monthly firm counts) | custom (Greenwood, Shleifer & You 2019, Tables 4 and 7) | CRS +, BRS + | 1926 (values from 1931) |
 | permits | Building permits off 12m high | FRED `PERMIT` (ALFRED) | distance_from_rolling_max | RRS + | 1960 |
 | temp_help | Temp help employment yoy | FRED `TEMPHELPS` (ALFRED) | yoy | RRS + (falling) | 1990 |
 | labels | NBER recession dates | FRED `USREC` (labels only, not features) | — | — | 1854 |

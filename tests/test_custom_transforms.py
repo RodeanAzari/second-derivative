@@ -94,6 +94,7 @@ def test_new_customs_are_registered() -> None:
         "variance_risk_premium",
         "absorption_shift",
         "industry_runup",
+        "industry_runup_accel",
         "vol_touch_prob",
     } <= set(CUSTOM)
 
@@ -310,6 +311,55 @@ def test_industry_runup_needs_ten_firms() -> None:
         custom.industry_runup(panel, zero, zero, firms.rename(columns={"A": "B"}), 2, 5, 0.5, 10)
 
 
+def test_industry_runup_accel_hand_values_and_gate() -> None:
+    # GSY (2019) acceleration = R(t-24, t) - R(t-24, t-12), among industries in a run-up.
+    dates = pd.date_range("1960-01-01", periods=5 * 365 + 3, freq="D")  # ends 1965-01-01
+    n = len(dates)
+    zero = pd.Series(np.zeros(n), index=dates)
+    # The last two years hold 731 daily returns: 365 in 1963-01-02..1964-01-01, 366 after.
+    steady = np.concatenate([np.zeros(n - 731), growth(1.2, 731)])  # +120%, evenly
+    late = np.concatenate([np.zeros(n - 366), growth(1.2, 366)])  # flat, then +120%
+    small = np.concatenate([np.zeros(n - 366), growth(0.9, 366)])  # +90%: below the gate
+    panel = pd.DataFrame({"S": steady, "L": late, "M": small}, index=dates)
+
+    def accel(cols: list[str], runup_min: float = 1.0) -> float:
+        p = panel[cols]
+        out = custom.industry_runup_accel(p, zero, zero, many(p), 2, 5, 0.5, 10, runup_min)
+        return float(out.iloc[-1])
+
+    # Same 120% run-up; the steady one gained 2.2^(365/731) - 1 in its first year.
+    steady_accel = 2.2 - 2.2 ** (365 / 731)
+    assert accel(["S"]) == pytest.approx(steady_accel, rel=1e-6)
+    assert accel(["L"]) == pytest.approx(1.2, rel=1e-6)
+    assert accel(["S", "L"]) == pytest.approx(1.2, rel=1e-6)  # the largest
+    # A 90% run-up is not a run-up at the paper's 100%, however abrupt: no run-up, value 0.
+    assert accel(["M"]) == 0.0
+    assert accel(["S", "M"]) == pytest.approx(steady_accel, rel=1e-6)
+    assert accel(["M"], runup_min=0.8) == pytest.approx(0.9, rel=1e-6)
+    # Net of the market: a 50% market rise cuts L's run-up to 0.7, so it no longer counts.
+    mkt = pd.Series(np.concatenate([np.zeros(n - 731), growth(0.5, 731)]), index=dates)
+    p = panel[["L"]]
+    out = custom.industry_runup_accel(p, mkt, zero, many(p), 2, 5, 0.5, 10, 1.0)
+    assert out.iloc[-1] == 0.0
+    # A 10% market rise leaves the net run-up at 1.1; the acceleration stays on raw returns.
+    mkt10 = pd.Series(np.concatenate([np.zeros(n - 731), growth(0.1, 731)]), index=dates)
+    out10 = custom.industry_runup_accel(p, mkt10, zero, many(p), 2, 5, 0.5, 10, 1.0)
+    assert out10.iloc[-1] == pytest.approx(1.2, rel=1e-6)
+    # The same counting rules as industry_runup: nine firms, or a recovery, do not count.
+    nine = many(p) * 0.0 + 9.0
+    assert custom.industry_runup_accel(p, zero, zero, nine, 2, 5, 0.5, 10, 1.0).iloc[-1] == 0.0
+    recovery = np.concatenate([growth(-0.6, n - 366), growth(1.2, 366)])  # 5y: -12%
+    r = pd.DataFrame({"R": recovery}, index=dates)
+    assert custom.industry_runup_accel(r, zero, zero, many(r), 2, 5, 0.5, 10, 1.0).iloc[-1] == 0.0
+    # Before five years of data: NaN; a gap inside the window: that industry drops out.
+    assert out.iloc[: n - 3].isna().all()
+    gappy = late.copy()
+    gappy[-10] = np.nan
+    g = pd.DataFrame({"G": gappy}, index=dates)
+    gapped = custom.industry_runup_accel(g, zero, zero, many(g), 2, 5, 0.5, 10, 1.0)
+    assert np.isnan(gapped.iloc[-1])
+
+
 def test_touch_probability_closed_forms_and_monte_carlo() -> None:
     def phi(z: float) -> float:
         return 0.5 * (1 + math.erf(z / math.sqrt(2)))
@@ -424,6 +474,7 @@ def test_no_panel_custom_looks_ahead(seed: int, cut: int, holes: int) -> None:
         return [
             custom.absorption_shift(p, 20, 10.0, 0.2, 3, 3, 10),
             custom.industry_runup(p, m, r, firms, 2, 5, 0.5, 10),
+            custom.industry_runup_accel(p, m, r, firms, 2, 5, 0.5, 10, 0.2),
         ]
 
     for short, full in zip(cases(panel.iloc[: cut + 1]), cases(panel), strict=True):

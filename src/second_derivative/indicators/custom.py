@@ -210,6 +210,48 @@ def _window_returns(log_wealth: np.ndarray, nans: np.ndarray, pos: np.ndarray) -
     return np.where(bad, np.nan, out)
 
 
+def _industry_runups(
+    panel: pd.DataFrame,
+    mkt_rf: pd.Series,
+    rf: pd.Series,
+    firms: pd.DataFrame,
+    short_years: int,
+    long_years: int,
+    long_min: float,
+    min_firms: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return, per date and industry: the run-up (smaller of the raw and net-of-market
+    `short_years`-year returns), the acceleration (that return minus the return over its first
+    year), whether the industry counts, and per date whether any industry has a full long window.
+    """
+    missing = sorted(set(panel.columns) - set(firms.columns))
+    if missing:
+        raise DataError(f"industry_runup: no firm counts for {missing}")
+    dates = pd.DatetimeIndex(panel.index)
+    market = mkt_rf + align(rf, pd.DatetimeIndex(mkt_rf.index))
+    returns = panel.copy()
+    returns["__market__"] = align(market, dates)
+    rets = np.log1p(returns.to_numpy(dtype="float64") / 100.0)
+    nans = np.cumsum(np.isnan(rets), axis=0)
+    log_wealth = np.cumsum(np.nan_to_num(rets, nan=0.0), axis=0)
+    start = _positions_back(dates, 12 * short_years)
+    short_ret = _window_returns(log_wealth, nans, start)
+    long_ret = _window_returns(log_wealth, nans, _positions_back(dates, 12 * long_years))
+    raw = short_ret[:, :-1]
+    net = raw - short_ret[:, -1:]
+    runup = np.minimum(raw, net)
+    # Growth over the window's first year; `raw` is NaN wherever the window has a gap or starts
+    # before the data, so the acceleration is NaN there too.
+    first_end = np.clip(_positions_back(dates, 12 * (short_years - 1)), 0, None)
+    first_gross = np.exp(log_wealth[first_end] - log_wealth[np.clip(start, 0, None)])[:, :-1]
+    accel = raw + 1.0 - first_gross
+    count = np.column_stack([align(firms[c].dropna(), dates).to_numpy() for c in panel.columns])
+    with np.errstate(invalid="ignore"):
+        counts = (long_ret[:, :-1] >= long_min) & (count >= min_firms) & ~np.isnan(runup)
+    has_data = ~np.isnan(long_ret[:, :-1]).all(axis=1)
+    return runup, accel, counts, has_data
+
+
 def industry_runup(
     panel: pd.DataFrame,
     mkt_rf: pd.Series,
@@ -233,26 +275,42 @@ def industry_runup(
     paper's other characteristics (volatility, turnover, age, issuance) need stock-level data
     and are not included.
     """
-    missing = sorted(set(panel.columns) - set(firms.columns))
-    if missing:
-        raise DataError(f"industry_runup: no firm counts for {missing}")
-    dates = pd.DatetimeIndex(panel.index)
-    market = mkt_rf + align(rf, pd.DatetimeIndex(mkt_rf.index))
-    returns = panel.copy()
-    returns["__market__"] = align(market, dates)
-    rets = np.log1p(returns.to_numpy(dtype="float64") / 100.0)
-    nans = np.cumsum(np.isnan(rets), axis=0)
-    log_wealth = np.cumsum(np.nan_to_num(rets, nan=0.0), axis=0)
-    short_ret = _window_returns(log_wealth, nans, _positions_back(dates, 12 * short_years))
-    long_ret = _window_returns(log_wealth, nans, _positions_back(dates, 12 * long_years))
-    raw = short_ret[:, :-1]
-    net = raw - short_ret[:, -1:]
-    runup = np.minimum(raw, net)
-    count = np.column_stack([align(firms[c].dropna(), dates).to_numpy() for c in panel.columns])
-    with np.errstate(invalid="ignore"):
-        counts = (long_ret[:, :-1] >= long_min) & (count >= min_firms) & ~np.isnan(runup)
-    has_data = ~np.isnan(long_ret[:, :-1]).all(axis=1)
+    runup, _, counts, has_data = _industry_runups(
+        panel, mkt_rf, rf, firms, short_years, long_years, long_min, min_firms
+    )
     best = np.where(counts, runup, -np.inf).max(axis=1)
+    out = np.where(has_data, np.maximum(best, 0.0), np.nan)
+    return pd.Series(out, index=panel.index)
+
+
+def industry_runup_accel(
+    panel: pd.DataFrame,
+    mkt_rf: pd.Series,
+    rf: pd.Series,
+    firms: pd.DataFrame,
+    short_years: int,
+    long_years: int,
+    long_min: float,
+    min_firms: int,
+    runup_min: float,
+) -> pd.Series:
+    """Return Greenwood, Shleifer & You's (2019) acceleration of the industry run-ups under way,
+    a fraction of starting wealth.
+
+    Acceleration is the `short_years`-year raw return minus the raw return over that window's
+    first year (the paper's R(t-24, t) - R(t-24, t-12)): how much of the rise came most recently.
+    Only industries that count for `industry_runup` (same inputs and rules) and whose run-up is
+    at least `runup_min` (the paper's 100%) are considered; the value is the largest of their
+    accelerations, floored at 0, and 0 when no industry is in a run-up. NaN where no industry
+    has a full long window. The paper measures it in the month a run-up is first identified;
+    here it is read at every date while the run-up lasts.
+    """
+    runup, accel, counts, has_data = _industry_runups(
+        panel, mkt_rf, rf, firms, short_years, long_years, long_min, min_firms
+    )
+    with np.errstate(invalid="ignore"):
+        in_runup = counts & (runup >= runup_min)
+    best = np.where(in_runup, accel, -np.inf).max(axis=1)
     out = np.where(has_data, np.maximum(best, 0.0), np.nan)
     return pd.Series(out, index=panel.index)
 
@@ -333,6 +391,7 @@ CUSTOM.update(
         "variance_risk_premium": variance_risk_premium,
         "absorption_shift": absorption_shift,
         "industry_runup": industry_runup,
+        "industry_runup_accel": industry_runup_accel,
         "vol_touch_prob": vol_touch_prob,
     }
 )
