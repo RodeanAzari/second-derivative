@@ -1,0 +1,45 @@
+# aaii_bears: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: aaii_bears
+name: 'AAII survey: share of bears'
+category: sentiment
+source:
+  provider: aaii
+  series: bearish
+  frequency: weekly
+  vintages: false
+  publication_lag_days: 1
+  history_start: '1987-07-24'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+sector_feeds: {}
+thresholds:
+- name: extreme
+  value: 50.0
+  unit: percent
+  above: true
+  note: ''
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: false
+evidence: Bearish extremes in the AAII survey have come near lows (contrarian).
+citation: spec/08 §8.1
+license_note: 'AAII redistribution terms unchecked: show percentile only (spec/11).'
+status: mvp
+tier: A
+family: aaii
+hypothesis: More bears = more pessimism = more Bottoming (sign +1). Data not ingested yet.
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

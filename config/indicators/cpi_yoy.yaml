@@ -1,0 +1,41 @@
+# cpi_yoy: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: cpi_yoy
+name: CPI year-on-year
+category: monetary
+source:
+  provider: fred
+  series: CPIAUCSL
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 50
+  history_start: '1947-01-01'
+transform:
+  type: yoy
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+  recession_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: High inflation keeps policy tight.
+citation: spec/08 §8.1 (cpi_reaccel, second quantity; owner decision 2026-11-18)
+license_note: ''
+status: mvp
+tier: A
+family: inflation
+hypothesis: Higher inflation = more risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

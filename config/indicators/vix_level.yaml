@@ -1,0 +1,45 @@
+# vix_level: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: vix_level
+name: VIX
+category: sentiment
+source:
+  provider: fred
+  series: VIXCLS
+  frequency: daily
+  vintages: true
+  publication_lag_days: 1
+  history_start: '1990-01-02'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+sector_feeds: {}
+thresholds:
+- name: panic
+  value: 40.0
+  unit: index_points
+  above: true
+  note: ''
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: VIX spikes above 40 have come near major lows.
+citation: spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: vix
+hypothesis: Higher fear = closer to capitulation = more Bottoming (sign +1).
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

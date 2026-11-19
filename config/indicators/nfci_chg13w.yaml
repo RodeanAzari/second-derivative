@@ -1,0 +1,44 @@
+# nfci_chg13w: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: nfci_chg13w
+name: NFCI, 13-week change
+category: credit
+source:
+  provider: fred
+  series: NFCI
+  frequency: weekly
+  vintages: true
+  publication_lag_days: 5
+  history_start: '1971-01-08'
+transform:
+  type: change
+  window:
+    days: 91
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: true
+evidence: As nfci; the change shows conditions tightening.
+citation: spec/08 §8.1 (nfci, second quantity; owner decision 2026-11-18)
+license_note: ''
+status: mvp
+tier: A
+family: nfci
+hypothesis: Conditions tightening = more risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

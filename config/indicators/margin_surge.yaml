@@ -1,0 +1,40 @@
+# margin_surge: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: margin_surge
+name: Margin debt, year-on-year change
+category: leverage
+source:
+  provider: finra
+  series: margin_debt
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 25
+  history_start: '1959-01-01'
+transform:
+  type: yoy
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Margin debt surges have accompanied speculative tops (1929, 2000, 2007, 2021).
+citation: spec/08 §8.1; Dalio bubble gauge (leverage)
+license_note: ''
+status: mvp
+tier: A
+family: margin
+hypothesis: Faster growth in margin debt = more fragility (sign +1). Data not ingested yet (FINRA/NYSE).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

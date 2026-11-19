@@ -1,0 +1,42 @@
+# spx_drawdown: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: spx_drawdown
+name: S&P 500 drawdown from its 52-week high
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: drawdown
+  window:
+    days: 365
+scope: market
+sectors: []
+feeds:
+  bottoming: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Deeper declines are closer to their end on average.
+citation: spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: drawdown
+hypothesis: A deeper drawdown (more negative) = later stage, more Bottoming (sign -1).
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

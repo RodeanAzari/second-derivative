@@ -1,0 +1,40 @@
+# aaii_bull_bear: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: aaii_bull_bear
+name: 'AAII survey: bulls minus bears'
+category: sentiment
+source:
+  provider: aaii
+  series: bull_bear_spread
+  frequency: weekly
+  vintages: false
+  publication_lag_days: 1
+  history_start: '1987-07-24'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: false
+evidence: 'Extreme bullishness has accompanied tops (Dalio: broad bullishness).'
+citation: spec/08 §8.1 (aaii_bears, second quantity; owner decision 2026-11-18)
+license_note: 'AAII redistribution terms unchecked: show percentile only (spec/11).'
+status: mvp
+tier: A
+family: aaii
+hypothesis: More bulls than bears = complacency = more correction risk (sign +1). Data not ingested yet.
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

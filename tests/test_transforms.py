@@ -96,6 +96,11 @@ def test_two_series_align_to_the_last_earlier_value() -> None:
     same(tf.ratio(x, s([0, 1, 1, 1])), [nan, 12, 14, 16])
 
 
+def test_align_to_an_empty_series_is_all_nan() -> None:
+    assert tf.align(s([]), pd.DatetimeIndex(["2000-01-03"])).isna().all()
+    assert tf.ratio(s([1, 2]), s([])).isna().all()
+
+
 def test_excess_over() -> None:
     x = s([100, 110, 121])
     y = s([100, 100, 105])

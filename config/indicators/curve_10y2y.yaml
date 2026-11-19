@@ -1,0 +1,44 @@
+# curve_10y2y: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: curve_10y2y
+name: 10-year minus 2-year Treasury yield
+category: monetary
+source:
+  provider: fred
+  series: T10Y2Y
+  frequency: daily
+  vintages: true
+  publication_lag_days: 1
+  history_start: '1976-06-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds:
+- name: inversion
+  value: 0.0
+  unit: pct_points
+  above: false
+  note: ''
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: The 10y-2y spread inverted before each US recession since 1976.
+citation: spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: yield_curve
+hypothesis: Lower or inverted 10y-2y spread = more recession risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

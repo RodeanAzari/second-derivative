@@ -1,0 +1,40 @@
+# cont_claims: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: cont_claims
+name: Continuing claims, year-on-year change
+category: macro
+source:
+  provider: fred
+  series: CCSA
+  frequency: weekly
+  vintages: true
+  publication_lag_days: 12
+  history_start: '1967-01-07'
+transform:
+  type: yoy
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: false
+evidence: Rising continuing claims show slower re-hiring as the labour market weakens.
+citation: spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: labor
+hypothesis: Faster growth in continuing claims = more recession risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

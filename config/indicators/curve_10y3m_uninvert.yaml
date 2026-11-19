@@ -1,0 +1,55 @@
+# curve_10y3m_uninvert: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: curve_10y3m_uninvert
+name: 10y-3m curve back above zero after 3+ months inverted
+category: monetary
+source:
+  provider: fred
+  series: GS10
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 35
+  history_start: '1953-04-01'
+transform:
+  type: custom
+  function: uninversion
+  params:
+    min_inverted_days: 91
+    within_days: 365
+  others:
+  - provider: fred
+    series: TB3MS
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds:
+- name: uninverted
+  value: 1.0
+  unit: flag
+  above: true
+  note: ''
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Recessions and bear markets have tended to start after the curve un-inverts, not at the inversion.
+citation: spec/08 §8.1 (curve_10y3m un-inversion flag)
+license_note: ''
+status: mvp
+tier: A
+family: yield_curve
+hypothesis: Un-inversion after a sustained inversion reflects the Fed starting to cut as growth weakens;
+  flag = 1 means more risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

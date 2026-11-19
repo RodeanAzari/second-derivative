@@ -1,0 +1,51 @@
+# curve_10y3m: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: curve_10y3m
+name: 10-year minus 3-month Treasury yield (monthly)
+category: monetary
+source:
+  provider: fred
+  series: GS10
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 35
+  history_start: '1953-04-01'
+  minus:
+    provider: fred
+    series: TB3MS
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+  correction_risk: -1
+  bear_risk: -1
+sector_feeds: {}
+thresholds:
+- name: inversion
+  value: 0.0
+  unit: pct_points
+  above: false
+  note: spread at or below zero
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: An inverted 10y-3m curve preceded every US recession since the late 1960s.
+citation: Estrella & Mishkin (1998); spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: yield_curve
+hypothesis: A low or inverted term spread signals expected rate cuts and tight money ahead of recessions
+  and equity declines; lower spread = more risk (sign -1). Monthly GS10 - TB3MS from 1953, one consistent
+  source instead of splicing daily T10Y3M (1982) onto it.
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

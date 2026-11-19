@@ -1,0 +1,48 @@
+# oil_shock: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: oil_shock
+name: Oil price, 12-month change (WTI, monthly)
+category: monetary
+source:
+  provider: fred
+  series: WTISPLC
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 45
+  history_start: '1946-01-01'
+transform:
+  type: pct_change
+  window:
+    days: 365
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds:
+- name: shock
+  value: 0.5
+  unit: fraction
+  above: true
+  note: ''
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Most post-war US recessions followed an oil price shock.
+citation: Hamilton (2009); spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: oil
+hypothesis: A large rise in oil prices = more risk (sign +1). Monthly WTISPLC for history back to 1946.
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

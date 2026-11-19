@@ -1,0 +1,44 @@
+# spx_days_below: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: spx_days_below
+name: 'S&P 500: consecutive days below its 200-day average'
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: streak
+  negative: true
+  of:
+    type: above_ma
+    periods: 200
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: A long stay below the average marks a downtrend, not a dip.
+citation: spec/08 §8.1 (spx_trend, second quantity; owner decision 2026-11-18)
+license_note: ''
+status: mvp
+tier: A
+family: trend
+hypothesis: More days below = an established downtrend = more risk of a further drop (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

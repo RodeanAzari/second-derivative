@@ -1,0 +1,42 @@
+# permits: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: permits
+name: Building permits below their 12-month high
+category: macro
+source:
+  provider: fred
+  series: PERMIT
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 50
+  history_start: '1960-01-01'
+transform:
+  type: distance_from_rolling_max
+  window:
+    days: 365
+  ratio: true
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Housing turns down before the wider economy.
+citation: Leamer (2007); spec/08 §8.1
+license_note: ''
+status: mvp
+tier: A
+family: housing
+hypothesis: Permits further below their high (more negative) = more recession risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

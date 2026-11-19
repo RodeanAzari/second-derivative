@@ -1,0 +1,44 @@
+# ebp_chg6m: pre-registered 2026-11-18 (phase 1 step 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: ebp_chg6m
+name: Excess bond premium, 6-month change
+category: credit
+source:
+  provider: fed_ebp
+  series: ebp
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 40
+  history_start: '1973-01-01'
+transform:
+  type: change
+  window:
+    days: 182
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+  correction_risk: 1
+  bear_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: As ebp; the change shows risk appetite turning.
+citation: spec/08 §8.1 (ebp, second quantity; owner decision 2026-11-18)
+license_note: ''
+status: mvp
+tier: A
+family: ebp
+hypothesis: A rising premium = more risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

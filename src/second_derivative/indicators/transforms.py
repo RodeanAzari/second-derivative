@@ -147,6 +147,8 @@ def ma_cross_count(x: pd.Series, periods: int, window: Window) -> pd.Series:
 
 def align(y: pd.Series, dates: pd.DatetimeIndex) -> pd.Series:
     """Return y's last value dated on or before each of `dates` (NaN before y starts)."""
+    if len(y) == 0:
+        return pd.Series(np.nan, index=dates, dtype="float64")
     pos = pd.DatetimeIndex(y.index).searchsorted(dates, side="right") - 1
     values = y.to_numpy(dtype="float64")
     out = np.where(pos >= 0, values[np.clip(pos, 0, None)], np.nan)
