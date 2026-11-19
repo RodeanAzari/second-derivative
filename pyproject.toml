@@ -5,6 +5,7 @@ description = "Calibrated market-risk probability scores tracked over time."
 readme = "CLAUDE.md"
 requires-python = ">=3.11"
 dependencies = [
+    "arch>=7.0",
     "duckdb>=2.0.0",
     "exchange-calendars>=4.13.3",
     "pandas>=3.1.1",
@@ -75,5 +76,5 @@ show_missing = true
 skip_covered = true
 
 [[tool.mypy.overrides]]
-module = ["exchange_calendars", "yfinance"]  # ship no type information
+module = ["exchange_calendars", "yfinance", "scipy", "scipy.*", "statsmodels", "statsmodels.*"]  # ship no type information
 ignore_missing_imports = true
