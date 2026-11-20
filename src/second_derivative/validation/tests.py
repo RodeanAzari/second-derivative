@@ -1,8 +1,12 @@
-"""Statistical tests on many results at once (spec/10 §10b.4, §10b.8): false discovery rate
-control. Forecast-comparison tests (Clark-West, Diebold-Mariano) join this module in step 9."""
+"""Statistical tests (spec/10 §10b.3, §10b.4, §10b.8): false discovery rate control and
+forecast comparison (Diebold-Mariano with the Harvey-Leybourne-Newbold correction). The
+Clark-West test for nested continuous forecasts joins with the continuous scorecards."""
+
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy import stats
 
 from second_derivative.errors import DataError
 
@@ -28,3 +32,45 @@ def benjamini_hochberg(p: ArrayLike, dependent: bool = False) -> Floats:
     out = np.empty(m)
     out[order] = q_sorted
     return out
+
+
+@dataclass(frozen=True)
+class DieboldMariano:
+    """Comparison of two forecasts' losses on the same rows."""
+
+    mean_diff: float  # mean of loss_a - loss_b (negative: a is better)
+    stat: float  # HLN-corrected statistic, Student t with n - 1 degrees of freedom
+    p_a_better: float  # one-sided p-value for "a has lower expected loss than b"
+
+
+def diebold_mariano(loss_a: ArrayLike, loss_b: ArrayLike, horizon: int) -> DieboldMariano:
+    """Return the Diebold-Mariano (1995) test of equal expected loss, with the Harvey,
+    Leybourne & Newbold (1997) small-sample factor sqrt((n + 1 - 2h + h(h - 1)/n) / n) and a
+    Student t reference with n - 1 degrees of freedom. `horizon` h is the forecast horizon in
+    rows (52 for a 12-month label on the weekly grid): overlapping windows make the loss
+    differences autocorrelated up to lag h - 1. The long-run variance uses Bartlett
+    (Newey-West) weights up to lag h - 1, which keeps it positive; the original truncated
+    rectangular kernel can go negative at long horizons."""
+    a = np.asarray(loss_a, dtype="float64")
+    b = np.asarray(loss_b, dtype="float64")
+    if a.shape != b.shape or a.ndim != 1:
+        raise DataError("losses must be one-dimensional arrays of equal length")
+    if np.isnan(a).any() or np.isnan(b).any():
+        raise DataError("losses contain NaN")
+    if horizon < 1:
+        raise DataError("horizon must be at least 1")
+    d = a - b
+    n = len(d)
+    if n < 2 * horizon + 1:
+        raise DataError("too few rows for the horizon")
+    mean = float(d.mean())
+    e = d - mean
+    var = float(e @ e) / n
+    for k in range(1, horizon):
+        var += 2.0 * (1.0 - k / horizon) * float(e[k:] @ e[:-k]) / n
+    if var <= 0.0:
+        raise DataError("the loss difference does not vary")
+    dm = mean / np.sqrt(var / n)
+    hln = np.sqrt((n + 1 - 2 * horizon + horizon * (horizon - 1) / n) / n)
+    stat = float(dm * hln)
+    return DieboldMariano(mean, stat, float(stats.t.cdf(stat, n - 1)))
