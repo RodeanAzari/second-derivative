@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from second_derivative.errors import DataError
 from second_derivative.indicators.compute import history_as_of, input_refs, load_input
@@ -320,3 +321,30 @@ def test_report_renders_every_section() -> None:
     assert "| `cape` | 0.9990 |" in text
     assert "frozen as §10b.10" in text
     assert "2 dropped" in text
+
+
+def test_small_study_holds_size_coverage_and_fdr() -> None:
+    # spec/10 §10b.8: a small M7 run in CI checks that test size, bootstrap coverage and the
+    # realised FDR stay within tolerance, so a change to the machinery that breaks them fails
+    # here before anyone reruns the full study.
+    settings = sim.Settings(n_disc=520, n_rep=260, surrogates=49, boot_reps=50,
+                            true_auc_weeks=2_000)  # fmt: skip
+    jobs = sim.plan_jobs([0.9, 0.97, 0.99], 60, 20, (0.8,), 20, seed=4)
+    runs = sim.run_study(jobs, settings, workers=2)
+    nulls = runs[runs.kind != "signal"]
+    sigs = runs[runs.kind == "signal"]
+    # Size: rejections at 10% no more than a 1% binomial test of the nominal rate allows.
+    k = int(np.sum(nulls.p_m3 <= 0.10))
+    assert k <= stats.binom.ppf(0.99, len(nulls), 0.10)
+    # Coverage: the wider interval's lower bound stays at or below the true AUC (0.5).
+    wide_is_block = (nulls.auc_hi_block - nulls.auc_lo_block) >= (nulls.auc_hi_ep - nulls.auc_lo_ep)
+    lo = np.where(wide_is_block, nulls.auc_lo_block, nulls.auc_lo_ep)
+    assert np.mean(lo <= 0.5) >= 0.90
+    # Signals are detected more often than nulls, and the baskets keep the FDR and grade C.
+    assert sigs.p_m3.median() < nulls.p_m3.median()
+    rng = np.random.default_rng(0)
+    baskets = [
+        sim.compose_baskets(runs, {"A": 40, "C": 10}, share, 25.0, 200, rng) for share in (0.0, 0.2)
+    ]
+    assert rep.verdict(runs, baskets).fdr_ok
+    assert rep.verdict(runs, baskets).grade_c_ok
