@@ -45,6 +45,24 @@ def annualised_3m_minus_yoy(x: pd.Series) -> pd.Series:
     return (1.0 + three) ** 4 - 1.0 - yoy(x)
 
 
+def annualised_3m_from_growth_minus_yoy(mom: pd.Series, yoy_pct: pd.Series) -> pd.Series:
+    """Return the 3-month change annualised minus the year-on-year change, both fractions, from
+    monthly growth rates in percent (OECD `CPALTT01..M657N` and `..M659N`).
+
+    The international `cpi_reaccel` (`config/international.yaml`): the 3-month change compounds
+    the last three monthly growth rates, which must be three consecutive months; otherwise NaN.
+    """
+    dates = pd.DatetimeIndex(mom.index)
+    growth = 1.0 + mom.to_numpy(dtype="float64") / 100.0
+    months = dates.year * 12 + dates.month
+    out = np.full(len(growth), np.nan)
+    for i in range(2, len(growth)):
+        if months[i] - months[i - 2] == 2:
+            out[i] = (growth[i] * growth[i - 1] * growth[i - 2]) ** 4 - 1.0
+    year = align(yoy_pct, dates).to_numpy() / 100.0
+    return pd.Series(out - year, index=dates)
+
+
 def excess_cape_yield(cape: pd.Series, gs10: pd.Series, cpi: pd.Series) -> pd.Series:
     """Return Shiller's excess CAPE yield in percent: 100 / CAPE minus the real 10-year rate.
 
@@ -386,6 +404,7 @@ CUSTOM.update(
     {
         "uninversion": uninversion,
         "annualised_3m_minus_yoy": annualised_3m_minus_yoy,
+        "annualised_3m_from_growth_minus_yoy": annualised_3m_from_growth_minus_yoy,
         "excess_cape_yield": excess_cape_yield,
         "vol_paradox": vol_paradox,
         "variance_risk_premium": variance_risk_premium,

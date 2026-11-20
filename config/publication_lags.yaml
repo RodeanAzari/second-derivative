@@ -47,6 +47,34 @@ datasets:
   - {source: fred, dataset: SPASTT01GBM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, United Kingdom (discovery market)"}
   - {source: fred, dataset: SPASTT01JPM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Japan (discovery market)"}
   - {source: fred, dataset: SPASTT01SEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Sweden (discovery market)"}
+  # Discovery markets' rates and inflation for the international versions of US indicators
+  # (config/international.yaml; spec/10 §10c.3). OECD MEI, monthly; same 50-day lag as the share
+  # prices. Australia's CPI is quarterly and Japan's 3-month rate starts in 2002: not used.
+  - {source: fred, dataset: IRLTLT01AUM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Australia (discovery market)"}
+  - {source: fred, dataset: IRLTLT01BEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Belgium (discovery market)"}
+  - {source: fred, dataset: IRLTLT01DEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Germany (discovery market)"}
+  - {source: fred, dataset: IRLTLT01ESM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Spain (discovery market)"}
+  - {source: fred, dataset: IRLTLT01GBM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, United Kingdom (discovery market)"}
+  - {source: fred, dataset: IRLTLT01JPM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Japan (discovery market)"}
+  - {source: fred, dataset: IRLTLT01SEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Sweden (discovery market)"}
+  - {source: fred, dataset: IR3TIB01AUM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Australia (discovery market)"}
+  - {source: fred, dataset: IR3TIB01BEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Belgium (discovery market)"}
+  - {source: fred, dataset: IR3TIB01DEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Germany (discovery market)"}
+  - {source: fred, dataset: IR3TIB01ESM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Spain (discovery market)"}
+  - {source: fred, dataset: IR3TIB01GBM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, United Kingdom (discovery market)"}
+  - {source: fred, dataset: IR3TIB01SEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Sweden (discovery market)"}
+  - {source: fred, dataset: CPALTT01BEM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Belgium (discovery market)"}
+  - {source: fred, dataset: CPALTT01BEM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Belgium (discovery market)"}
+  - {source: fred, dataset: CPALTT01DEM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Germany (discovery market)"}
+  - {source: fred, dataset: CPALTT01DEM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Germany (discovery market)"}
+  - {source: fred, dataset: CPALTT01ESM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Spain (discovery market)"}
+  - {source: fred, dataset: CPALTT01ESM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Spain (discovery market)"}
+  - {source: fred, dataset: CPALTT01GBM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, United Kingdom (discovery market)"}
+  - {source: fred, dataset: CPALTT01GBM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, United Kingdom (discovery market)"}
+  - {source: fred, dataset: CPALTT01JPM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Japan (discovery market)"}
+  - {source: fred, dataset: CPALTT01JPM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Japan (discovery market)"}
+  - {source: fred, dataset: CPALTT01SEM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Sweden (discovery market)"}
+  - {source: fred, dataset: CPALTT01SEM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Sweden (discovery market)"}
 
   # --- Prices (prototype only: Yahoo terms forbid commercial use, CLAUDE.md §0 decision 3) ----
   - {source: yahoo, dataset: "^GSPC", frequency: daily, lag_days: 0, note: "S&P 500 open, high, low, close; public at the close"}

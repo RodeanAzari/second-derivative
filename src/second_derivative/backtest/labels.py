@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from second_derivative.analog.events import declines_from_highs
 from second_derivative.errors import DataError
 
 # A drop counts when it reaches the threshold within float rounding.
@@ -166,3 +167,76 @@ def market_label(levels: pd.Series, threshold: float, horizon_months: int = 12) 
     return _hit(forward_min_return(levels, horizon_months), threshold).rename(
         f"market_drop_{horizon_months}m"
     )
+
+
+# --- Bottoming and Rebound (graded only inside drawdown episodes) -----------------------------
+
+EPISODE_DEPTH = 0.10
+BOTTOM_AHEAD_DAYS = 63  # the low arrives within the next 63 trading days ...
+BOTTOM_BEHIND_DAYS = 10  # ... or came within the past 10
+
+
+@dataclass(frozen=True)
+class Episode:
+    """A drawdown episode (spec/10 "Labels"), as positions in the closes: from the first close
+    10%+ below the running high (`start`) to the earlier of the close back at that high and 12
+    months after the lowest close (`end`, inclusive). `trough` is the lowest close."""
+
+    start: int
+    trough: int
+    end: int
+
+
+def drawdown_episodes(closes: pd.Series) -> list[Episode]:
+    """Return every drawdown episode whose low is settled: the index closed back at its high
+    afterwards. Episodes still open at the last close (their low could still change) are left
+    out, so their days carry no label."""
+    _check_closes(closes, "closes")
+    dates = pd.DatetimeIndex(closes.index)
+    values = closes.to_numpy(dtype="float64")
+    out: list[Episode] = []
+    for d in declines_from_highs(closes, min_depth=EPISODE_DEPTH):
+        if d.recovery is None:
+            continue
+        peak, trough, rec = (int(i) for i in dates.searchsorted([d.peak, d.trough, d.recovery]))
+        below = np.flatnonzero(values[peak : trough + 1] <= d.peak_close * (1.0 - EPISODE_DEPTH)
+                               + _THRESHOLD_TOL)  # fmt: skip
+        start = peak + int(below[0])
+        year_after = int(dates.searchsorted(add_months(dates[[trough]], 12), side="right")[0]) - 1
+        out.append(Episode(start, trough, min(rec, year_after)))
+    return out
+
+
+def bottoming_label(closes: pd.Series) -> pd.Series:
+    """Return the Bottoming label on each trading date: inside an episode, 1.0 if the episode's
+    lowest close is within the next 63 trading days or was within the past 10, else 0.0; NaN
+    outside episodes (Bottoming is graded only inside them)."""
+    out = np.full(len(closes), np.nan)
+    for e in drawdown_episodes(closes):
+        t = np.arange(e.start, e.end + 1)
+        out[t] = (
+            (t >= e.trough - BOTTOM_AHEAD_DAYS) & (t <= e.trough + BOTTOM_BEHIND_DAYS)
+        ).astype("float64")
+    return pd.Series(out, index=closes.index, name="bottoming")
+
+
+def rebound_label(closes: pd.Series) -> pd.Series:
+    """Return the Rebound label on each trading date: inside an episode, 1.0 if the low is
+    already behind (no close in the next 12 months below the lowest close so far) and the index
+    is higher 6 and 12 months later; else 0.0. NaN outside episodes and where 12 months have
+    not passed."""
+    dates = pd.DatetimeIndex(closes.index)
+    values = closes.to_numpy(dtype="float64")
+    fwd_min = forward_min_return(closes, 12).to_numpy()
+    out = np.full(len(values), np.nan)
+    six = dates.searchsorted(add_months(dates, 6), side="right") - 1
+    twelve = dates.searchsorted(add_months(dates, 12), side="right") - 1
+    for e in drawdown_episodes(closes):
+        low_so_far = np.minimum.accumulate(values[e.start : e.end + 1])
+        for j, t in enumerate(range(e.start, e.end + 1)):
+            if np.isnan(fwd_min[t]):
+                continue
+            behind = values[t] * (1.0 + fwd_min[t]) >= low_so_far[j] - _THRESHOLD_TOL
+            higher = values[six[t]] > values[t] and values[twelve[t]] > values[t]
+            out[t] = float(behind and higher)
+    return pd.Series(out, index=closes.index, name="rebound")

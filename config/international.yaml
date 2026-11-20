@@ -1,0 +1,53 @@
+# International versions of US indicators for the pooled discovery test (spec/10 §10c.3).
+# Pre-registered 2026-11-20 (phase 1 step 10, part 1), before any real indicator was tested.
+# Do not edit after testing starts (CLAUDE.md §2 rules 3-4).
+#
+# Rule: an indicator gets an international version only if it can be built the same way from
+# the discovery markets' monthly OECD data (FRED, `config/publication_lags.yaml`), and only for
+# Correction Risk: the international label (`config/market_labels.yaml`) exists for that target
+# alone. Each version keeps the US YAML's sign, transform, threshold and minimum history; only
+# the input series change ({cc} = the market code), plus a transform override where the OECD
+# data come as growth rates instead of a level. Held-out markets never appear here.
+#
+# Not built abroad, scored on US data only (§10c.3: "US-only indicators are scored on US samples
+# only"): daily-price indicators (spx_trend, spx_days_below, spx_drawdown, vol_paradox,
+# vol_touch_prob; only monthly-average indices exist abroad before 2000, which is not the same
+# thing), fed_tightening (no consistent policy-rate series in OECD MEI), valuation (cape,
+# excess_cape_yield), credit (baa_*, ebp*, nfci*, hy_oas_*), industry_runup*, absorption,
+# sentiment and margin data, and every indicator whose only scores are Recession Risk,
+# Bottoming or Rebound (no international label for them).
+score: correction_risk
+indicators:
+  curve_10y3m:
+    markets: [AU, BE, DE, ES, GB, SE]
+    source: IRLTLT01{cc}M156N
+    minus: IR3TIB01{cc}M156N
+    note: >-
+      10-year government yield minus the 3-month interbank rate (US: 3-month T-bill). Japan
+      excluded: its 3-month rate starts in 2002.
+  curve_10y3m_uninvert:
+    markets: [AU, BE, DE, ES, GB, SE]
+    source: IRLTLT01{cc}M156N
+    others: ["IR3TIB01{cc}M156N"]
+    note: Same un-inversion rule on the inputs of curve_10y3m abroad.
+  ust10_rise:
+    markets: [AU, BE, DE, ES, GB, JP, SE]
+    source: IRLTLT01{cc}M156N
+    note: >-
+      12-month change in the 10-year government yield; monthly averages abroad, daily closes in
+      the US.
+  cpi_yoy:
+    markets: [BE, DE, ES, GB, JP, SE]
+    source: CPALTT01{cc}M659N
+    transform: {type: level}
+    note: >-
+      OECD publishes the year-on-year growth itself (percent), so the transform is the level.
+      Australia excluded: quarterly CPI.
+  cpi_reaccel:
+    markets: [BE, DE, ES, GB, JP, SE]
+    source: CPALTT01{cc}M657N
+    others: ["CPALTT01{cc}M659N"]
+    transform: {type: custom, function: annualised_3m_from_growth_minus_yoy}
+    note: >-
+      Annualised 3-month inflation compounded from the monthly growth rates, minus year-on-year
+      growth. Australia excluded: quarterly CPI.
