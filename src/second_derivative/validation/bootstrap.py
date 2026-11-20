@@ -7,12 +7,14 @@ comes only from the `numpy.random.Generator` passed in (CLAUDE.md §15.2).
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from arch.bootstrap import optimal_block_length
 from numpy.typing import ArrayLike, NDArray
 
 from second_derivative.errors import DataError
+from second_derivative.validation.metrics import auc, warning_quality
 
 Ints = NDArray[np.int64]
 Floats = NDArray[np.float64]
@@ -143,3 +145,67 @@ def pessimistic(values: ArrayLike) -> float:
 def wider(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
     """Return the wider of two intervals (block vs episode bootstrap, §10c.5)."""
     return a if a[1] - a[0] >= b[1] - b[0] else b
+
+
+@dataclass(frozen=True)
+class PessimisticParts:
+    """The skill parts at their 10th percentile (the lower of the block and episode bootstraps'
+    10th percentiles, §10c.7) and the block and episode 95% AUC intervals."""
+
+    auc10: float
+    bss10: float
+    j10: float
+    auc_block: tuple[float, float]
+    auc_episode: tuple[float, float]
+
+
+def pessimistic_parts(
+    x: Floats,
+    y: Floats,
+    prob: Floats,
+    base: Floats,
+    flag: Floats,
+    calm: NDArray[np.bool_],
+    reps: int,
+    min_block: float,
+    rng: np.random.Generator,
+) -> PessimisticParts:
+    """Return AUC10, BSS10 and J10 of a feature x, its out-of-fold probabilities `prob` against
+    the training base rates `base`, and its warning flag on the `calm` (early-warning) rows,
+    from `reps` stationary-block draws (mean block by Politis-White on x, at least `min_block`
+    rows) and `reps` episode draws, resampling all rows jointly. Draws where a statistic is
+    undefined (one class) are skipped."""
+
+    def stat(idx: NDArray[np.int64]) -> NDArray[np.float64]:
+        yy = y[idx]
+        a = auc(yy, x[idx])
+        ref = np.mean((base[idx] - yy) ** 2)
+        bss = 1.0 - np.mean((prob[idx] - yy) ** 2) / ref
+        c = calm[idx]
+        j = warning_quality(yy[c], flag[idx][c]).j
+        return np.array([a, bss, j])
+
+    mean_block = block_length(x, min_block)
+    n = len(y)
+    draws: dict[str, NDArray[np.float64]] = {}
+    eps, calm_spells = segments(y == 1)
+    for name in ("block", "episode"):
+        vals = np.full((reps, 3), np.nan)
+        for b in range(reps):
+            idx = (
+                stationary_indices(n, mean_block, rng)
+                if name == "block"
+                else episode_indices(eps, calm_spells, rng)
+            )
+            try:
+                vals[b] = stat(idx)
+            except DataError:
+                continue
+        draws[name] = vals
+    p10 = [
+        min(pessimistic(draws["block"][:, k]), pessimistic(draws["episode"][:, k]))
+        for k in range(3)
+    ]
+    return PessimisticParts(
+        p10[0], p10[1], p10[2], interval(draws["block"][:, 0]), interval(draws["episode"][:, 0])
+    )

@@ -1,0 +1,125 @@
+"""Weekly features for the training scorecards: computing once must equal the live path."""
+
+from datetime import UTC, date, datetime, timedelta
+
+import duckdb
+import numpy as np
+import pandas as pd
+import pytest
+
+from second_derivative.backtest import features as ft
+from second_derivative.conventions.calendar import weekly_grid
+from second_derivative.errors import DataError
+from second_derivative.indicators.schema import IndicatorSpec
+from second_derivative.store.asof import write_observations
+from second_derivative.store.schema import connect
+
+
+def _rows(
+    series_id: str, periods: pd.DatetimeIndex, values: np.ndarray, lag_days: int
+) -> pd.DataFrame:
+    avail = [
+        datetime(p.year, p.month, p.day, 21, 0, tzinfo=UTC) + timedelta(days=lag_days)
+        for p in periods
+    ]
+    return pd.DataFrame(
+        {"series_id": series_id, "period_date": periods.date, "available_at": avail,
+         "value": values, "vintage": None, "source": "test"}
+    )  # fmt: skip
+
+
+def _spec(**update: object) -> IndicatorSpec:
+    base = {
+        "id": "test_ind", "name": "test", "category": "monetary",
+        "source": {"provider": "fred", "series": "AAA", "frequency": "monthly", "vintages": False,
+                   "publication_lag_days": 20, "history_start": None,
+                   "minus": {"provider": "fred", "series": "BBB"}},
+        "transform": {"type": "change", "window": {"days": 365}},
+        "scope": "market", "feeds": {"correction_risk": 1}, "phase_tags": ["top"],
+        "min_history_months": 24, "max_staleness_days": 70, "lookahead_risk": False,
+        "evidence": "x", "citation": "x", "status": "mvp", "tier": "A", "family": "x",
+        "hypothesis": "x",
+        "primary_target": {"score": "correction_risk", "horizon_months": 12, "statistic": "auc"},
+        "timing": "leading",
+    }  # fmt: skip
+    base.update(update)
+    return IndicatorSpec.model_validate(base)
+
+
+def _store(lag_b: int) -> duckdb.DuckDBPyConnection:
+    con = connect(":memory:")
+    rng = np.random.default_rng(0)
+    months = pd.date_range("1990-01-01", "1999-06-01", freq="MS")
+    a = np.cumsum(rng.normal(size=len(months)))
+    b = np.cumsum(rng.normal(size=len(months)))
+    rows = [_rows("fred:AAA", months, a, 20), _rows("fred:BBB", months, b, lag_b)]
+    # AAA stops in 1997 for six months (stale), then resumes.
+    keep = ~((months >= pd.Timestamp("1997-01-01")) & (months < pd.Timestamp("1997-07-01")))
+    rows[0] = rows[0][keep]
+    write_observations(con, pd.concat(rows, ignore_index=True), datetime(2026, 1, 1, tzinfo=UTC))
+    return con
+
+
+@pytest.fixture
+def store() -> duckdb.DuckDBPyConnection:
+    return _store(20)  # both inputs published 20 days after the period
+
+
+def _grid() -> list[date]:
+    return weekly_grid(date(1990, 1, 1), date(1999, 12, 31))
+
+
+def test_once_equals_live_on_every_week(store: duckdb.DuckDBPyConnection) -> None:
+    spec = _spec()
+    grid = _grid()
+    assert ft.computable_once(store, spec, grid[-1])
+    once_v, once_p = ft._once_path(store, spec, grid)
+    live_v, live_p = ft._live_path(store, spec, grid)
+    np.testing.assert_allclose(once_v, live_v, rtol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(once_p, live_p, rtol=1e-12, equal_nan=True)
+    # Something is stale in 1997 and the percentile waits for 24 months of history.
+    idx = pd.DatetimeIndex(grid)
+    assert np.isnan(
+        once_v[(idx >= pd.Timestamp("1997-05-01")) & (idx < pd.Timestamp("1997-07-01"))]
+    ).all()
+    assert np.isnan(once_p[idx < pd.Timestamp("1992-01-01")]).all()
+    assert (~np.isnan(once_p[idx > pd.Timestamp("1993-01-01")])).sum() > 300
+    feat = ft.weekly_feature(store, spec, grid)
+    assert feat.path == "once"
+
+
+def test_a_revision_forces_the_live_path(store: duckdb.DuckDBPyConnection) -> None:
+    revised = _rows("fred:AAA", pd.DatetimeIndex(["1995-03-01"]), np.array([99.0]), 400)
+    write_observations(store, revised, datetime(2026, 1, 2, tzinfo=UTC))
+    spec = _spec()
+    grid = _grid()
+    assert not ft.computable_once(store, spec, grid[-1])
+    assert ft.weekly_feature(store, spec, grid).path == "live"
+
+
+def test_verification_stops_on_a_difference(
+    store: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _spec()
+    real = ft._once_path
+
+    def off_by_a_bit(*args: object) -> tuple[np.ndarray, np.ndarray]:
+        v, p = real(*args)  # type: ignore[arg-type]  # same arguments as the real one
+        return v + 1e-6, p
+
+    monkeypatch.setattr(ft, "_once_path", off_by_a_bit)
+    with pytest.raises(DataError, match="differs from the live path"):
+        ft.weekly_feature(store, spec, _grid())
+
+
+def test_inputs_published_with_different_delays_take_the_live_path() -> None:
+    # BBB is out 45 days after the period, AAA 20: on some dates the live path pairs AAA's
+    # newest month with an older BBB month, which computing once cannot reproduce.
+    con = _store(45)
+    spec = _spec()
+    grid = _grid()
+    assert not ft.computable_once(con, spec, grid[-1])
+    once_v, _ = ft._once_path(con, spec, grid)
+    live_v, _ = ft._live_path(con, spec, grid)
+    assert not np.allclose(once_v, live_v, equal_nan=True)  # why the check exists
+    assert ft.weekly_feature(con, spec, grid).path == "live"
