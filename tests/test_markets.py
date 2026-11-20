@@ -70,3 +70,19 @@ def test_report_lists_the_split_and_seed() -> None:
     assert "seed 20261119" in text
     assert "| Norway | NO | held out |" in text
     assert "| Japan | JP | discovery |" in text
+
+
+def test_no_heldout_market_series_is_ingested() -> None:
+    # Held-out markets stay closed until the frozen test (§2 rule 3, §10c.3): none of their
+    # series may be in the ingestion list, and no OECD series names a held-out country code.
+    from second_derivative.ingest.config import load_datasets
+
+    cfg = load_markets()
+    ingested = {d.dataset for d in load_datasets() if d.source == "fred"}
+    for code in cfg.heldout:
+        m = cfg.markets[code]
+        assert m.share.id not in ingested
+        assert not {r.id for r in m.rates} & ingested
+        assert not any(i.endswith(f"01{code}M661N") or f"01{code}M" in i for i in ingested)
+    # The discovery markets' share prices are ingested (they set the international labels).
+    assert {cfg.markets[c].share.id for c in cfg.discovery} <= ingested

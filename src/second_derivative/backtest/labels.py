@@ -5,6 +5,7 @@ window has not fully passed or, for recessions, NBER may not have dated it yet).
 grading use only the known labels.
 """
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -143,3 +144,25 @@ def recession_label(
     label = pd.Series(hit.astype("float64"), index=dates, name=f"recession_risk_{horizon_months}m")
     unknown = (ends > dated_through) & ~hit
     return label.mask(unknown)
+
+
+def market_threshold(vol_market: float, vol_us: float) -> float:
+    """Return a market's Correction Risk drop threshold T_m (spec/10 §10c.3, the §9b rule):
+    10% x vol_market / vol_us rounded to the nearest 5% (halves round up), at least 10%.
+    Both volatilities are measured the same way (annualised, same data type and period)."""
+    if not (vol_market > 0 and vol_us > 0):
+        raise DataError("volatilities must be positive")
+    steps = math.floor(0.10 * vol_market / vol_us / 0.05 + 0.5 + _THRESHOLD_TOL)
+    return max(0.10, round(steps * 0.05, 10))
+
+
+def market_label(levels: pd.Series, threshold: float, horizon_months: int = 12) -> pd.Series:
+    """Return the international Correction Risk label on a monthly index (spec/10 §10c.3): 1.0
+    if a level in the next `horizon_months` months is at least `threshold` below this month's.
+    OECD share prices are monthly averages, which understate drops; documented, not corrected.
+    NaN while the window is open."""
+    if not 0.0 < threshold < 1.0:
+        raise DataError("threshold must be a fraction between 0 and 1")
+    return _hit(forward_min_return(levels, horizon_months), threshold).rename(
+        f"market_drop_{horizon_months}m"
+    )

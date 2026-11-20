@@ -37,6 +37,16 @@ datasets:
   - {source: fred, dataset: CCSA, frequency: weekly, lag_days: 12, note: "week ending Saturday, released the Thursday after next"}
   - {source: fred, dataset: NFCI, frequency: weekly, lag_days: 5, note: "week ending Friday, released the next Wednesday; re-estimated weekly (lookahead_risk)"}
   - {source: fred, dataset: USREC, frequency: monthly, lag_days: 640, note: "NBER dates, announced 4-21 months late; labels only, never a feature"}
+  # Discovery markets only (config/markets.yaml): held-out markets are never ingested before the
+  # frozen test (spec/10 §10c.3). OECD MEI share-price index, monthly average, out with the MEI
+  # release about six weeks after the month.
+  - {source: fred, dataset: SPASTT01AUM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Australia (discovery market)"}
+  - {source: fred, dataset: SPASTT01BEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Belgium (discovery market)"}
+  - {source: fred, dataset: SPASTT01DEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Germany (discovery market)"}
+  - {source: fred, dataset: SPASTT01ESM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Spain (discovery market)"}
+  - {source: fred, dataset: SPASTT01GBM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, United Kingdom (discovery market)"}
+  - {source: fred, dataset: SPASTT01JPM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Japan (discovery market)"}
+  - {source: fred, dataset: SPASTT01SEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Sweden (discovery market)"}
 
   # --- Prices (prototype only: Yahoo terms forbid commercial use, CLAUDE.md §0 decision 3) ----
   - {source: yahoo, dataset: "^GSPC", frequency: daily, lag_days: 0, note: "S&P 500 open, high, low, close; public at the close"}
