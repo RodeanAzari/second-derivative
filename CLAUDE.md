@@ -44,7 +44,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 **Open decisions for the owner.** The build session must not decide these. The default applies until the owner answers.
 | # | Decision | Needed by | Default until answered |
 |---|---|---|---|
-| 1 | Hold out half of the international markets for the frozen test (§10c.3) | phase 1, step 8 (before any indicator is tested) | hold them out (recommended) |
+| 1 | Hold out half of the international markets for the frozen test (§10c.3) | phase 1, step 8 (before any indicator is tested) | **Decided 2026-11-19 (owner): held out.** 8 of 15 markets held out by seed 20261119 (`config/markets.yaml`, `reports/markets_v1.md`) |
 | 2 | ICE credit-spread history (high-yield, CCC, BBB spreads). FRED has served only a rolling 3 years of these since April 2026; full history needs a licence | phase 2 | run without it: `baa_spread`, `ebp` and `nfci` carry credit; ICE spreads are logged live only, grade U |
 | 3 | Production price and index data vendor and display licence (S&P 500, Nasdaq, sector ETFs, constituents). yfinance and Stooq are prototype-only | before any public page | prototype on yfinance/Stooq; nothing shown publicly |
 | 4 | Securities-law opinion (§9c, §14; the full list of questions is at the end of §14) | before phase 3c-ii, and before model portfolios, member rules or any paid plan are public | personal portfolio module not built; model portfolios and member rules built but kept private |

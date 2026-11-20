@@ -1,0 +1,102 @@
+# Held-out markets (spec/10 §10c.3, CLAUDE.md §0 decision 1). Assigned once, before any testing.
+# Rule: an MSCI developed market other than the US whose OECD Main Economic Indicators share-price
+# index and at least one OECD interest rate (10-year, 3-month interbank or immediate) each cover
+# at least 40 years of monthly data and were still updated in 2026. Coverage is from FRED series
+# metadata (start and end dates only; no values were read), retrieved 2026-11-19.
+# Did not qualify: Austria, Denmark, Finland, Israel (rates start 1987-1997), Portugal (shares
+# 1988), Hong Kong and Singapore (not in the OECD data).
+# The split: numpy.random.default_rng(seed).permutation over the sorted codes; the first
+# n_heldout are held out. Held-out series are not ingested or opened until the frozen test.
+retrieved: 2026-11-19
+min_years: 40
+seed: 20261119
+n_heldout: 8
+markets:
+  "AU":
+    name: Australia
+    share: {id: SPASTT01AUM661N, start: 1958-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01AUM156N, start: 1969-07-01, end: 2026-10-01}
+      - {id: IR3TIB01AUM156N, start: 1968-01-01, end: 2026-10-01}
+  "BE":
+    name: Belgium
+    share: {id: SPASTT01BEM661N, start: 1985-04-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01BEM156N, start: 1955-01-01, end: 2026-10-01}
+      - {id: IR3TIB01BEM156N, start: 1957-11-01, end: 2026-10-01}
+  "CA":
+    name: Canada
+    share: {id: SPASTT01CAM661N, start: 1956-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01CAM156N, start: 1955-01-01, end: 2026-10-01}
+      - {id: IR3TIB01CAM156N, start: 1956-01-01, end: 2026-10-01}
+  "CH":
+    name: Switzerland
+    share: {id: SPASTT01CHM661N, start: 1955-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01CHM156N, start: 1955-01-01, end: 2026-10-01}
+  "DE":
+    name: Germany
+    share: {id: SPASTT01DEM661N, start: 1960-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01DEM156N, start: 1956-05-01, end: 2026-10-01}
+      - {id: IR3TIB01DEM156N, start: 1960-01-01, end: 2026-10-01}
+  "ES":
+    name: Spain
+    share: {id: SPASTT01ESM661N, start: 1985-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01ESM156N, start: 1980-01-01, end: 2026-10-01}
+      - {id: IR3TIB01ESM156N, start: 1977-01-01, end: 2026-10-01}
+  "FR":
+    name: France
+    share: {id: SPASTT01FRM661N, start: 1955-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01FRM156N, start: 1960-01-01, end: 2026-10-01}
+      - {id: IR3TIB01FRM156N, start: 1970-01-01, end: 2026-10-01}
+  "GB":
+    name: United Kingdom
+    share: {id: SPASTT01GBM661N, start: 1957-12-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01GBM156N, start: 1960-01-01, end: 2026-10-01}
+      - {id: IR3TIB01GBM156N, start: 1957-01-01, end: 2026-01-01}
+  "IE":
+    name: Ireland
+    share: {id: SPASTT01IEM661N, start: 1955-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01IEM156N, start: 1970-12-01, end: 2026-10-01}
+      - {id: IR3TIB01IEM156N, start: 1984-01-01, end: 2026-10-01}
+  "IT":
+    name: Italy
+    share: {id: SPASTT01ITM661N, start: 1957-01-01, end: 2026-10-01}
+    rates:
+      - {id: IR3TIB01ITM156N, start: 1978-10-01, end: 2026-10-01}
+  "JP":
+    name: Japan
+    share: {id: SPASTT01JPM661N, start: 1959-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRSTCI01JPM156N, start: 1985-07-01, end: 2026-10-01}
+  "NL":
+    name: Netherlands
+    share: {id: SPASTT01NLM661N, start: 1957-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01NLM156N, start: 1959-01-01, end: 2026-10-01}
+      - {id: IR3TIB01NLM156N, start: 1982-01-01, end: 2026-10-01}
+  "NO":
+    name: Norway
+    share: {id: SPASTT01NOM661N, start: 1986-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01NOM156N, start: 1985-01-01, end: 2026-10-01}
+      - {id: IR3TIB01NOM156N, start: 1979-01-01, end: 2026-10-01}
+  "NZ":
+    name: New Zealand
+    share: {id: SPASTT01NZM661N, start: 1967-01-01, end: 2026-10-01}
+    rates:
+      - {id: IRLTLT01NZM156N, start: 1970-01-01, end: 2026-10-01}
+      - {id: IR3TIB01NZM156N, start: 1973-12-01, end: 2026-10-01}
+  "SE":
+    name: Sweden
+    share: {id: SPASTT01SEM661N, start: 1950-01-01, end: 2026-10-01}
+    rates:
+      - {id: IR3TIB01SEM156N, start: 1982-01-01, end: 2026-10-01}
+discovery: ["AU", "BE", "DE", "ES", "GB", "JP", "SE"]
+heldout: ["CA", "CH", "FR", "IE", "IT", "NL", "NO", "NZ"]
