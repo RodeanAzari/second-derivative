@@ -122,23 +122,22 @@ def regime_null(n: int, phi: float, rng: np.random.Generator) -> Floats:
 def market(x: Floats, strength: float, rng: np.random.Generator) -> Floats:
     """Return weekly log closes (len(x) + 1) from a GARCH(1,1) with Student-t(5) shocks; the
     indicator value known at the end of week t - 1 scales week t's volatility by
-    exp(0.35 s x) and lowers its drift by 0.0025 s x (s = strength; 0 = unrelated)."""
+    exp(0.35 s x) and lowers its drift by 0.0025 s x (s = strength; 0 = unrelated).
+    The GARCH variance updates on the base shock, before the indicator scales it: feeding the
+    scaled shock back makes the recursion explosive when the indicator stays high."""
     n = len(x)
     var = VOL**2 / 52
     a, b = 0.10, 0.85
     omega = var * (1 - a - b)
     z = rng.standard_t(5, n) / np.sqrt(5 / 3)
     h = var
-    r = np.empty(n)
+    e = np.empty(n)
     lagged = np.r_[0.0, x[:-1]]
     for t in range(n):
         if t > 0:
-            h = omega + a * (r[t - 1] - DRIFT) ** 2 + b * h
-        r[t] = (
-            DRIFT
-            - 0.0025 * strength * lagged[t]
-            + np.sqrt(h) * np.exp(0.35 * strength * lagged[t]) * z[t]
-        )
+            h = omega + a * e[t - 1] ** 2 + b * h
+        e[t] = np.sqrt(h) * z[t]
+    r = DRIFT - 0.0025 * strength * lagged + np.exp(0.35 * strength * lagged) * e
     return np.asarray(np.r_[0.0, np.cumsum(r)], dtype="float64")
 
 

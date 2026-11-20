@@ -76,10 +76,23 @@ def test_market_calibration_and_signal() -> None:
     assert 0.25 < sim.drop_labels(lp, n).mean() < 0.38
     # A signal raises the chance of a drop when high: its true AUC is well above 0.5, and the
     # same indicator against an unrelated market is not.
-    assert sim.true_auc(0.5, 0.97, 20_000, rng) > 0.65
+    assert sim.true_auc(0.5, 0.97, 20_000, rng) > 0.60
     x = sim.ar1(n + 52, 0.97, rng)
     y = sim.drop_labels(sim.market(np.zeros(n + 52), 0.0, rng), n)
     assert abs(auc(y, x[:n]) - 0.5) < 0.05
+
+
+def test_market_signal_scales_volatility_without_exploding() -> None:
+    # A signal held at +3 scales volatility by exp(0.35 * 0.8 * 3) = 2.32 and lowers drift by
+    # 0.006 a week. It must not feed back into the GARCH variance: with feedback, the variance
+    # recursion's persistence is 0.10 * 2.32**2 + 0.85 > 1 and the world explodes.
+    rng = np.random.default_rng(5)
+    n = 20_000
+    r = np.diff(sim.market(np.full(n, 3.0), 0.8, rng))
+    assert np.isfinite(r).all()
+    expected_sd = sim.VOL / np.sqrt(52) * np.exp(0.35 * 0.8 * 3)
+    assert r[1:].std() == pytest.approx(expected_sd, rel=0.1)
+    assert r[1:].mean() == pytest.approx(sim.DRIFT - 0.0025 * 0.8 * 3, abs=0.002)
 
 
 def test_count_events_counts_ten_percent_legs_by_peak() -> None:
