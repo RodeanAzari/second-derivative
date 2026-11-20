@@ -7,9 +7,10 @@ predictions from the splits that test it, and its reference forecast is the mean
 splits' training base rates (BSS against the base rate known when training, never the scored
 rows' own share, §10c.4).
 
-Firth's bias reduction (§10c.2) matters for rare targets (Bear and Recession Risk); it joins
-here with the training scorecards (step 10). The M7 study scores Correction Risk, whose base
-rate is 15-40%, where the plain maximum-likelihood fit is adequate.
+Firth's bias reduction (§10c.2; Firth 1993, King & Zeng 2001) is used by the training
+scorecards (`firth=True`): it shrinks slopes for rare targets (Bear and Recession Risk) and
+always has a finite fit, even when the classes are separated. The M7 studies used the plain
+maximum-likelihood fit (Correction Risk, base rate 15-40%) and keep it, so they reproduce.
 """
 
 from dataclasses import dataclass
@@ -41,11 +42,53 @@ def _base(y: Floats) -> Logit:
     return Logit(float(np.log(rate / (1 - rate))), 0.0)
 
 
-def fit_logit(x: ArrayLike, y: ArrayLike, max_iter: int = 100) -> Logit:
+def _firth_base(y: Floats) -> Logit:
+    # Firth's intercept-only fit has a closed form: (events + 1/2) / (n + 1).
+    rate = (float(y.sum()) + 0.5) / (len(y) + 1.0)
+    return Logit(float(np.log(rate / (1 - rate))), 0.0)
+
+
+def _firth(design: Floats, y: Floats, max_iter: int) -> Floats:
+    """Return Firth's penalised maximum-likelihood coefficients (Newton steps on the modified
+    score U* = X'(y - mu + h (1/2 - mu)), h the hat diagonal, with step halving)."""
+
+    def penalised(beta: Floats) -> float:
+        mu = np.clip(1.0 / (1.0 + np.exp(-(design @ beta))), 1e-300, 1 - 1e-16)
+        info = (design * (mu * (1.0 - mu))[:, None]).T @ design
+        sign, logdet = np.linalg.slogdet(info)
+        ll = float(np.sum(y * np.log(mu) + (1.0 - y) * np.log1p(-mu)))
+        return ll + 0.5 * logdet if sign > 0 else -np.inf
+
+    beta = np.zeros(design.shape[1])
+    beta[0] = _firth_base(y).intercept
+    current = penalised(beta)
+    for _ in range(max_iter):
+        mu = 1.0 / (1.0 + np.exp(-(design @ beta)))
+        w = mu * (1.0 - mu)
+        info = (design * w[:, None]).T @ design
+        inv = np.linalg.inv(info)
+        h = w * np.einsum("ij,jk,ik->i", design, inv, design)
+        step = inv @ (design.T @ (y - mu + h * (0.5 - mu)))
+        scale = 1.0
+        while scale > 1e-6:
+            trial = beta + scale * step
+            value = penalised(trial)
+            if value >= current - 1e-12:
+                break
+            scale /= 2.0
+        beta, current = trial, value
+        if np.max(np.abs(scale * step)) < 1e-10:
+            return np.asarray(beta, dtype="float64")
+    raise DataError("fit_logit (Firth) did not converge")
+
+
+def fit_logit(x: ArrayLike, y: ArrayLike, max_iter: int = 100, firth: bool = False) -> Logit:
     """Return the maximum-likelihood logistic fit of y on x with slope >= 0: the unconstrained
     fit if its slope is positive, otherwise the intercept-only fit (the base rate), which is
     the constrained optimum when the likelihood is concave and its best slope is negative.
-    One class only, or separated classes that drive the slope to infinity, are errors."""
+    One class only, or separated classes that drive the slope to infinity, are errors.
+    With `firth=True` the fits are Firth's penalised ones (the intercept-only fit is then
+    (events + 1/2) / (n + 1)); separation is no longer an error."""
     xx = np.asarray(x, dtype="float64")
     yy = np.asarray(y, dtype="float64")
     if xx.shape != yy.shape or xx.ndim != 1 or len(xx) == 0:
@@ -54,9 +97,13 @@ def fit_logit(x: ArrayLike, y: ArrayLike, max_iter: int = 100) -> Logit:
         raise DataError("fit_logit input contains NaN")
     if yy.min() == yy.max():
         raise DataError("fit_logit needs both events and non-events")
+    base = _firth_base if firth else _base
     if xx.min() == xx.max():
-        return _base(yy)
+        return base(yy)
     design = np.column_stack([np.ones(len(xx)), xx])
+    if firth:
+        b = _firth(design, yy, max_iter)
+        return Logit(float(b[0]), float(b[1])) if b[1] > 0 else base(yy)
     beta = np.array([_base(yy).intercept, 0.0])
     for _ in range(max_iter):
         mu = 1.0 / (1.0 + np.exp(-(design @ beta)))
@@ -85,7 +132,7 @@ class OutOfFold:
     base: Floats
 
 
-def out_of_fold(x: ArrayLike, y: ArrayLike, splits: list[Split]) -> OutOfFold:
+def out_of_fold(x: ArrayLike, y: ArrayLike, splits: list[Split], firth: bool = False) -> OutOfFold:
     """Return the mean out-of-fold probability and training base rate for every row that some
     split tests (§10c.3 CPCV). Splits whose training rows hold one class only are skipped."""
     xx = np.asarray(x, dtype="float64")
@@ -97,7 +144,7 @@ def out_of_fold(x: ArrayLike, y: ArrayLike, splits: list[Split]) -> OutOfFold:
         ytr = yy[s.train]
         if ytr.min() == ytr.max():
             continue
-        fit = fit_logit(xx[s.train], ytr)
+        fit = fit_logit(xx[s.train], ytr, firth=firth)
         total[s.test] += fit.predict(xx[s.test])
         base[s.test] += ytr.mean()
         count[s.test] += 1
