@@ -3,14 +3,18 @@
 `history_as_of(con, spec, D)` reads every input through `asof(..., D)` and applies the YAML
 transform, so nothing published after D is used. The result is indexed by period date with the
 revisions known on D: right for measuring properties of the training era as a whole (e.g. its
-persistence, for M7), not for a week-by-week point-in-time backtest, which steps the as-of date.
+persistence, for M7), not for a week-by-week point-in-time backtest, which steps the as-of date:
+`weekly_values` does that, calling `history_as_of` once per grid date (the live code path,
+§2 rule 6).
 """
 
 from datetime import date
 
 import duckdb
+import numpy as np
 import pandas as pd
 
+from second_derivative.conventions.freshness import latest_value
 from second_derivative.errors import DataError
 from second_derivative.indicators.registry import (
     Data,
@@ -57,15 +61,20 @@ def input_refs(spec: IndicatorSpec) -> list[SeriesRef]:
     return list(out.values())
 
 
-def load_input(con: duckdb.DuckDBPyConnection, ref: SeriesRef, as_of: date) -> Data:
+def load_input(
+    con: duckdb.DuckDBPyConnection, ref: SeriesRef, as_of: date, required: bool = True
+) -> Data:
     """Return one input as known on `as_of`: a series, or for a panel (":*") a frame with one
-    column per stored series of that dataset (named by the part after the dataset)."""
+    column per stored series of that dataset (named by the part after the dataset). A series
+    with nothing published by `as_of` is an error when `required`, else an empty series (a
+    second input that starts later, e.g. VIX before 1990, which `vol_touch_prob` replaces with
+    realised volatility)."""
     sid = store_series_id(ref)
     if sid is None:
         raise DataError(f"{series_key(ref)}: source not ingested")
     if not sid.endswith(PANEL):
         s = asof(con, sid, as_of)["value"]
-        if s.empty:
+        if s.empty and required:
             raise DataError(f"{sid}: no data as of {as_of}")
         return s
     prefix = sid[: -len(PANEL)] + ":"
@@ -81,7 +90,36 @@ def load_input(con: duckdb.DuckDBPyConnection, ref: SeriesRef, as_of: date) -> D
 
 def history_as_of(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, as_of: date) -> pd.Series:
     """Return the indicator's transformed values (before normalisation) by period date, from
-    data known on `as_of` (module docstring)."""
-    data = {series_key(r): load_input(con, r, as_of) for r in input_refs(spec)}
-    out = apply_transform(spec.transform, input_series(spec, data), data)
-    return out.dropna()
+    data known on `as_of` (module docstring). The main source must have data by then; second
+    inputs may not yet, and the transform decides what that means. No value at all is an
+    error."""
+    refs = input_refs(spec)
+    data = {series_key(r): load_input(con, r, as_of, required=i == 0) for i, r in enumerate(refs)}
+    out = apply_transform(spec.transform, input_series(spec, data), data).dropna()
+    if out.empty:
+        raise DataError(f"{spec.id}: no values as of {as_of}")
+    return out
+
+
+def weekly_values(
+    con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, grid: list[date]
+) -> pd.Series:
+    """Return the indicator's transformed value as known on each grid date (indexed by the
+    grid date): the last value of `history_as_of` on that date. NaN where nothing is known yet
+    or the main source is stale (its newest period first published more than
+    `max_staleness_days` before the date, §5). No value on any date is an error."""
+    source = SeriesRef(provider=spec.source.provider, series=spec.source.series)
+    sid = store_series_id(source)
+    if sid is None or sid.endswith(PANEL):
+        raise DataError(f"{spec.id}: weekly values need a single stored main series")
+    out = np.full(len(grid), np.nan)
+    for i, d in enumerate(grid):
+        if latest_value(asof(con, sid, d), d, spec.max_staleness_days) is None:
+            continue
+        try:
+            out[i] = history_as_of(con, spec, d).iloc[-1]
+        except DataError:
+            continue  # nothing computable yet on this date (e.g. before min_periods)
+    if np.isnan(out).all():
+        raise DataError(f"{spec.id}: no value on any grid date")
+    return pd.Series(out, index=pd.DatetimeIndex(grid), name=spec.id, dtype="float64")

@@ -16,6 +16,8 @@ from second_derivative.provenance import git_hash
 READINESS_REPORT = Path("reports/data_readiness.md")
 EVENTS_REPORT = Path("reports/events_v0.md")
 MARKETS_REPORT = Path("reports/markets_v1.md")
+BASELINES_REPORT = Path("reports/baselines_v1.md")
+BASELINES_SEED = 20261120
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     m7.add_argument("--seed", type=int, default=20261119)
 
     report = commands.add_parser("report", help="generate a report into reports/")
-    report.add_argument("name", choices=["data-readiness", "events", "markets"])
+    report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
     return parser
 
 
@@ -176,6 +178,21 @@ def _report(args: argparse.Namespace) -> int:
             snapshot=str(snapshot[0]) if snapshot else "—",
         )
         path, text = EVENTS_REPORT, build_events_report(inputs)
+    elif args.name == "baselines":
+        import numpy as np
+
+        from second_derivative.backtest import baselines as bl
+        from second_derivative.backtest.baselines_report import build_report as baselines_report
+        from second_derivative.indicators.registry import load_indicators
+
+        snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+        study = bl.run_study(
+            bl.weekly_features(con, load_indicators()),
+            bl.weekly_labels(con),
+            np.random.default_rng(BASELINES_SEED),
+        )
+        path = BASELINES_REPORT
+        text = baselines_report(study, now, str(snapshot[0]) if snapshot else "—")
     else:
         path, text = READINESS_REPORT, build_report(con, load_datasets(), now.date(), now)
     con.close()
