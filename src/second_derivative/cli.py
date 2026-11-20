@@ -15,6 +15,7 @@ from second_derivative.provenance import git_hash
 
 READINESS_REPORT = Path("reports/data_readiness.md")
 EVENTS_REPORT = Path("reports/events_v0.md")
+MARKETS_REPORT = Path("reports/markets_v1.md")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--dataset", action="append", help="only this dataset (repeatable)")
 
     report = commands.add_parser("report", help="generate a report into reports/")
-    report.add_argument("name", choices=["data-readiness", "events"])
+    report.add_argument("name", choices=["data-readiness", "events", "markets"])
     return parser
 
 
@@ -83,9 +84,13 @@ def _report(args: argparse.Namespace) -> int:
     from second_derivative.store.asof import asof
     from second_derivative.store.schema import connect
 
+    now = datetime.now(NEW_YORK)
+    if args.name == "markets":
+        from second_derivative.validation.markets import load_markets, markets_report
+
+        return _write(MARKETS_REPORT, markets_report(load_markets(), now))
     settings = Settings()
     con = connect(settings.data_dir / "second_derivative.duckdb")
-    now = datetime.now(NEW_YORK)
     if args.name == "events":
         snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
         inputs = ReportInputs(
@@ -100,6 +105,10 @@ def _report(args: argparse.Namespace) -> int:
     else:
         path, text = READINESS_REPORT, build_report(con, load_datasets(), now.date(), now)
     con.close()
+    return _write(path, text)
+
+
+def _write(path: Path, text: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     print(f"wrote {path}")
