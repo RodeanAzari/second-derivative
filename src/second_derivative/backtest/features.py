@@ -47,7 +47,7 @@ class WeeklyFeature:
 
     value: pd.Series
     pct: pd.Series
-    path: Literal["live", "once"]
+    path: Literal["live", "once", "replay"]
 
 
 def _store_ids(con: duckdb.DuckDBPyConnection, ref: SeriesRef) -> list[str]:
@@ -64,32 +64,50 @@ def _store_ids(con: duckdb.DuckDBPyConnection, ref: SeriesRef) -> list[str]:
     return [r[0] for r in rows]
 
 
+def _utc(values: object) -> pd.DatetimeIndex:
+    """Return times as a UTC index. A numpy array taken from a time-zone-aware column holds
+    UTC times without a zone (pandas drops it); an aware index is converted."""
+    idx = pd.DatetimeIndex(values)  # type: ignore[arg-type]  # arrays, series or lists of times
+    return idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+
+
 def _counts_from(available_at: pd.Series) -> pd.Series:
     """Return the first as-of date each publication counts for (§5: after 18:00 New York time
     it counts for the next day)."""
-    ny = pd.DatetimeIndex(available_at.to_numpy()).tz_convert(NEW_YORK)
+    ny = _utc(available_at.to_numpy()).tz_convert(NEW_YORK)
     day = ny.normalize().tz_localize(None)
     late = (ny.hour * 3600 + ny.minute * 60 + ny.second) > 18 * 3600
     return pd.Series(day + pd.to_timedelta(late.astype(int), unit="D"), index=available_at.index)
 
 
+def _revision_free(con: duckdb.DuckDBPyConnection, sid: str, last: date) -> bool:
+    cutoff = asof_cutoff(last).astimezone(UTC).replace(tzinfo=None)  # the store is naive UTC
+    n, distinct = con.execute(
+        "SELECT count(*), count(DISTINCT period_date) FROM observations "
+        "WHERE series_id = ? AND available_at <= ?",
+        [sid, cutoff],
+    ).fetchone() or (0, 0)
+    return bool(n == distinct)
+
+
+def revision_free(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, last: date) -> bool:
+    """Return True if every input series holds exactly one value per period among the rows
+    published by `last`, so each period has the same value in every as-of view."""
+    return all(
+        _revision_free(con, sid, last) for ref in input_refs(spec) for sid in _store_ids(con, ref)
+    )
+
+
 def computable_once(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, last: date) -> bool:
     """Return True if the indicator can be computed once and read week by week with the same
-    result as the live path: every input series holds one value per period among the rows
-    published by `last` (no revisions), and every value of every input became usable the same
-    number of days after its period date (so on any date all inputs are cut at the same
-    period, as the live path sees them)."""
-    cutoff = asof_cutoff(last).astimezone(UTC).replace(tzinfo=None)  # the store is naive UTC
+    result as the live path: no input is revised (`revision_free`), and every value of every
+    input became usable the same number of days after its period date (so on any date all
+    inputs are cut at the same period, as the live path sees them)."""
+    if not revision_free(con, spec, last):
+        return False
     lags: set[int] = set()
     for ref in input_refs(spec):
         for sid in _store_ids(con, ref):
-            n, distinct = con.execute(
-                "SELECT count(*), count(DISTINCT period_date) FROM observations "
-                "WHERE series_id = ? AND available_at <= ?",
-                [sid, cutoff],
-            ).fetchone() or (0, 0)
-            if n != distinct:
-                return False
             frame = asof(con, sid, last)
             usable = _counts_from(frame["available_at"])
             lags |= set((usable - pd.DatetimeIndex(frame.index)).dt.days.unique().tolist())
@@ -166,14 +184,15 @@ def _once_path(
     # A period's value is known once its main value and, for each other input, that input's
     # newest period on or before it are public.
     avail = [_availability(con, r, last) for r in refs]
-    known = avail[0].reindex(periods).to_numpy()
+    main = avail[0].reindex(periods)
+    if main.isna().any():
+        raise DataError(f"{spec.id}: a period has no publication time")
+    known_utc = _utc(main.to_numpy()).as_unit("ns").asi8
     for a in avail[1:]:
         pos = pd.DatetimeIndex(a.index).searchsorted(periods, side="right") - 1
-        other = np.where(pos >= 0, a.to_numpy()[np.clip(pos, 0, None)], pd.NaT)
-        known = np.maximum(known, other) if len(other) else known
-    if pd.isna(known).any():
-        raise DataError(f"{spec.id}: a period has no publication time")
-    known_utc = pd.DatetimeIndex(known).tz_convert("UTC").as_unit("ns").asi8
+        a_ns = _utc(a.to_numpy()).as_unit("ns").asi8
+        other = np.where(pos >= 0, a_ns[np.clip(pos, 0, None)], np.iinfo(np.int64).min)
+        known_utc = np.maximum(known_utc, other)
     # Each grid date reads the latest period whose value is known by its cutoff.
     order = np.argsort(known_utc, kind="stable")
     latest_pos = np.maximum.accumulate(order)
@@ -192,6 +211,60 @@ def _once_path(
         value[i] = values[j]
         if periods[j] >= first + pd.DateOffset(months=spec.min_history_months):
             pct[i] = pct_all[j]
+    return value, pct
+
+
+def _replay_path(
+    con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, grid: list[date]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The live path without the store round trips, for inputs with no revisions: each input is
+    read once, and on each grid date only its rows public by that date's cutoff are kept, which
+    is what `asof` returns when no period has a second value. Works for panels (the main
+    source's staleness is then that of its newest period across members)."""
+    last = grid[-1]
+    refs = input_refs(spec)
+    inputs: dict[str, tuple[bool, list[tuple[str, pd.DataFrame]]]] = {}
+    for r in refs:
+        sid = store_series_id(r)
+        if sid is None:
+            raise DataError(f"{series_key(r)}: source not ingested")
+        panel = sid.endswith(PANEL)
+        prefix = sid[: -len(PANEL)] + ":" if panel else ""
+        inputs[series_key(r)] = (
+            panel,
+            [(i[len(prefix) :] if panel else i, asof(con, i, last)) for i in _store_ids(con, r)],
+        )
+    main_key = series_key(refs[0])
+    value = np.full(len(grid), np.nan)
+    pct = np.full(len(grid), np.nan)
+    for i, d in enumerate(grid):
+        cut = pd.Timestamp(asof_cutoff(d))
+        data: dict[str, pd.Series | pd.DataFrame] = {}
+        newest_period: pd.Timestamp | None = None
+        newest_pub: object = None
+        for key, (panel, members) in inputs.items():
+            kept = {name: f[f["available_at"] <= cut] for name, f in members}
+            if key == main_key:
+                for f in kept.values():
+                    if len(f) and (newest_period is None or f.index[-1] > newest_period):
+                        newest_period = pd.Timestamp(f.index[-1])
+                        newest_pub = f["first_available_at"].iloc[-1]
+            series = {name: f["value"] for name, f in kept.items()}
+            data[key] = pd.DataFrame(series).sort_index() if panel else series[members[0][0]]
+        if newest_period is None:
+            continue
+        published = _utc([newest_pub]).tz_convert(NEW_YORK)[0].date()
+        if (d - published).days > spec.max_staleness_days:
+            continue
+        try:
+            h = apply_transform(spec.transform, input_series(spec, data), data).dropna()
+        except DataError:
+            continue
+        if h.empty:
+            continue
+        value[i] = float(h.iloc[-1])
+        if _long_enough(pd.DatetimeIndex(h.index), spec.min_history_months):
+            pct[i] = _pct_of_last(h)
     return value, pct
 
 
@@ -218,7 +291,7 @@ def _fresh_once(
     first = pd.concat(
         [asof(con, sid, last)["first_available_at"] for sid in _store_ids(con, main)], axis=1
     ).min(axis=1).sort_index()  # fmt: skip
-    first_utc = pd.DatetimeIndex(first.to_numpy()).tz_convert("UTC").as_unit("ns").asi8
+    first_utc = _utc(first.to_numpy()).as_unit("ns").asi8
     order = np.argsort(first_utc, kind="stable")
     newest = np.maximum.accumulate(order)
     out = np.zeros(len(grid), dtype=bool)
@@ -227,7 +300,7 @@ def _fresh_once(
         k = int(np.searchsorted(first_utc[order], cut, side="right")) - 1
         if k < 0:
             continue
-        published = pd.Timestamp(first.iloc[int(newest[k])]).tz_convert(NEW_YORK).date()
+        published = _utc([first.iloc[int(newest[k])]]).tz_convert(NEW_YORK)[0].date()
         out[i] = (d - published).days <= spec.max_staleness_days
     return out
 
@@ -277,10 +350,15 @@ def weekly_feature(
     """Return the indicator's weekly value and expanding percentile (module docstring)."""
     if not grid:
         raise DataError("empty grid")
+    path: Literal["live", "once", "replay"]
     if computable_once(con, spec, grid[-1]):
         value, pct = _once_path(con, spec, grid)
         _verify(con, spec, grid, value, pct, verify_weeks)
-        path: Literal["live", "once"] = "once"
+        path = "once"
+    elif revision_free(con, spec, grid[-1]):
+        value, pct = _replay_path(con, spec, grid)
+        _verify(con, spec, grid, value, pct, verify_weeks)
+        path = "replay"
     else:
         value, pct = _live_path(con, spec, grid)
         path = "live"

@@ -122,4 +122,9 @@ def test_inputs_published_with_different_delays_take_the_live_path() -> None:
     once_v, _ = ft._once_path(con, spec, grid)
     live_v, _ = ft._live_path(con, spec, grid)
     assert not np.allclose(once_v, live_v, equal_nan=True)  # why the check exists
-    assert ft.weekly_feature(con, spec, grid).path == "live"
+    # No input is revised, so replaying the store's rows day by day equals the live path.
+    replay_v, replay_p = ft._replay_path(con, spec, grid)
+    _, live_p = ft._live_path(con, spec, grid)
+    np.testing.assert_allclose(replay_v, live_v, rtol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(replay_p, live_p, rtol=1e-12, equal_nan=True)
+    assert ft.weekly_feature(con, spec, grid).path == "replay"
