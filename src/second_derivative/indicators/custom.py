@@ -9,7 +9,16 @@ import numpy as np
 import pandas as pd
 
 from second_derivative.errors import DataError
-from second_derivative.indicators.transforms import CUSTOM, Window, align, lagged, pct_change, yoy
+from second_derivative.indicators.transforms import (
+    CUSTOM,
+    Window,
+    above_ma,
+    align,
+    change,
+    lagged,
+    pct_change,
+    yoy,
+)
 
 DAYS_PER_YEAR = 365.25
 TRADING_DAYS_PER_YEAR = 252
@@ -400,8 +409,127 @@ def vol_touch_prob(
     return pd.Series(p, index=prices.index)
 
 
+def rolling_mean(x: pd.Series, periods: int) -> pd.Series:
+    """Return the mean of the last `periods` observations (NaN until there are that many)."""
+    return x.rolling(periods, min_periods=periods).mean()
+
+
+def _par_bond_price(coupon: np.ndarray, yld: np.ndarray, maturity_years: float) -> np.ndarray:
+    """Return the price (par = 1) of a semiannual bond paying `coupon` a year, at yield `yld`
+    (both fractions), with `maturity_years` left."""
+    n = 2.0 * maturity_years
+    with np.errstate(divide="ignore", invalid="ignore"):
+        disc = (1.0 + yld / 2.0) ** (-n)
+        annuity = np.where(np.abs(yld) > 1e-12, (1.0 - disc) / (yld / 2.0), n)
+    return np.asarray(coupon / 2.0 * annuity + disc, dtype="float64")
+
+
+def stock_bond_gap(
+    prices: pd.Series, yield_pct: pd.Series, periods: int, maturity_years: float
+) -> pd.Series:
+    """Return the stock index's return over the last `periods` observations minus a constant-
+    maturity Treasury's (both fractions): the "safe-haven demand" part of `market_mood`.
+
+    The Treasury return is that of a par bond bought `periods` observations ago at the yield
+    then (`yield_pct`, percent, aligned to the prices' dates), repriced at today's yield with
+    the same maturity, plus its coupon for the calendar days held. NaN where either input is
+    missing.
+    """
+    dates = pd.DatetimeIndex(prices.index)
+    y = align(yield_pct, dates).to_numpy(dtype="float64") / 100.0
+    stock = pct_change(prices, Window(periods=periods)).to_numpy(dtype="float64")
+    y0 = np.full(len(y), np.nan)
+    held_days = np.full(len(y), np.nan)
+    if len(y) > periods:
+        y0[periods:] = y[:-periods]
+        held_days[periods:] = np.asarray((dates[periods:] - dates[:-periods]).days, dtype=float)
+    bond = _par_bond_price(y0, y, maturity_years) - 1.0 + y0 * held_days / DAYS_PER_YEAR
+    return pd.Series(stock - bond, index=prices.index)
+
+
+def _fresh_on(y: pd.Series, dates: pd.DatetimeIndex, max_age_days: int) -> np.ndarray:
+    """Return y's last value dated on or before each date, NaN where that value is more than
+    `max_age_days` calendar days old (a feed that stopped). NaN values of y are skipped."""
+    y = y.dropna()
+    if len(y) == 0:
+        return np.full(len(dates), np.nan)
+    ydates = pd.DatetimeIndex(y.index)
+    pos = np.asarray(ydates.searchsorted(dates, side="right")) - 1
+    seen = _take(y.to_numpy(dtype="float64"), pos)
+    when = _take(ydates.to_numpy(dtype="datetime64[ns]").astype("int64"), pos)
+    age_days = (dates.to_numpy(dtype="datetime64[ns]").astype("int64") - when) / 86_400e9
+    return np.where(age_days <= max_age_days, seen, np.nan)
+
+
+def trailing_midrank(x: np.ndarray, periods: int, min_periods: int) -> np.ndarray:
+    """Return each value's mid-rank percentile (0-100) among the last `periods` values including
+    itself: 100 x (number below + half the number equal) / number present. A flat series scores
+    50. NaN where the value is missing or fewer than `min_periods` values are present."""
+    if len(x) == 0:
+        return np.array([], dtype="float64")
+    padded = np.concatenate([np.full(periods - 1, np.nan), x])
+    w = np.lib.stride_tricks.sliding_window_view(padded, periods)
+    last = x[:, None]
+    present = (~np.isnan(w)).sum(axis=1)
+    below = (w < last).sum(axis=1)
+    equal = (w == last).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pct = 100.0 * (below + 0.5 * equal) / present
+    return np.asarray(np.where(~np.isnan(x) & (present >= min_periods), pct, np.nan))
+
+
+def market_mood(
+    prices: pd.Series,
+    vix: pd.Series,
+    yield10_pct: pd.Series,
+    credit_spread_pct: pd.Series,
+    put_call: pd.Series,
+    momentum_periods: int,
+    vix_ma_periods: int,
+    credit_periods: int,
+    haven_periods: int,
+    put_call_periods: int,
+    maturity_years: float,
+    rank_periods: int,
+    min_rank_periods: int,
+    max_age_days: int,
+    min_components: int,
+) -> pd.Series:
+    """Return Market mood (0 = extreme fear, 100 = extreme greed) on the prices' dates: the equal-
+    weight mean of up to five parts, each a trailing mid-rank percentile over `rank_periods`
+    price dates, oriented so 100 = greed (spec/decisions.md 2026-11-21):
+
+    momentum (index vs its `momentum_periods` average, +), VIX vs its `vix_ma_periods` average
+    (-), the credit spread's change over `credit_periods` observations (-), stocks minus
+    Treasuries over `haven_periods` (+), the put/call ratio's `put_call_periods` mean (-).
+    Each part is the same calculation as its own `mood_*` indicator.
+
+    A part whose input is more than `max_age_days` calendar days old is left out that day; NaN
+    where fewer than `min_components` parts are present.
+    """
+    dates = pd.DatetimeIndex(prices.index)
+    haven = stock_bond_gap(prices, yield10_pct, haven_periods, maturity_years).to_numpy("float64")
+    haven = np.where(np.isnan(_fresh_on(yield10_pct, dates, max_age_days)), np.nan, haven)
+    parts = [
+        above_ma(prices, momentum_periods).to_numpy(dtype="float64"),
+        -_fresh_on(above_ma(vix, vix_ma_periods), dates, max_age_days),
+        -_fresh_on(change(credit_spread_pct, Window(periods=credit_periods)), dates, max_age_days),
+        haven,
+        -_fresh_on(rolling_mean(put_call, put_call_periods), dates, max_age_days),
+    ]
+    ranks = np.vstack([trailing_midrank(p, rank_periods, min_rank_periods) for p in parts])
+    count = (~np.isnan(ranks)).sum(axis=0)
+    total = np.nansum(ranks, axis=0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mean = total / count
+    return pd.Series(np.where(count >= min_components, mean, np.nan), index=prices.index)
+
+
 CUSTOM.update(
     {
+        "rolling_mean": rolling_mean,
+        "stock_bond_gap": stock_bond_gap,
+        "market_mood": market_mood,
         "uninversion": uninversion,
         "annualised_3m_minus_yoy": annualised_3m_minus_yoy,
         "annualised_3m_from_growth_minus_yoy": annualised_3m_from_growth_minus_yoy,

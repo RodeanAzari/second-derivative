@@ -1,0 +1,45 @@
+# mood_credit_demand: pre-registered 2026-11-21 (Market mood, spec/decisions.md), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: mood_credit_demand
+name: Baa minus 10-year Treasury, 20-day change (Market mood part)
+category: credit
+source:
+  provider: fred
+  series: BAA10Y
+  frequency: daily
+  vintages: true
+  publication_lag_days: 1
+  history_start: '1986-01-02'
+transform:
+  type: change
+  window:
+    periods: 20
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Junk-bond-demand part of the common fear-and-greed design (CNN uses a bond spread; The
+  Trading Tools uses HYG/LQD, which starts in 2007). Baa minus 10-year is the free stand-in with
+  history before 2000.
+citation: thetrading.tools/fear-greed-index (methodology v3); spec/decisions.md 2026-11-21
+license_note: ''
+status: phase2
+tier: B
+family: market_mood
+hypothesis: A fast widening of the lower-grade credit spread = lenders fleeing risk = fear near its
+  peak (sign +1).
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

@@ -1,0 +1,48 @@
+# mood_put_call: pre-registered 2026-11-21 (Market mood, spec/decisions.md), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: mood_put_call
+name: Cboe total put/call ratio, 5-day average (Market mood part)
+category: sentiment
+source:
+  provider: cboe
+  series: PCR_TOTAL
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: null
+transform:
+  type: custom
+  function: rolling_mean
+  params:
+    periods: 5
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 7
+lookahead_risk: false
+evidence: Options part of the common fear-and-greed design (CNN; The Trading Tools v3). Not
+  ingested yet; history start to be recorded from the Cboe download (total ratio thought to start
+  in 1995, unverified).
+citation: thetrading.tools/fear-greed-index (methodology v3); spec/decisions.md 2026-11-21
+license_note: Cboe statistics; raw values need the display licence (§0 decision 3) before any public
+  page.
+status: phase2
+tier: B
+family: market_mood
+hypothesis: Heavy put buying = hedging demand at its peak = the low is in or close (sign +1). The
+  total ratio (index and equity options) is used for its longer history; equity_put_call stays a
+  separate registry row.
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

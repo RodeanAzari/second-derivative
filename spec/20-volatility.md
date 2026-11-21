@@ -34,12 +34,13 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 | `vol_implied` | `log RV = a + b × log(implied²)` | implied volatility with its average premium removed. **The benchmark to beat.** |
 | `vol_har` | HAR: log variance on its 1-, 5- and 22-day averages, plus a leverage term (the past 5- and 22-day return when negative) | Corsi 2009; Corsi and Renò 2012 |
 | `vol_har_iv` | `vol_har` plus log implied variance | the candidate for publication |
+| `vol_har_iv_mood` | `vol_har_iv` plus fear, `(50 − market_mood) / 50` (spec/08 §8.4) | sign fixed at ≥ 0 before fitting (fear = more volatility ahead); compared with `vol_har_iv`, not with the rung below it in this table; 8 parameters. Added 2026-11-21 (owner), before any fitting |
 | `vol_har_iv_x` | `vol_har_iv` plus: Correction Risk level above normal, its 13-week slope, the regime state, and the count of scheduled events (FOMC, CPI, payrolls) inside the window | every added sign fixed at ≥ 0 before fitting (§2 rule 4); published only if it beats `vol_har_iv` |
 
 Rules:
 1. At most 8 fitted parameters per horizon. No machine-learning model, no search over forms: the ladder above is the pre-registration.
 2. One model per horizon (9, 30, 93 days), each fitted directly to its own window. No scaling a 30-day forecast by the square root of time.
-3. **Which one is published** is decided on training data only (§20.5): the highest rung that beats the rung below it. If nothing beats `vol_implied` at a horizon, the page shows `vol_implied` for that horizon and says "our forecast adds nothing to option prices at this horizon". That is an acceptable result, not a failure to hide.
+3. **Which one is published** is decided on training data only (§20.5): the highest rung that beats the rung below it (`vol_har_iv_mood` and `vol_har_iv_x` are two separate branches above `vol_har_iv`, each compared with it; if both beat it, the one with the lower QLIKE is published). If nothing beats `vol_implied` at a horizon, the page shows `vol_implied` for that horizon and says "our forecast adds nothing to option prices at this horizon". That is an acceptable result, not a failure to hide.
 4. **Likely range.** The 80% range comes from the model's own out-of-sample log errors on the training walk-forward, taken separately for calm, middle and stressed starting conditions (terciles of the forecast). Its coverage is tested (§20.5).
 5. The forecast does **not** feed Correction Risk, Bear Risk or any other score in v1, and the frozen `vol_touch_prob` baseline of §10 is not replaced by it. A forecast-based premium (`implied² − forecast²`) may be pre-registered as a candidate indicator at a later January refit (§10 protocol 7), with its own scorecard.
 

@@ -16,7 +16,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 | `CLAUDE.md` | this file: rules, architecture, conventions, roadmap |
 | `spec/` | the detailed specification, one file per section (map below) |
 | `design/` | 42 page designs (35 pages, plus seven `*Public` files showing the free-to-read pages signed out) in the "Night chart A" style, professional edition of 2026-11-18 (visual spec only, §12; file names in its table): public pages (home, how it works, pricing, sign-up, onboarding, waitlist), dashboard (full and plain view, score detail, outcome tables, time machine, data calendar), sectors, volatility (outlook, level calculator), portfolio (model portfolios, my portfolio, before holdings), analogs (closest matches, past declines index and one page), weekly brief (web, email, post-decline review), evidence (6), account (plan and billing, alerts, my rules), and two build-reference sheets (`States.dc.html`, `Locked.dc.html`) |
-| `research/indicator_registry.csv` | every indicator in one table with a stable id: 657 rows = 143 core market indicators (§8.1–8.3, including 10 variants split out on 2026-11-18 and 2026-11-19) + 160 sector indicators (§9b) + 354 candidates (§8.4, including 7 negative controls) |
+| `research/indicator_registry.csv` | every indicator in one table with a stable id: 663 rows = 143 core market indicators (§8.1–8.3, including 10 variants split out on 2026-11-18 and 2026-11-19) + 160 sector indicators (§9b) + 360 candidates (§8.4, including 7 negative controls and the 6 Market mood rows of 2026-11-21) |
 | `research/candidate_indicators.md` / `.csv` | the 331-candidate basket (§8.4) |
 | `research/final_pass_additions.md` / `.csv` | 23 final-pass candidates (§8.4) |
 | `research/simulations/` | prototype calibration simulation (§10c.6) |
@@ -62,7 +62,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 
 ## 1. What Second Derivative is
 
-A system that turns about 130 market indicators and 160 sector indicators (plus a 354-candidate test basket; every one has a row in `research/indicator_registry.csv`) into **probability scores tracked over time** (market and sector), plus an **analog engine** that compares today with ~100 past market declines, plus **Portfolio Risk**, which applies all of it to a user's own connected portfolio:
+A system that turns about 130 market indicators and 160 sector indicators (plus a 360-candidate test basket; every one has a row in `research/indicator_registry.csv`) into **probability scores tracked over time** (market and sector), plus an **analog engine** that compares today with ~100 past market declines, plus **Portfolio Risk**, which applies all of it to a user's own connected portfolio:
 
 | Score | Question | Target it estimates |
 |---|---|---|
