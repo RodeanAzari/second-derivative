@@ -1,0 +1,79 @@
+# market_mood: pre-registered 2026-11-21 (Market mood, spec/decisions.md), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: market_mood
+name: Market mood (0 = extreme fear, 100 = extreme greed)
+category: sentiment
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: market_mood
+  params:
+    momentum_periods: 125
+    vix_ma_periods: 50
+    credit_periods: 20
+    haven_periods: 20
+    put_call_periods: 5
+    maturity_years: 10.0
+    rank_periods: 252
+    min_rank_periods: 200
+    max_age_days: 7
+    min_components: 3
+  others:
+  - provider: fred
+    series: VIXCLS
+  - provider: fred
+    series: DGS10
+  - provider: fred
+    series: BAA10Y
+  - provider: cboe
+    series: PCR_TOTAL
+scope: market
+sectors: []
+feeds:
+  bottoming: -1
+  correction_risk: 1
+sector_feeds: {}
+thresholds:
+- name: extreme_fear
+  value: 25.0
+  unit: index_points
+  above: false
+  note: display zone, not a tested cut-off
+- name: extreme_greed
+  value: 75.0
+  unit: index_points
+  above: true
+  note: display zone, not a tested cut-off
+phase_tags:
+- top
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Equal-weight mean of the five mood_* parts, each a trailing 252-day mid-rank percentile
+  oriented to greed (the fear-and-greed design of CNN and The Trading Tools v3). Their only
+  evidence is an in-sample 2012-2026 table (extreme fear followed by about 1 point more SPY return
+  over 21 days than all days).
+citation: thetrading.tools/fear-greed-index (methodology v3); spec/decisions.md 2026-11-21
+license_note: Contains Cboe statistics; public pages show the 0-100 reading, not raw inputs.
+status: phase2
+tier: M
+family: market_mood
+hypothesis: Extreme fear = the low is in or close (Bottoming, sign -1 on greed). Extreme greed =
+  complacency = more correction risk (sign +1); this second sign runs against the trend evidence
+  (spx_trend) and is expected to be weak. At least 3 of 5 parts needed, so it starts in 1987 (Baa
+  spread from 1986); 4 parts from 1991.
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null
