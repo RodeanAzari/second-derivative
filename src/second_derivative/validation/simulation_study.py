@@ -31,7 +31,7 @@ from second_derivative.indicators.normalize import expanding_percentile
 from second_derivative.validation import bootstrap as bs
 from second_derivative.validation.cv import cpcv
 from second_derivative.validation.mapping import out_of_fold
-from second_derivative.validation.metrics import auc, warning_quality
+from second_derivative.validation.metrics import auc
 from second_derivative.validation.montecarlo import rotation_test
 from second_derivative.validation.score import Parts, passes_hurdle
 from second_derivative.validation.surrogates import iaaft, tail_p
@@ -177,58 +177,6 @@ def _m3_p(x: Floats, y: Floats, reps: int, rng: np.random.Generator) -> tuple[fl
     return observed, tail_p(observed, null)
 
 
-def _pessimistic_parts(
-    x: Floats,
-    y: Floats,
-    prob: Floats,
-    base: Floats,
-    flag: Floats,
-    calm: NDArray[np.bool_],
-    settings: Settings,
-    rng: np.random.Generator,
-) -> tuple[float, float, float, tuple[float, float], tuple[float, float]]:
-    """Return AUC10, BSS10, J10 (lower of block and episode 10th percentiles) and the block and
-    episode 95% AUC intervals."""
-
-    def stat(idx: NDArray[np.int64]) -> NDArray[np.float64]:
-        yy = y[idx]
-        a = auc(yy, x[idx])
-        ref = np.mean((base[idx] - yy) ** 2)
-        bss = 1.0 - np.mean((prob[idx] - yy) ** 2) / ref
-        c = calm[idx]
-        j = warning_quality(yy[c], flag[idx][c]).j
-        return np.array([a, bss, j])
-
-    mean_block = bs.block_length(x, H)
-    n = len(y)
-    draws: dict[str, NDArray[np.float64]] = {}
-    eps, calm_spells = bs.segments(y == 1)
-    for name in ("block", "episode"):
-        vals = np.full((settings.boot_reps, 3), np.nan)
-        for b in range(settings.boot_reps):
-            idx = (
-                bs.stationary_indices(n, mean_block, rng)
-                if name == "block"
-                else bs.episode_indices(eps, calm_spells, rng)
-            )
-            try:
-                vals[b] = stat(idx)
-            except DataError:
-                continue
-        draws[name] = vals
-    p10 = [
-        min(bs.pessimistic(draws["block"][:, k]), bs.pessimistic(draws["episode"][:, k]))
-        for k in range(3)
-    ]
-    return (
-        p10[0],
-        p10[1],
-        p10[2],
-        bs.interval(draws["block"][:, 0]),
-        bs.interval(draws["episode"][:, 0]),
-    )
-
-
 def true_auc(strength: float, phi: float, weeks: int, rng: np.random.Generator) -> float:
     """Return the AUC of a signal indicator on one long independent sample: its true skill."""
     x = ar1(weeks + BURN_IN + H, phi, rng)
@@ -260,9 +208,10 @@ def simulate_run(kind: Kind, phi: float, strength: float, seed: int, settings: S
     oof = out_of_fold(x, y, cpcv(dates, 12))
     rows = oof.rows
     flag = (x >= FLAG_PCT).astype("float64")
-    auc10, bss10, j10, ci_b, ci_e = _pessimistic_parts(
-        x[rows], y[rows], oof.prob, oof.base, flag[rows], calm[rows], settings, rng
+    pp = bs.pessimistic_parts(
+        x[rows], y[rows], oof.prob, oof.base, flag[rows], calm[rows], settings.boot_reps, H, rng
     )
+    auc10, bss10, j10, ci_b, ci_e = pp.auc10, pp.bss10, pp.j10, pp.auc_block, pp.auc_episode
     halves = [slice(0, settings.n_disc // 2), slice(settings.n_disc // 2, settings.n_disc)]
     subs = [(x[h], y[h]) for h in halves] + [(feature[r], y_all[r])]
     sub_aucs = [auc(yy, xx) for xx, yy in subs if len(np.unique(yy)) == 2]

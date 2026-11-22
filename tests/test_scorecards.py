@@ -1,0 +1,278 @@
+"""Training scorecards (phase 1 step 10): the scorecard machinery on synthetic data with known
+answers, the gates and grades across tests, and the frozen-flag rule."""
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from second_derivative.backtest.scorecards import Prepared, flag_from, frozen_settings, run_all
+from second_derivative.errors import ConfigError
+from second_derivative.indicators.registry import load_indicators
+from second_derivative.validation import scorecard as sc
+from second_derivative.validation.score import hurdle_p
+
+FAST = sc.Settings(surrogates=199, boot_reps=40, noise_reps=12, noise_rep_surrogates=19,
+                   alarm_reps=99, iaaft_iter=30)  # fmt: skip
+DATES = pd.date_range("1950-01-06", "1999-12-31", freq="W-FRI")
+
+
+def _ar1(n: int, phi: float, rng: np.random.Generator) -> np.ndarray:
+    x = np.empty(n)
+    x[0] = rng.normal()
+    e = rng.normal(size=n) * np.sqrt(1 - phi**2)
+    for t in range(1, n):
+        x[t] = phi * x[t - 1] + e[t]
+    return x
+
+
+def _pct(v: np.ndarray) -> np.ndarray:
+    return 100.0 * (pd.Series(v).rank(pct=True).to_numpy())
+
+
+def _sample(signal: bool, seed: int) -> sc.UsSample:
+    """Events: weeks where a persistent hidden state is high (about 30%). A signal indicator
+    is that state seen 4 weeks earlier plus noise; a null indicator is unrelated."""
+    rng = np.random.default_rng(seed)
+    n = len(DATES)
+    state = _ar1(n + 4, 0.95, rng)
+    y = (state[4:] > 0.5).astype(float)
+    x = state[:-4] + 0.25 * rng.normal(size=n) if signal else _ar1(n, 0.95, rng)
+    pct = _pct(x)
+    calm = np.ones(n, dtype=bool)
+    return sc.UsSample(DATES, pct, y, calm, (pct >= 80).astype(float), 12)
+
+
+def _card(**kw: object) -> sc.Card:
+    base: dict[str, object] = {
+        "indicator": "x", "score": "correction_risk", "tier": "A", "primary": True,
+        "timing": "leading", "lookahead_risk": False,
+    }  # fmt: skip
+    base.update(kw)
+    return sc.Card(**base)  # type: ignore[arg-type]  # test helper
+
+
+WINDOWS = (
+    sc.Window("1973-01", pd.Timestamp("1971-01-01"), pd.Timestamp("1975-12-31")),
+    sc.Window("1987-08", pd.Timestamp("1985-08-01"), pd.Timestamp("1989-07-31")),
+    sc.Window("1998-07", pd.Timestamp("1996-07-01"), pd.Timestamp("1998-11-30")),
+)
+
+
+def test_a_real_signal_scores_and_a_null_does_not() -> None:
+    rng = np.random.default_rng(1)
+    good = sc.run_card(_card(), _sample(True, 2), None, WINDOWS, FAST, rng)
+    bad = sc.run_card(_card(), _sample(False, 3), None, WINDOWS, FAST, rng)
+    assert good.status == bad.status == "tested"
+    assert good.auc_disc > 0.75
+    assert good.p_disc_us < 0.01
+    assert good.replication == 1.0  # replicates in the 1990s and before 1970
+    assert good.auc10 > 0.6
+    assert good.bss10 > 0
+    assert good.loeo_run
+    assert bad.p_disc_us > 0.01
+    assert bad.auc10 < good.auc10
+    assert not np.isnan(good.noise_line)
+    g = sc.finish([good, bad])
+    raw = g["raw"].to_numpy(dtype=float)
+    assert raw[0] > float(g["noise_line"].iloc[0])
+    assert raw[0] > raw[1]
+
+
+def test_too_few_events_is_not_scored() -> None:
+    s = _sample(True, 4)
+    y = np.zeros(len(DATES))
+    y[100:110] = 1.0  # one spell, before 1970
+    card = sc.run_card(_card(), sc.UsSample(s.dates, s.x, y, s.calm, s.flag, 12), None,
+                       WINDOWS, FAST, np.random.default_rng(0))  # fmt: skip
+    assert card.status == "not enough events before 2000"
+    out = sc.finish([card])
+    assert out.loc[0, "grade"] == "U"
+    assert np.isnan(out.loc[0, "accuracy"])
+
+
+def _measured(p: float, **kw: object) -> sc.Card:
+    defaults: dict[str, object] = dict(
+        p_hurdle=p, auc10=0.70, bss10=0.10, j10=0.40, stability=1.0, replication=1.0,
+        n_events=10, noise_line=30.0, confirm_p=0.001,
+    )  # fmt: skip
+    defaults.update(kw)
+    return _card(**defaults)
+
+
+def test_finish_applies_bh_within_tier_and_the_tier_hurdle() -> None:
+    a_pass = _measured(0.001, indicator="a1")
+    a_miss = _measured(0.01, indicator="a2")  # above tier A's 0.0062
+    b_ok_for_a = _measured(0.003, indicator="b1", tier="B")  # below A's hurdle, above B's
+    frame = sc.finish([a_pass, a_miss, b_ok_for_a]).set_index("indicator")
+    assert frame.loc["a1", "hurdle"]
+    assert frame.loc["a1", "grade"] == "A"
+    assert frame.loc["a1", "accuracy"] == pytest.approx(100.0)
+    assert not frame.loc["a2", "hurdle"]
+    assert frame.loc["a2", "grade"] == "U"
+    assert frame.loc["a2", "accuracy"] == pytest.approx(20.0)  # capped at 20
+    assert hurdle_p("B") < 0.003 < hurdle_p("A")
+    assert not frame.loc["b1", "hurdle"]
+    # BH within tier: tier A has 2 tests (q of 0.01 = 0.01 x 2/2); tier B's one test keeps
+    # its p (over all three tests it would be 0.003 x 3/2).
+    assert frame.loc["a2", "q"] == pytest.approx(0.01)
+    assert frame.loc["a1", "q"] == pytest.approx(0.002)
+    assert frame.loc["b1", "q"] == pytest.approx(0.003)
+
+
+def test_bh_q_counts_every_test_in_the_tier() -> None:
+    # One p of 0.001 among 200 nulls at p = 0.5: q = 0.001 * 201 > 0.10 is false here, but
+    # among 200 tests at p = 0.0005 each q stays small; the count matters.
+    many = [_measured(0.5, indicator=f"n{i}") for i in range(200)]
+    frame = sc.finish([_measured(0.001, indicator="x"), *many]).set_index("indicator")
+    assert frame.loc["x", "q"] == pytest.approx(0.001 * 201)
+    assert not frame.loc["x", "hurdle"]  # q 0.201 >= 0.10
+
+
+def test_lookahead_risk_caps_at_b_and_gates_apply() -> None:
+    frame = sc.finish([
+        _measured(0.001, indicator="ebp", lookahead_risk=True),
+        _measured(0.001, indicator="one", rests_on_one_episode=True),
+        _measured(0.001, indicator="noisy", noise_line=101.0),
+    ]).set_index("indicator")  # fmt: skip
+    assert frame.loc["ebp", "grade"] == "B"
+    assert "look-ahead" in str(frame.loc["ebp", "gates"])
+    assert frame.loc["one", "accuracy"] == pytest.approx(49.0)
+    assert frame.loc["one", "grade"] == "C"
+    assert frame.loc["noisy", "grade"] == "U"
+
+
+def test_mirror_fill_keeps_the_observed_run_and_fills_both_ends() -> None:
+    col = np.array([np.nan, np.nan, np.nan, 1.0, 2.0, np.nan, 4.0, np.nan])
+    out = sc._mirror_fill(col)
+    assert not np.isnan(out).any()
+    np.testing.assert_array_equal(out[3:7], [1.0, 2.0, 2.0, 4.0])  # inner gap carried forward
+    # Reflection backwards from the start: 2, 2, 4 (the run read backwards from its 2nd value).
+    np.testing.assert_array_equal(out[:3], [4.0, 2.0, 2.0])
+    assert out[7] == 2.0  # reflection forwards, around the last value: run[-2]
+
+
+def test_detection_delay_and_false_detections() -> None:
+    n = 120
+    dates = pd.date_range("1970-01-02", periods=n, freq="W-FRI")
+    in_event = np.zeros(n, bool)
+    in_event[20:40] = True
+    in_event[80:90] = True
+    starts = in_event & ~np.r_[False, in_event[:-1]]
+    flag = np.zeros(n)
+    flag[24:35] = 1.0  # 4 weeks after the first start
+    flag[60:62] = 1.0  # a false detection
+    flag[86:88] = 1.0  # the second event, 6 weeks after its start
+    s = sc.UsSample(dates, np.zeros(n), np.zeros(n), np.ones(n, bool), flag, 12, "coincident",
+                    in_event, starts)  # fmt: skip
+    delay, false = sc.detection(s, np.ones(n, bool))
+    assert delay == pytest.approx(5.0)  # median of 4 and 6
+    assert false == pytest.approx(1 / 3)  # one of three spells has no event week
+    # An event never flagged within a year counts as 52 weeks.
+    flag[86:88] = 0.0
+    delay2, _ = sc.detection(s, np.ones(n, bool))
+    assert delay2 == pytest.approx(np.median([4.0, 52.0]))
+    assert sc.detection_quality(13.0, 0.5) == pytest.approx(0.25)
+
+
+def test_loeo_reports_the_worst_window_and_skips_windows_outside_scope() -> None:
+    dates = pd.date_range("1970-01-02", "1999-12-31", freq="W-FRI")
+    scope = np.asarray(dates.year <= 1989)
+    calls: list[int] = []
+
+    first_1987 = int(np.flatnonzero(dates >= pd.Timestamp("1987-01-01"))[0])
+
+    def test(keep: np.ndarray) -> float:
+        calls.append(int((~keep).sum()))
+        return 0.2 if not keep[first_1987] else 0.01
+
+    rests, worst, p = sc.loeo(test, dates, WINDOWS, scope)
+    assert rests
+    assert worst == "1987-08"
+    assert p == 0.2
+    assert len(calls) == 2  # the 1998 window misses 1970-1989
+
+
+def test_flag_uses_the_yaml_threshold_only_in_the_scores_direction() -> None:
+    specs = load_indicators()
+    trend = specs["spx_trend"]  # threshold: below the 200-day average (above: false)
+    value = pd.Series([-0.05, 0.02, np.nan, -0.01])
+    pct = pd.Series([10.0, 60.0, np.nan, 95.0])
+    # Correction Risk sign -1 matches "below": the threshold flag.
+    np.testing.assert_array_equal(flag_from(trend, -1, value, pct), [1.0, 0.0, np.nan, 1.0])
+    # Rebound sign +1 is the other way: oriented percentile >= 80.
+    np.testing.assert_array_equal(flag_from(trend, 1, value, pct), [0.0, 0.0, np.nan, 1.0])
+
+
+def test_pooled_p_finds_a_shared_signal() -> None:
+    rng = np.random.default_rng(5)
+    months = pd.date_range("1970-01-01", periods=360, freq="MS")
+    xs, ys = [], []
+    for _ in range(4):
+        state = _ar1(362, 0.8, rng)
+        ys.append((state[2:] > 0.6).astype(float))
+        xs.append(_pct(state[:-2] + 0.3 * rng.normal(size=360)))
+    x, y = np.column_stack(xs), np.column_stack(ys)
+    masks = np.ones_like(y, dtype=bool)
+    masks[240:, 0] = False  # the US column stops in 1989
+    masks[:120, 3] = False  # a late starter
+    pool = sc.Pool(("US", "AA", "BB", "CC"), months, x, y, masks)
+    auc_p, p = sc.pooled_p(pool, masks, FAST, rng)
+    assert auc_p > 0.7
+    assert p < 0.01
+    null = sc.Pool(pool.codes, months, np.column_stack([_pct(_ar1(360, 0.8, rng))
+                                                         for _ in range(4)]), y, masks)  # fmt: skip
+    assert sc.pooled_p(null, masks, FAST, rng)[1] > 0.01
+
+
+def test_replication_counts_only_same_sign_passes() -> None:
+    share, confirm = sc._replication_share({"1990s": (0.62, 0.01), "pre1970": (0.40, 0.001)})
+    assert share == 0.5  # the pre-1970 "pass" has the wrong sign
+    assert confirm == 0.01
+    assert sc._replication_share({}) == (0.0, 1.0)
+
+
+def test_a_pool_makes_the_pooled_p_the_hurdle() -> None:
+    rng = np.random.default_rng(6)
+    s = _sample(True, 7)
+    months = pd.date_range("1970-01-01", periods=360, freq="MS")
+    ends = [DATES[DATES.to_period("M") == m.to_period("M")][-1] for m in months]
+    pos = DATES.get_indexer(pd.DatetimeIndex(ends))
+    x = np.column_stack([s.x[pos], _pct(_ar1(360, 0.8, rng))])
+    y = np.column_stack([s.y[pos], (rng.random(360) < 0.3).astype(float)])
+    masks = np.ones_like(y, dtype=bool)
+    masks[240:, 0] = False
+    pool = sc.Pool(("US", "AA"), months, x, y, masks)
+    card = sc.run_card(_card(), s, pool, WINDOWS, FAST, rng)
+    assert card.pooled
+    assert card.p_hurdle == card.p_pooled
+    assert card.p_hurdle != card.p_disc_us
+    assert set(card.market_aucs) == {"AA"}
+
+
+def test_frozen_settings_come_from_the_frozen_hurdles_file(tmp_path: Path) -> None:
+    # The scorecards must run at the Monte Carlo sizes M7 froze (config/hurdles.yaml).
+    settings, by_tier = frozen_settings()
+    frozen = yaml.safe_load(Path("config/hurdles.yaml").read_text(encoding="utf-8"))
+    assert by_tier == {k: int(v) for k, v in frozen["surrogates"].items()}
+    assert settings.boot_reps == frozen["bootstrap_reps"]
+    assert by_tier["A"] >= 10_000
+    unfrozen = tmp_path / "h.yaml"
+    unfrozen.write_text("frozen: false\nsurrogates: {A: 10}\nbootstrap_reps: 5\n", "utf-8")
+    with pytest.raises(ConfigError, match="not frozen"):
+        frozen_settings(unfrozen)
+    broken = tmp_path / "b.yaml"
+    broken.write_text("frozen: true\nbootstrap_reps: 5\n", "utf-8")
+    with pytest.raises(ConfigError):
+        frozen_settings(broken)
+
+
+def test_run_all_needs_a_frozen_count_for_every_tier() -> None:
+    spec = load_indicators()["cape"]
+    prepared = Prepared(spec=spec, samples={}, pool=None, path="test")
+    common = SimpleNamespace(windows=())
+    with pytest.raises(ConfigError, match="tier A"):
+        run_all({"cape": prepared}, {"cape": spec}, common, FAST, 1, 1, {"B": 10})  # type: ignore[arg-type]

@@ -18,6 +18,8 @@ EVENTS_REPORT = Path("reports/events_v0.md")
 MARKETS_REPORT = Path("reports/markets_v1.md")
 BASELINES_REPORT = Path("reports/baselines_v1.md")
 BASELINES_SEED = 20261120
+SCORECARDS_REPORT = Path("reports/scorecards_v1.md")
+SCORECARDS_CSV = Path("reports/scorecards_v1.csv")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,6 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
     pooled.add_argument("--signal", type=int, default=250, help="useful runs per strength")
     pooled.add_argument("--workers", type=int, default=15)
     pooled.add_argument("--seed", type=int, default=20261120)
+
+    cards = commands.add_parser(
+        "scorecards", help="training scorecards of the MVP indicators (reports/scorecards_v1.md)"
+    )
+    cards.add_argument("--workers", type=int, default=4)
+    cards.add_argument("--seed", type=int, default=20261121)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -223,6 +231,44 @@ def _m7_pooled(args: argparse.Namespace) -> int:
     return _write(POOLED_REPORT, text)
 
 
+def _scorecards(args: argparse.Namespace) -> int:
+    import os
+
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(var, "1")
+    from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest.scorecards_report import build_report, to_csv_frame
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.validation import scorecard as sc
+    from second_derivative.validation.international import load_international
+    from second_derivative.validation.markets import load_markets
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    con = connect(db)
+    common = scs.common_inputs(con)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    con.close()
+    specs = {k: s for k, s in load_indicators().items() if s.status in ("mvp", "paid")}
+    reasons = {k: r for k, s in specs.items() if (r := scs.not_tested(s)) is not None}
+    testable = [s for k, s in specs.items() if k not in reasons]
+    prepared: dict[str, scs.Prepared | str] = dict(reasons)
+    prepared |= scs.prepare_all(
+        str(db), common, testable, load_international(), load_markets(), args.workers
+    )
+    settings, by_tier = scs.frozen_settings()
+    cards = scs.run_all(prepared, specs, common, settings, args.seed, args.workers, by_tier)
+    frame = sc.finish(cards)
+    paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
+    text = build_report(
+        frame, settings, args.seed, paths, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-", by_tier,
+    )  # fmt: skip
+    to_csv_frame(frame).to_csv(SCORECARDS_CSV, index=False, float_format="%.6g")
+    return _write(SCORECARDS_REPORT, text)
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -287,6 +333,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     _configure_logging(uuid.uuid4().hex[:12])
     if args.command == "ingest":
         return _ingest(args)
+    if args.command == "scorecards":
+        return _scorecards(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":

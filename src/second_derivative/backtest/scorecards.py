@@ -1,0 +1,308 @@
+"""Training scorecards for the MVP indicators (spec/10 §10b, §10c; phase 1 step 10): data in.
+
+Builds, for every MVP indicator x score it feeds, the weekly US sample (feature, label,
+early-warning weeks, frozen flag) and, for indicators with international versions, the pooled
+discovery samples; then runs `validation.scorecard.run_card` on each test in parallel. Nothing
+after 1999 is scored; labels may look ahead to 2003-01-31 (as for the baselines).
+"""
+
+import os
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, replace
+from datetime import date
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pandas as pd
+import yaml
+
+from second_derivative.analog.events import declines_from_highs
+from second_derivative.backtest import baselines as bl
+from second_derivative.backtest.features import weekly_feature
+from second_derivative.backtest.labels import (
+    bottoming_label,
+    market_label,
+    rebound_label,
+)
+from second_derivative.errors import ConfigError, DataError
+from second_derivative.indicators.schema import IndicatorSpec
+from second_derivative.store.asof import asof
+from second_derivative.validation import scorecard as sc
+from second_derivative.validation.international import IntlConfig, market_version
+from second_derivative.validation.markets import MarketsConfig
+
+LABEL_AS_OF = bl.LABEL_AS_OF
+HURDLES = Path("config/hurdles.yaml")
+NEAR_HIGH = -0.05  # early-warning weeks: S&P 500 within 5% of its 52-week high (§10c.2)
+DEFAULT_FLAG_PCT = 80.0  # §10c.2
+HORIZON = {"correction_risk": 12, "bear_risk": 12, "recession_risk": 12, "bottoming": 3,
+           "rebound": 12}  # fmt: skip
+NOT_INGESTED = {
+    "aaii": "AAII survey not ingested yet",
+    "finra": "FINRA margin debt not ingested yet",
+}
+MARKET_LABELS = Path("config/market_labels.yaml")
+# LOEO windows: S&P 500 episodes (10%+ from the high) whose 104-week run-up reaches the
+# discovery sample (1970-1989) and those inside the training era.
+WINDOW_FIRST = pd.Timestamp("1966-01-01")
+WINDOW_LAST = pd.Timestamp("1999-12-31")
+
+
+@dataclass(frozen=True)
+class Common:
+    """What every test shares: the grid, labels, early-warning weeks, recession weeks and the
+    S&P 500 episode windows for leave-one-episode-out."""
+
+    grid: list[date]
+    labels: pd.DataFrame  # one column per score, on the grid
+    calm: pd.DataFrame  # one column per score
+    in_recession: np.ndarray
+    recession_starts: np.ndarray
+    windows: tuple[sc.Window, ...]
+    month_ends: list[date]  # last grid date of each month 1970-1999
+    us_crs_monthly: pd.Series  # Correction Risk label on those dates
+
+
+def common_inputs(con: duckdb.DuckDBPyConnection) -> Common:
+    """Return the shared inputs (labels as known on `LABEL_AS_OF`)."""
+    grid = bl.grid()
+    idx = pd.DatetimeIndex(grid)
+    labels = bl.weekly_labels(con)
+    spx = asof(con, "yahoo:^GSPC:close", LABEL_AS_OF)["value"]
+    spx.index = pd.DatetimeIndex(spx.index)
+    labels["bottoming"] = bottoming_label(spx).reindex(idx).to_numpy()
+    labels["rebound"] = rebound_label(spx).reindex(idx).to_numpy()
+    high = spx.rolling("365D").max()
+    near = (spx / high - 1.0 >= NEAR_HIGH).reindex(idx).to_numpy()
+    usrec = asof(con, "fred:USREC", LABEL_AS_OF)["value"]
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    month = idx.to_period("M").to_timestamp()
+    rec = usrec.reindex(month).fillna(0.0).to_numpy() == 1.0
+    starts = rec & ~np.r_[False, rec[:-1]]
+    calm = pd.DataFrame(
+        {"correction_risk": near, "bear_risk": near, "recession_risk": ~rec,
+         "bottoming": np.ones(len(idx), bool), "rebound": np.ones(len(idx), bool)},
+        index=idx,
+    )  # fmt: skip
+    windows = tuple(
+        sc.Window(f"{d.peak:%Y-%m}", d.peak - pd.Timedelta(weeks=104), d.recovery)
+        for d in declines_from_highs(spx, min_depth=0.10)
+        if d.recovery is not None and WINDOW_FIRST <= d.peak <= WINDOW_LAST
+    )  # fmt: skip
+    ends = [
+        d
+        for i, d in enumerate(grid)
+        if d.year >= 1970 and (i + 1 == len(grid) or grid[i + 1].month != d.month)
+    ]
+    us = labels["correction_risk"].reindex(pd.DatetimeIndex(ends))
+    return Common(grid, labels, calm, rec, starts, windows, ends, us)
+
+
+def flag_from(spec: IndicatorSpec, sign: int, value: pd.Series, pct: pd.Series) -> np.ndarray:
+    """Return the frozen warning flag: the YAML threshold when it points the same way as the
+    score's sign (above <-> +1), else the oriented percentile >= 80 (§10c.2)."""
+    oriented = pct if sign == 1 else 100.0 - pct
+    for th in spec.thresholds:
+        if th.above == (sign == 1):
+            hit = (value >= th.value) if th.above else (value <= th.value)
+            return np.where(value.isna() | pct.isna(), np.nan, hit.astype("float64"))
+    return np.where(pct.isna(), np.nan, (oriented >= DEFAULT_FLAG_PCT).astype("float64"))
+
+
+def not_tested(spec: IndicatorSpec) -> str | None:
+    """Return why an MVP indicator cannot be tested yet, or None."""
+    if spec.source.provider in NOT_INGESTED:
+        return NOT_INGESTED[spec.source.provider]
+    if spec.status == "paid":
+        return "paid data: ICE spreads not licensed (CLAUDE.md §0 decision 2)"
+    return None
+
+
+def _market_thresholds() -> dict[str, float]:
+    raw = yaml.safe_load(MARKET_LABELS.read_text(encoding="utf-8"))
+    if not raw.get("frozen"):
+        raise DataError(f"{MARKET_LABELS}: thresholds are not frozen")
+    return {code: float(v["threshold"]) for code, v in raw["discovery"].items()}
+
+
+def build_pool(
+    con: duckdb.DuckDBPyConnection,
+    common: Common,
+    us_spec: IndicatorSpec,
+    us_pct: pd.Series,
+    intl: IntlConfig,
+    markets: MarketsConfig,
+) -> sc.Pool:
+    """Return the pooled discovery samples of one indicator (Correction Risk, monthly)."""
+    sign = us_spec.feeds["correction_risk"]
+    thresholds = _market_thresholds()
+    ends = pd.DatetimeIndex(common.month_ends)
+    months = ends.to_period("M").to_timestamp()
+    us_x = us_pct.reindex(ends).to_numpy()
+    us_x = us_x if sign == 1 else 100.0 - us_x
+    us_y = common.us_crs_monthly.to_numpy()
+    cols_x, cols_y, masks, codes = (
+        [us_x],
+        [us_y],
+        [(ends.year <= 1989) & ~np.isnan(us_x) & ~np.isnan(us_y)],
+        ["US"],
+    )
+    entry = intl.indicators[us_spec.id]
+    for cc in entry.markets:
+        spec = market_version(us_spec, entry, cc)
+        f = weekly_feature(con, spec, common.month_ends)
+        x = f.pct.to_numpy()
+        x = x if sign == 1 else 100.0 - x
+        levels = asof(con, f"fred:{markets.markets[cc].share.id}", LABEL_AS_OF)["value"]
+        levels.index = pd.DatetimeIndex(levels.index)
+        y = market_label(levels, thresholds[cc]).reindex(months).to_numpy()
+        cols_x.append(x)
+        cols_y.append(y)
+        masks.append(~np.isnan(x) & ~np.isnan(y))
+        codes.append(cc)
+    return sc.Pool(tuple(codes), months, np.column_stack(cols_x), np.column_stack(cols_y),
+                   np.column_stack(masks))  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """One indicator's inputs, ready for its tests."""
+
+    spec: IndicatorSpec
+    samples: dict[str, sc.UsSample]  # score -> sample
+    pool: sc.Pool | None
+    path: str  # how the weekly feature was computed ("once" or "live")
+
+
+def prepare(
+    con: duckdb.DuckDBPyConnection,
+    common: Common,
+    spec: IndicatorSpec,
+    intl: IntlConfig,
+    markets: MarketsConfig,
+) -> Prepared:
+    """Return an indicator's US samples (one per score fed) and its pool, if any."""
+    f = weekly_feature(con, spec, common.grid)
+    samples: dict[str, sc.UsSample] = {}
+    for score, sign in spec.feeds.items():
+        x = f.pct.to_numpy() if sign == 1 else 100.0 - f.pct.to_numpy()
+        coincident = spec.timing == "coincident"
+        samples[score] = sc.UsSample(
+            dates=pd.DatetimeIndex(common.grid),
+            x=x,
+            y=common.labels[score].to_numpy(dtype="float64"),
+            calm=common.calm[score].to_numpy(dtype=bool),
+            flag=flag_from(spec, sign, f.value, f.pct),
+            horizon_months=HORIZON[score],
+            timing=spec.timing,
+            in_event=common.in_recession if coincident else None,
+            event_starts=common.recession_starts if coincident else None,
+        )
+    pool = None
+    if spec.id in intl.indicators and "correction_risk" in spec.feeds:
+        pool = build_pool(con, common, spec, f.pct, intl, markets)
+    return Prepared(spec, samples, pool, f.path)
+
+
+def _prepare_one(
+    args: tuple[str, IndicatorSpec, Common, IntlConfig, MarketsConfig],
+) -> Prepared | str:
+    db, spec, common, intl, markets = args
+    con = duckdb.connect(db, read_only=True)
+    try:
+        return prepare(con, common, spec, intl, markets)
+    except DataError as exc:
+        return f"no usable data before 2000 ({exc})"
+    finally:
+        con.close()
+
+
+def prepare_all(
+    db: str,
+    common: Common,
+    specs: Sequence[IndicatorSpec],
+    intl: IntlConfig,
+    markets: MarketsConfig,
+    workers: int,
+) -> dict[str, Prepared | str]:
+    """Return each indicator's inputs, or why it could not be built (in parallel)."""
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        out = pool.map(_prepare_one, [(db, s, common, intl, markets) for s in specs])
+        return {s.id: r for s, r in zip(specs, out, strict=True)}
+
+
+@dataclass(frozen=True)
+class Job:
+    """One test: an indicator x score."""
+
+    prepared: Prepared
+    score: str
+    windows: tuple[sc.Window, ...]
+    settings: sc.Settings
+    seed: int
+
+
+def _run_one(job: Job) -> sc.Card:
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    spec = job.prepared.spec
+    card = sc.Card(
+        indicator=spec.id, score=job.score, tier=spec.tier,
+        primary=spec.primary_target.score == job.score, timing=spec.timing,
+        lookahead_risk=spec.lookahead_risk,
+    )  # fmt: skip
+    pool = job.prepared.pool if job.score == "correction_risk" else None
+    rng = np.random.default_rng(job.seed)
+    return sc.run_card(card, job.prepared.samples[job.score], pool, job.windows, job.settings, rng)
+
+
+def frozen_settings(path: Path = HURDLES) -> tuple[sc.Settings, dict[str, int]]:
+    """Return the Monte Carlo settings with the frozen bootstrap draws, and the frozen M3
+    surrogate count per tier, from `config/hurdles.yaml` (set by the M7 study, §10c.5)."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if raw.get("frozen") is not True:
+            raise ConfigError(f"{path}: hurdles are not frozen")
+        by_tier = {str(k): int(v) for k, v in raw["surrogates"].items()}
+        boot = int(raw["bootstrap_reps"])
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+    if not by_tier or min(by_tier.values()) < 1 or boot < 1:
+        raise ConfigError(f"{path}: surrogate and bootstrap counts must be positive")
+    return replace(sc.Settings(), boot_reps=boot), by_tier
+
+
+def run_all(
+    prepared: Mapping[str, Prepared | str],
+    specs: Mapping[str, IndicatorSpec],
+    common: Common,
+    settings: sc.Settings,
+    seed: int,
+    workers: int,
+    surrogates_by_tier: Mapping[str, int] | None = None,
+) -> list[sc.Card]:
+    """Return one card per indicator x score fed: measured, or marked with why not. Seeds come
+    from one SeedSequence over the sorted tests, so results do not depend on `workers`. With
+    `surrogates_by_tier`, each test's M3 surrogate count is its tier's (a missing tier is an
+    error)."""
+    tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
+    seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
+    jobs: list[Job] = []
+    cards: list[sc.Card] = []
+    for (ind, score), sd in zip(tests, seeds, strict=True):
+        p = prepared[ind]
+        if isinstance(p, Prepared):
+            own = settings
+            if surrogates_by_tier is not None:
+                if p.spec.tier not in surrogates_by_tier:
+                    raise ConfigError(f"{ind}: no frozen surrogate count for tier {p.spec.tier}")
+                own = replace(settings, surrogates=surrogates_by_tier[p.spec.tier])
+            jobs.append(Job(p, score, common.windows, own, int(sd)))
+        else:
+            spec = specs[ind]
+            cards.append(sc.Card(ind, score, spec.tier, spec.primary_target.score == score,
+                                 spec.timing, spec.lookahead_risk, status=p))  # fmt: skip
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        cards.extend(pool.map(_run_one, jobs, chunksize=1))
+    return sorted(cards, key=lambda c: (c.indicator, c.score))
