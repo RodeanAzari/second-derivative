@@ -257,13 +257,13 @@ def _scorecards(args: argparse.Namespace) -> int:
     prepared |= scs.prepare_all(
         str(db), common, testable, load_international(), load_markets(), args.workers
     )
-    settings = sc.Settings()
-    cards = scs.run_all(prepared, specs, common, settings, args.seed, args.workers)
+    settings, by_tier = scs.frozen_settings()
+    cards = scs.run_all(prepared, specs, common, settings, args.seed, args.workers, by_tier)
     frame = sc.finish(cards)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(
         frame, settings, args.seed, paths, datetime.now(NEW_YORK),
-        str(snapshot[0]) if snapshot else "-",
+        str(snapshot[0]) if snapshot else "-", by_tier,
     )  # fmt: skip
     to_csv_frame(frame).to_csv(SCORECARDS_CSV, index=False, float_format="%.6g")
     return _write(SCORECARDS_REPORT, text)

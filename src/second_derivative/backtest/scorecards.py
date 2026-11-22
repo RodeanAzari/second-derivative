@@ -9,7 +9,7 @@ after 1999 is scored; labels may look ahead to 2003-01-31 (as for the baselines)
 import os
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -26,7 +26,7 @@ from second_derivative.backtest.labels import (
     market_label,
     rebound_label,
 )
-from second_derivative.errors import DataError
+from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.store.asof import asof
 from second_derivative.validation import scorecard as sc
@@ -34,6 +34,7 @@ from second_derivative.validation.international import IntlConfig, market_versio
 from second_derivative.validation.markets import MarketsConfig
 
 LABEL_AS_OF = bl.LABEL_AS_OF
+HURDLES = Path("config/hurdles.yaml")
 NEAR_HIGH = -0.05  # early-warning weeks: S&P 500 within 5% of its 52-week high (§10c.2)
 DEFAULT_FLAG_PCT = 80.0  # §10c.2
 HORIZON = {"correction_risk": 12, "bear_risk": 12, "recession_risk": 12, "bottoming": 3,
@@ -256,6 +257,22 @@ def _run_one(job: Job) -> sc.Card:
     return sc.run_card(card, job.prepared.samples[job.score], pool, job.windows, job.settings, rng)
 
 
+def frozen_settings(path: Path = HURDLES) -> tuple[sc.Settings, dict[str, int]]:
+    """Return the Monte Carlo settings with the frozen bootstrap draws, and the frozen M3
+    surrogate count per tier, from `config/hurdles.yaml` (set by the M7 study, §10c.5)."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if raw.get("frozen") is not True:
+            raise ConfigError(f"{path}: hurdles are not frozen")
+        by_tier = {str(k): int(v) for k, v in raw["surrogates"].items()}
+        boot = int(raw["bootstrap_reps"])
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+    if not by_tier or min(by_tier.values()) < 1 or boot < 1:
+        raise ConfigError(f"{path}: surrogate and bootstrap counts must be positive")
+    return replace(sc.Settings(), boot_reps=boot), by_tier
+
+
 def run_all(
     prepared: Mapping[str, Prepared | str],
     specs: Mapping[str, IndicatorSpec],
@@ -263,9 +280,12 @@ def run_all(
     settings: sc.Settings,
     seed: int,
     workers: int,
+    surrogates_by_tier: Mapping[str, int] | None = None,
 ) -> list[sc.Card]:
     """Return one card per indicator x score fed: measured, or marked with why not. Seeds come
-    from one SeedSequence over the sorted tests, so results do not depend on `workers`."""
+    from one SeedSequence over the sorted tests, so results do not depend on `workers`. With
+    `surrogates_by_tier`, each test's M3 surrogate count is its tier's (a missing tier is an
+    error)."""
     tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
     seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
     jobs: list[Job] = []
@@ -273,7 +293,12 @@ def run_all(
     for (ind, score), sd in zip(tests, seeds, strict=True):
         p = prepared[ind]
         if isinstance(p, Prepared):
-            jobs.append(Job(p, score, common.windows, settings, int(sd)))
+            own = settings
+            if surrogates_by_tier is not None:
+                if p.spec.tier not in surrogates_by_tier:
+                    raise ConfigError(f"{ind}: no frozen surrogate count for tier {p.spec.tier}")
+                own = replace(settings, surrogates=surrogates_by_tier[p.spec.tier])
+            jobs.append(Job(p, score, common.windows, own, int(sd)))
         else:
             spec = specs[ind]
             cards.append(sc.Card(ind, score, spec.tier, spec.primary_target.score == score,

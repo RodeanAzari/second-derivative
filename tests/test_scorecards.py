@@ -1,11 +1,16 @@
 """Training scorecards (phase 1 step 10): the scorecard machinery on synthetic data with known
 answers, the gates and grades across tests, and the frozen-flag rule."""
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
-from second_derivative.backtest.scorecards import flag_from
+from second_derivative.backtest.scorecards import Prepared, flag_from, frozen_settings, run_all
+from second_derivative.errors import ConfigError
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.score import hurdle_p
@@ -246,3 +251,28 @@ def test_a_pool_makes_the_pooled_p_the_hurdle() -> None:
     assert card.p_hurdle == card.p_pooled
     assert card.p_hurdle != card.p_disc_us
     assert set(card.market_aucs) == {"AA"}
+
+
+def test_frozen_settings_come_from_the_frozen_hurdles_file(tmp_path: Path) -> None:
+    # The scorecards must run at the Monte Carlo sizes M7 froze (config/hurdles.yaml).
+    settings, by_tier = frozen_settings()
+    frozen = yaml.safe_load(Path("config/hurdles.yaml").read_text(encoding="utf-8"))
+    assert by_tier == {k: int(v) for k, v in frozen["surrogates"].items()}
+    assert settings.boot_reps == frozen["bootstrap_reps"]
+    assert by_tier["A"] >= 10_000
+    unfrozen = tmp_path / "h.yaml"
+    unfrozen.write_text("frozen: false\nsurrogates: {A: 10}\nbootstrap_reps: 5\n", "utf-8")
+    with pytest.raises(ConfigError, match="not frozen"):
+        frozen_settings(unfrozen)
+    broken = tmp_path / "b.yaml"
+    broken.write_text("frozen: true\nbootstrap_reps: 5\n", "utf-8")
+    with pytest.raises(ConfigError):
+        frozen_settings(broken)
+
+
+def test_run_all_needs_a_frozen_count_for_every_tier() -> None:
+    spec = load_indicators()["cape"]
+    prepared = Prepared(spec=spec, samples={}, pool=None, path="test")
+    common = SimpleNamespace(windows=())
+    with pytest.raises(ConfigError, match="tier A"):
+        run_all({"cape": prepared}, {"cape": spec}, common, FAST, 1, 1, {"B": 10})  # type: ignore[arg-type]

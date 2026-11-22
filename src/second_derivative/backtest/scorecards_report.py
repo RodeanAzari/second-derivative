@@ -2,6 +2,7 @@
 the MVP indicators (phase 1 step 10)."""
 
 import math
+from collections.abc import Mapping
 from datetime import datetime
 
 import pandas as pd
@@ -45,6 +46,13 @@ def _row_line(r: pd.Series) -> str:
     )
 
 
+def _surrogate_text(settings: sc.Settings, by_tier: Mapping[str, int] | None) -> str:
+    if by_tier is None:
+        return str(settings.surrogates)
+    tiers = ", ".join(f"{t} {n}" for t, n in sorted(by_tier.items()))
+    return f"frozen per tier ({tiers}; `config/hurdles.yaml`)"
+
+
 def build_report(
     frame: pd.DataFrame,
     settings: sc.Settings,
@@ -52,6 +60,7 @@ def build_report(
     paths: dict[str, str],
     generated_at: datetime,
     snapshot: str,
+    surrogates_by_tier: Mapping[str, int] | None = None,
 ) -> str:
     """Return the report text; `frame` is `scorecard.finish` output, `paths` how each
     indicator's weekly feature was computed."""
@@ -65,7 +74,8 @@ def build_report(
         f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`; seed {seed}",
         f"- Data snapshot (latest ingestion, UTC): {snapshot}",
         f"- Libraries: {libs}",
-        f"- Monte Carlo: {settings.surrogates} IAAFT surrogates per M3 test (generalised Pareto "
+        f"- Monte Carlo: {_surrogate_text(settings, surrogates_by_tier)} IAAFT surrogates per M3 "
+        "test (generalised Pareto "
         f"tail fit below 10 exceedances), {settings.boot_reps} block and {settings.boot_reps} "
         f"episode bootstrap draws, noise line from {settings.noise_reps} surrogates through the "
         f"whole score ({settings.noise_rep_surrogates} surrogates for their replication test), "
