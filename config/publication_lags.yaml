@@ -101,6 +101,10 @@ datasets:
   - {source: fed_ebp, dataset: ebp, frequency: monthly, lag_days: 40, note: "about the 4th business day of the next month"}
   - {source: fed_ebp, dataset: gz_spread, frequency: monthly, lag_days: 40, note: "about the 4th business day of the next month"}
   - {source: fed_ebp, dataset: est_prob, frequency: monthly, lag_days: 40, note: "about the 4th business day of the next month"}
+  # --- Margin debt: NYSE member firms 1959-2017 (Internet Archive copy of NYSE Facts and Figures), FINRA from 1997 ---
+  - {source: finra, dataset: margin_debt, frequency: monthly, lag_days: 55, note: "NYSE series to 2017-11, then FINRA scaled at the join; end-of-month balances published about 3 weeks after the month"}
+  - {source: finra, dataset: margin_debt_nyse, frequency: monthly, lag_days: 55, note: "NYSE member-firm margin debt; not comparable before mid-1983 (Regulation T consolidation)"}
+  - {source: finra, dataset: margin_debt_finra, frequency: monthly, lag_days: 55, note: "FINRA debit balances in customers' securities margin accounts"}
 
   # --- Ken French Data Library (daily; updated about monthly with a lag) ----------------------
   - {source: french, dataset: 49_Industry_Portfolios_daily, frequency: daily, lag_days: 75, note: "value-weighted returns, %; a day is public once its month is posted, up to ~45 days after the month ends"}

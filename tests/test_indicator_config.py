@@ -268,7 +268,7 @@ def test_input_series_subtracts_minus() -> None:
     [("fred", "T10Y3M", "fred:T10Y3M"), ("alfred", "IC4WSA", "fred:IC4WSA"),
      ("prices", "^GSPC", "yahoo:^GSPC:close"), ("cboe", "VIX3M", "cboe:VIX3M"),
      ("shiller", "cape", "shiller:cape"), ("fed_ebp", "ebp", "fed_ebp:ebp"),
-     ("aaii", "bearish", None), ("finra", "margin_debt", None)],
+     ("aaii", "bearish", None), ("finra", "margin_debt", "finra:margin_debt")],
 )  # fmt: skip
 def test_store_series_id(provider: str, series: str, expected: str | None) -> None:
     ref = SeriesRef.model_validate({"provider": provider, "series": series})

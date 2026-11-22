@@ -99,9 +99,14 @@ def _run_dataset(ctx: Context, cfg: DatasetConfig, cache: dict[str, files.Parsed
     elif cfg.source == "french":
         content = _keep(ctx, files.fetch_french(ctx.session, cfg.dataset))
         _write_snapshot(ctx, cfg, files.parse_french(content, cfg.dataset), result)
-    else:  # shiller, fed_ebp: one file holds several datasets
+    else:  # shiller, fed_ebp, finra: one download holds several datasets
         if cfg.source not in cache:
-            if cfg.source == "shiller":
+            if cfg.source == "finra":
+                cache[cfg.source] = files.parse_margin(
+                    _keep(ctx, files.fetch_finra(ctx.session)),
+                    _keep(ctx, files.fetch_nyse_margin(ctx.session)),
+                )
+            elif cfg.source == "shiller":
                 cache[cfg.source] = files.parse_shiller(
                     _keep(ctx, files.fetch_shiller(ctx.session))
                 )
