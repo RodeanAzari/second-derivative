@@ -1,0 +1,36 @@
+# How each score is displayed (owner decisions 2026-11-21, spec/decisions.md).
+# Correction Risk: percentile display (§13 kill criteria, option 2). The composite is built from
+# `members` -- every MVP indicator tested for Correction Risk in reports/scorecards_v1.md whose
+# category has a Correction Risk weight -- each with its pre-registered sign, equal weight inside
+# its category whatever its grade, the §7 prior category weights, nothing fitted. It is shown as
+# the expanding percentile of its own published history once that spans `min_rank_weeks`.
+# Bear Risk: the same rank (the scores do not separate the two); its line shows its base rate.
+correction_risk:
+  display: percentile
+  min_rank_weeks: 260
+  members:
+    - absorption
+    - baa_spread
+    - baa_spread_off_low
+    - cape
+    - cpi_reaccel
+    - cpi_yoy
+    - curve_10y3m
+    - curve_10y3m_uninvert
+    - ebp
+    - ebp_chg6m
+    - excess_cape_yield
+    - fed_tightening
+    - industry_runup
+    - industry_runup_accel
+    - nfci
+    - nfci_chg13w
+    - oil_shock
+    - spx_days_below
+    - spx_trend
+    - ust10_rise
+    - vol_paradox
+    - vol_touch_prob
+bear_risk:
+  display: base_rate
+  rank_from: correction_risk

@@ -1,0 +1,16 @@
+# The twelve categories, their role and their prior weights (%) per score (spec/07 §7).
+# Each score's weights sum to 100. Bear Risk uses the Correction Risk weights (§7).
+# Calibration may move a weight within ±50% of its prior, never to zero, never flip a sign.
+categories:
+  credit:          {role: trigger,       weights: {correction_risk: 15, recession_risk: 15, bottoming: 10, rebound: 15}}
+  liquidity:       {role: trigger,       weights: {correction_risk: 5,  recession_risk: 5,  bottoming: 5,  rebound: 5}}
+  monetary:        {role: trigger,       weights: {correction_risk: 15, recession_risk: 10, bottoming: 0,  rebound: 5}}
+  valuation:       {role: vulnerability, weights: {correction_risk: 12, recession_risk: 0,  bottoming: 0,  rebound: 0}}
+  earnings:        {role: trigger,       weights: {correction_risk: 8,  recession_risk: 5,  bottoming: 0,  rebound: 5}}
+  leverage:        {role: vulnerability, weights: {correction_risk: 15, recession_risk: 0,  bottoming: 10, rebound: 15}}
+  breadth:         {role: trigger,       weights: {correction_risk: 12, recession_risk: 0,  bottoming: 25, rebound: 35}}
+  sentiment:       {role: vulnerability, weights: {correction_risk: 8,  recession_risk: 0,  bottoming: 40, rebound: 0}}
+  theme:           {role: vulnerability, weights: {correction_risk: 10, recession_risk: 0,  bottoming: 0,  rebound: 0}}
+  macro:           {role: trigger,       weights: {correction_risk: 0,  recession_risk: 50, bottoming: 0,  rebound: 10}}
+  consumer_global: {role: trigger,       weights: {correction_risk: 0,  recession_risk: 15, bottoming: 0,  rebound: 0}}
+  insiders:        {role: confirmation,  weights: {correction_risk: 0,  recession_risk: 0,  bottoming: 10, rebound: 10}}
