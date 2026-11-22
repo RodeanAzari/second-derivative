@@ -1,0 +1,45 @@
+# resi_investment_share: pre-registered 2026-11-22 (phase 2, wave 1 batch 1), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: resi_investment_share
+name: Real residential investment growth (2-quarter average)
+category: macro
+source:
+  provider: fred
+  series: A011RL1Q225SBEA
+  frequency: quarterly
+  vintages: true
+  publication_lag_days: 125
+  history_start: '1947-04-01'
+transform:
+  type: custom
+  function: rolling_mean
+  params:
+    periods: 2
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: true
+evidence: 'Leamer (2007): residential investment is the best early-warning GDP component;
+  flagged 8 postwar recessions, missed 1953 and 2001.'
+citation: Leamer, Housing IS the Business Cycle, NBER w13428 (2007)
+license_note: ''
+status: phase2
+tier: A
+family: housing
+hypothesis: Housing leads the cycle; weaker real residential investment = more recession
+  risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

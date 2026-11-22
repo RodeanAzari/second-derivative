@@ -1,0 +1,44 @@
+# part_time_econ: pre-registered 2026-11-22 (phase 2, wave 1 batch 1), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: part_time_econ
+name: Part-time for economic reasons vs its 12-month low
+category: macro
+source:
+  provider: fred
+  series: LNS12032194
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 40
+  history_start: '1955-05-01'
+transform:
+  type: distance_from_rolling_min
+  window:
+    days: 365
+  ratio: true
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: No formal evidence found; plausible mechanism only (tier B).
+citation: research/candidate_indicators.csv (part_time_econ)
+license_note: ''
+status: phase2
+tier: B
+family: labor
+hypothesis: Firms cut hours before heads; further above the 12-month low = more risk
+  (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
