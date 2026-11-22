@@ -22,6 +22,7 @@ SCORECARDS_REPORT = Path("reports/scorecards_v1.md")
 SCORECARDS_CSV = Path("reports/scorecards_v1.csv")
 COMPOSITE_REPORT = Path("reports/composite_v1.md")
 COMPOSITE_CSV = Path("reports/composite_v1.csv")
+GATE_REPORT = Path("reports/phase1_gate.md")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
         "composite", help="Correction Risk composite on pre-2000 data (reports/composite_v1.md)"
     )
     comp.add_argument("--workers", type=int, default=4)
+
+    gate = commands.add_parser("gate", help="phase-1 gate report (reports/phase1_gate.md)")
+    gate.add_argument("--workers", type=int, default=4)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -304,6 +308,40 @@ def _composite(args: argparse.Namespace) -> int:
     return _write(COMPOSITE_REPORT, text)
 
 
+def _gate(args: argparse.Namespace) -> int:
+    import numpy as np
+
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import composite_report as cr
+    from second_derivative.backtest import gate_report as gr
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    features = bl.weekly_features(con, specs)
+    labels = bl.weekly_labels(con)
+    con.close()
+    r = cr.run(str(db), specs, cfg, table, bl.grid(), args.workers)
+    weights = table.weights("correction_risk")
+    comp = gr.composite_features(r, specs, weights, cfg.correction_risk.min_rank_weeks)
+    study = bl.run_study(
+        features.join(comp.set_axis(features.index)), labels,
+        np.random.default_rng(BASELINES_SEED), baselines=(*bl.BASELINES, *gr.COMPOSITES),
+    )  # fmt: skip
+    text = gr.build_report(
+        study, gr.lookahead_members(r, specs), datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-",
+    )  # fmt: skip
+    return _write(GATE_REPORT, text)
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -370,6 +408,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _ingest(args)
     if args.command == "scorecards":
         return _scorecards(args)
+    if args.command == "gate":
+        return _gate(args)
     if args.command == "composite":
         return _composite(args)
     if args.command == "m7-pooled":
