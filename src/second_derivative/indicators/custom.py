@@ -525,6 +525,70 @@ def market_mood(
     return pd.Series(np.where(count >= min_components, mean, np.nan), index=prices.index)
 
 
+def january_return(prices: pd.Series) -> pd.Series:
+    """Return, at each date, the most recent completed January's price return (a fraction):
+    the last January close over the last close of the December before it, minus 1. Inside a
+    January it is the previous year's; NaN until a whole January is known."""
+    check = prices.dropna()
+    idx = pd.DatetimeIndex(check.index)
+    year_end = check.groupby(idx.year).last()
+    jan = check[idx.month == 1]
+    jan_end = jan.groupby(pd.DatetimeIndex(jan.index).year).last()
+    ends = dict(
+        zip(year_end.index.to_numpy(dtype="int64").tolist(), year_end.to_numpy(), strict=True)
+    )
+    jans = dict(
+        zip(jan_end.index.to_numpy(dtype="int64").tolist(), jan_end.to_numpy(), strict=True)
+    )
+    ret = {y: float(v) / float(ends[y - 1]) - 1.0 for y, v in jans.items() if y - 1 in ends}
+    out_idx = pd.DatetimeIndex(prices.index)
+    # The January of year y is complete from February 1 of y.
+    known_year = np.where(out_idx.month >= 2, out_idx.year, out_idx.year - 1)
+    values = [ret.get(int(y), np.nan) for y in known_year]
+    return pd.Series(values, index=prices.index, dtype="float64")
+
+
+def month_window(x: pd.Series, first_month: int, last_month: int) -> pd.Series:
+    """Return 1.0 on dates whose calendar month lies in [first_month, last_month] (inclusive,
+    may wrap the year end), else 0.0; dated on x's dates. Uses only the date."""
+    if not (1 <= first_month <= 12 and 1 <= last_month <= 12):
+        raise DataError("months must lie in 1-12")
+    m = pd.DatetimeIndex(x.index).month
+    inside = (
+        (m >= first_month) & (m <= last_month)
+        if first_month <= last_month
+        else ((m >= first_month) | (m <= last_month))
+    )
+    return pd.Series(inside.astype("float64"), index=x.index)
+
+
+def quadratic_gap(x: pd.Series, min_periods: int) -> pd.Series:
+    """Return log(x) minus its quadratic time trend fitted by OLS on the observations up to and
+    including t (Cooper & Priestley's real-time output gap), in log points; NaN until
+    `min_periods` observations and where x is not positive."""
+    if min_periods < 3:
+        raise DataError("min_periods must be at least 3")
+    y = np.log(x.where(x > 0).to_numpy(dtype="float64"))
+    days = (pd.DatetimeIndex(x.index) - pd.DatetimeIndex(x.index)[0]).days.to_numpy()
+    t = days / DAYS_PER_YEAR
+    ok = ~np.isnan(y)
+    out = np.full(len(y), np.nan)
+    # Expanding normal equations: sums of t^k (k = 0..4) and t^k * y (k = 0..2).
+    p = [np.cumsum(np.where(ok, t**k, 0.0)) for k in range(5)]
+    q = [np.cumsum(np.where(ok, t**k * np.nan_to_num(y), 0.0)) for k in range(3)]
+    for i in range(len(y)):
+        if not ok[i] or p[0][i] < min_periods:
+            continue
+        a = np.array([[p[j + k][i] for k in range(3)] for j in range(3)])
+        b = np.array([q[j][i] for j in range(3)])
+        try:
+            beta = np.linalg.solve(a, b)
+        except np.linalg.LinAlgError:
+            continue
+        out[i] = y[i] - (beta[0] + beta[1] * t[i] + beta[2] * t[i] ** 2)
+    return pd.Series(out, index=x.index)
+
+
 CUSTOM.update(
     {
         "rolling_mean": rolling_mean,
@@ -540,5 +604,8 @@ CUSTOM.update(
         "industry_runup": industry_runup,
         "industry_runup_accel": industry_runup_accel,
         "vol_touch_prob": vol_touch_prob,
+        "january_return": january_return,
+        "month_window": month_window,
+        "quadratic_gap": quadratic_gap,
     }
 )

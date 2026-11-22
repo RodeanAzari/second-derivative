@@ -1,0 +1,50 @@
+# earnings_recession_flag: pre-registered 2026-11-22 (phase 2, wave 1 batch 1), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: earnings_recession_flag
+name: Months in a row with S&P 500 earnings below a year earlier
+category: earnings
+source:
+  provider: shiller
+  series: earnings
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 153
+  history_start: '1871-01-01'
+transform:
+  type: streak
+  of:
+    type: yoy
+  negative: true
+scope: market
+sectors: []
+feeds:
+  bear_risk: 1
+  recession_risk: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 6
+  unit: months
+  above: true
+  note: two quarters of falling trailing earnings
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Practitioner rule; no formal evidence for the flag.
+citation: research/final_pass_additions.csv (earnings_recession_flag)
+license_note: ''
+status: phase2
+tier: B
+family: earnings
+hypothesis: Bear markets usually come with falling profits, corrections usually not;
+  a longer run of falling trailing earnings = more Bear and Recession risk (sign +1).
+combination: null
+primary_target:
+  score: bear_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

@@ -378,7 +378,7 @@ jolts_quits_rate,Quits rate rolling over,8.4,market or sector (see file),assign 
 jolts_layoffs_rate,Layoffs and discharges rate,8.4,market or sector (see file),assign at pre-registration,RRS +,FRED JTSLDR,free,2000 (unv.),B,wave 4 (short history),citation to verify
 payroll_diffusion,BLS private payroll diffusion index,8.4,market or sector (see file),assign at pre-registration,RRS + (falling),BLS CES Table B-7,free,1976 (unv.),B,wave 1,source linked
 short_term_unemployed,Unemployed less than 5 weeks,8.4,market or sector (see file),assign at pre-registration,RRS +,FRED UEMPLT5,free,1948 (unv.),B,wave 1,citation to verify
-permanent_job_losers,Permanent job losers,8.4,market or sector (see file),assign at pre-registration,RRS +,FRED,free,1967 (unv.),B,wave 1,citation to verify
+permanent_job_losers,Permanent job losers,8.4,market or sector (see file),assign at pre-registration,RRS +,FRED,free,1994,B,wave 4 (short history),"citation to verify; FRED LNS13026638 starts 1994-01 (checked 2026-11-22), so no pre-2000 training"
 part_time_econ,Part-time for economic reasons,8.4,market or sector (see file),assign at pre-registration,RRS +,FRED,free,1955 (unv.),B,wave 1,citation to verify
 mfg_overtime,Manufacturing overtime hours,8.4,market or sector (see file),assign at pre-registration,"RRS +, industrials +",FRED AWOTMAN,free,1956 (unv.),B,wave 1,citation to verify
 indeed_postings,"Indeed job postings, market-wide",8.4,market or sector (see file),assign at pre-registration,RRS +,FRED / Indeed Hiring Lab,free,2020 (unv.),B,wave 4 (short history),citation to verify
@@ -483,7 +483,7 @@ pjm_capacity_price,PJM capacity auction price,8.4,market or sector (see file),as
 dc_vacancy_pipeline,Data-centre vacancy and pipeline,8.4,market or sector (see file),assign at pre-registration,"reits (data-centre REITs), ai_infra CRS + when vacancy rises",CBRE/JLL reports,free,2015?,B,wave 4 (short history),no published predictive evidence
 korea_chip_inventory,Korea chip inventory-to-shipment ratio,8.4,market or sector (see file),assign at pre-registration,"semis, ai_infra CRS + when rising",KOSIS,free,2000?,B,wave 4 (short history),citation to verify
 silicon_wafer_area,Silicon wafer shipments,8.4,market or sector (see file),assign at pre-registration,semis CRS + when slowing,SEMI press releases,free,2000?,B,wave 4 (short history),citation to verify
-resi_investment_share,Residential investment (Leamer),8.4,market or sector (see file),assign at pre-registration,"RRS +; homebuilders, financials CRS +",FRED/ALFRED PRFI,free,1947,A,wave 1,source linked
+resi_investment_share,Residential investment (Leamer),8.4,market or sector (see file),assign at pre-registration,"RRS +; homebuilders, financials CRS +",FRED A011RL1Q225SBEA (real residential investment growth; vintages from 2014),free,1947,A,wave 1,source linked
 new_existing_price_gap,New vs existing home price gap,8.4,market or sector (see file),assign at pre-registration,homebuilders CRS + when new homes are cheaper,FRED MSPNHSUS; NAR (licence unverified),mixed,1999?,B,wave 1,no published predictive evidence
 mortgage_spread,Mortgage–Treasury spread,8.4,market or sector (see file),assign at pre-registration,"homebuilders, reits, financials CRS + when widening","FRED MORTGAGE30US, DGS10",free,1971,B,wave 1,citation to verify
 active_listings_yoy,Resale inventory,8.4,market or sector (see file),assign at pre-registration,homebuilders CRS + when rising fast,FRED,free,2016,B,wave 4 (short history),no published predictive evidence

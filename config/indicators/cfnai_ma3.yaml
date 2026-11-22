@@ -1,0 +1,47 @@
+# cfnai_ma3: pre-registered 2026-11-22 (phase 2, wave 1 batch 1), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: cfnai_ma3
+name: Chicago Fed National Activity Index, 3-month average
+category: macro
+source:
+  provider: fred
+  series: CFNAIMA3
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 60
+  history_start: '1967-05-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: -0.7
+  unit: index
+  above: false
+  note: Chicago Fed's recession rule
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'Chicago Fed: a 3-month average below -0.70 after an expansion has marked
+  an increasing likelihood that a recession has begun.'
+citation: Chicago Fed CFNAI background release
+license_note: ''
+status: phase2
+tier: A
+family: activity
+hypothesis: 'A broad activity composite; lower = weaker economy = more recession risk
+  (sign -1). Coincident: graded on detection speed.'
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: detection_speed
+timing: coincident
+role: null

@@ -76,6 +76,15 @@ datasets:
   - {source: fred, dataset: CPALTT01SEM659N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Sweden (discovery market)"}
   - {source: fred, dataset: CPALTT01SEM657N, frequency: monthly, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Sweden (discovery market)"}
 
+  # --- Wave 1, batch 1 candidates (pre-registered 2026-11-22) ---------------------------------
+  - {source: fred, dataset: UEMPLT5, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
+  - {source: fred, dataset: LNS12032194, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
+  - {source: fred, dataset: AWOTMAN, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
+  - {source: fred, dataset: HTRUCKSSAAR, frequency: monthly, lag_days: 40, note: "BEA motor vehicle sales, early in the next month"}
+  - {source: fred, dataset: A011RL1Q225SBEA, frequency: monthly, lag_days: 125, note: "quarterly; advance GDP about 30 days after the quarter ends; vintages only from 2014"}
+  - {source: fred, dataset: DEXJPUS, frequency: daily, lag_days: 10, note: "H.10 posts each week's daily rates the following Monday"}
+  - {source: fred, dataset: CFNAIMA3, frequency: monthly, lag_days: 60, note: "Chicago Fed, about 3-4 weeks after the month ends; re-estimated (lookahead_risk)"}
+  - {source: fred, dataset: INDPRO, frequency: monthly, lag_days: 50, note: "Fed G.17, mid next month"}
   # --- Prices (prototype only: Yahoo terms forbid commercial use, CLAUDE.md §0 decision 3) ----
   - {source: yahoo, dataset: "^GSPC", frequency: daily, lag_days: 0, note: "S&P 500 open, high, low, close; public at the close"}
   - {source: yahoo, dataset: "^IXIC", frequency: daily, lag_days: 0, note: "Nasdaq Composite open, high, low, close; public at the close"}
