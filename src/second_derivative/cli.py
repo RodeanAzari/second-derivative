@@ -20,6 +20,8 @@ BASELINES_REPORT = Path("reports/baselines_v1.md")
 BASELINES_SEED = 20261120
 SCORECARDS_REPORT = Path("reports/scorecards_v1.md")
 SCORECARDS_CSV = Path("reports/scorecards_v1.csv")
+COMPOSITE_REPORT = Path("reports/composite_v1.md")
+COMPOSITE_CSV = Path("reports/composite_v1.csv")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -55,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cards.add_argument("--workers", type=int, default=4)
     cards.add_argument("--seed", type=int, default=20261121)
+
+    comp = commands.add_parser(
+        "composite", help="Correction Risk composite on pre-2000 data (reports/composite_v1.md)"
+    )
+    comp.add_argument("--workers", type=int, default=4)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -269,6 +276,34 @@ def _scorecards(args: argparse.Namespace) -> int:
     return _write(SCORECARDS_REPORT, text)
 
 
+def _composite(args: argparse.Namespace) -> int:
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import composite_report as cr
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    con.close()
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    r = cr.run(str(db), specs, cfg, table, bl.grid(), args.workers)
+    text = cr.build_report(
+        r, specs, table, cfg.correction_risk.min_rank_weeks, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-",
+    )  # fmt: skip
+    import pandas as pd
+
+    frame = pd.DataFrame({"coverage": r.comp.coverage, "composite": r.comp.raw, "score": r.score})
+    frame.index.name = "week"
+    frame.to_csv(COMPOSITE_CSV, float_format="%.6g")
+    return _write(COMPOSITE_REPORT, text)
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -335,6 +370,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _ingest(args)
     if args.command == "scorecards":
         return _scorecards(args)
+    if args.command == "composite":
+        return _composite(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":

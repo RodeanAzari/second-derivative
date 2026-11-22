@@ -27,6 +27,7 @@ Twelve categories (changed 2026-11-10: liquidity and earnings were folded into c
 - Raw composite = weighted average of category scores (0–100).
 - Convert to probability with a logistic regression fit on the training period against the score's label (§10). Report the calibration curve.
 - Scores with too few training events (Bottoming/Rebound) may use isotonic calibration or report a percentile instead of a probability — document the choice.
+- **Correction and Bear Risk use percentile display (owner, 2026-11-21; §13 kill criteria):** no indicator passed its tier hurdle, so nothing is calibrated. The composite of every tested indicator (`config/scores.yaml`), equal weight inside a category whatever its grade, §7 prior weights, is shown as its expanding percentile of its own published history from 260 published weeks on, never as a probability. Bear Risk shows the same rank and its base rate. Built in `scores/composite.py`; `reports/composite_v1.md`.
 
 ### Trend metrics (every score)
 - Level smoothed with a 5-day mean (daily scores) or 4-week mean (weekly).
