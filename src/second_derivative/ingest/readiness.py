@@ -42,7 +42,12 @@ READINESS_ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("Excess bond premium", ("fed_ebp:ebp", "fed_ebp:gz_spread"), "lookahead_risk"),
     ("NFCI", ("fred:NFCI",), "lookahead_risk"),
     ("Shiller CAPE, earnings", ("shiller:cape", "shiller:earnings", "shiller:price"), ""),
-    ("Margin debt", (), "FINRA/NYSE: not in step 3 (§13); needed for `margin_surge`"),
+    (
+        "Margin debt",
+        ("finra:margin_debt", "finra:margin_debt_nyse", "finra:margin_debt_finra"),
+        "NYSE series (Internet Archive copy) to 2017-11, then FINRA scaled at the join; the "
+        "NYSE series stopped in 2017, so it shows as stale",
+    ),
     ("VIX, VIX3M", ("cboe:VIX", "cboe:VIX3M", "fred:VIXCLS"), ""),
     (
         "VIX9D, VIX6M, VIX1Y, VVIX, VXO",
@@ -55,7 +60,7 @@ READINESS_ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
         "",
     ),
     ("FOMC, CPI and payroll dates", (), "not in step 3 (phase 3d, §20.9)"),
-    ("AAII survey", (), "not in step 3 (§13); needed for `aaii_bears`"),
+    ("AAII survey", (), "aaii.com blocks automated downloads (HTTP 403); needs a manual copy"),
     (
         "Ken French industries",
         (

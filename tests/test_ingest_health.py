@@ -151,7 +151,8 @@ def test_report_reproduces_the_spec_table(con: duckdb.DuckDBPyConnection) -> Non
     assert "Do not edit by hand." in text
     assert "| VIX, VIX3M | `cboe:VIX`: 2026-11-02 to 2026-11-13, 10 periods" in text
     assert "`fred:CPIAUCSL`: **no data**" in text
-    assert "| Margin debt | not ingested |" in text
+    assert "| AAII survey | not ingested |" in text
+    assert "| Margin debt | `finra:margin_debt`: **no data**" in text
     assert "`french:49_Industry_Portfolios_daily:*`" in text
     # One row per configured dataset in the detail table.
     detail = text.split("## Every dataset")[1].split("## Raw downloads")[0]

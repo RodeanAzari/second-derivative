@@ -284,3 +284,95 @@ def test_french_firm_counts_table_monthly() -> None:
 def test_french_named_table_missing_is_an_error() -> None:
     with pytest.raises(DataError, match="not found"):
         files.parse_french_csv(FRENCH_INDUSTRIES, "49_Industry_Portfolios")
+
+
+# --- Margin debt: FINRA workbook, archived NYSE table, splice ---------------------------------
+
+_FINRA_HEADER = [
+    "Year-Month",
+    files.FINRA_DEBIT,
+    "Free Credit Balances in Customers' Cash Accounts",
+]
+
+
+def _finra_sheet(rows: list[list[object]]) -> pd.DataFrame:
+    return pd.DataFrame([_FINRA_HEADER, *rows])
+
+
+def test_finra_sheet_newest_first_becomes_month_starts() -> None:
+    s = files.parse_finra_sheet(_finra_sheet([["2026-10", 1448360, 1], ["2026-09", 1480054, 2]]))
+    assert list(s.index) == [pd.Timestamp("2026-09-01"), pd.Timestamp("2026-10-01")]
+    assert list(s) == [1480054.0, 1448360.0]
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [
+        pd.DataFrame([["Month", files.FINRA_DEBIT], ["2026-10", 1]]),
+        pd.DataFrame([["Year-Month", "Debit"], ["2026-10", 1]]),
+        _finra_sheet([["Oct 2026", 1, 1]]),
+        _finra_sheet([["2026-10", 1, 1], ["2026-10", 2, 2]]),
+        _finra_sheet([["2026-10", "n/a", 1]]),
+    ],
+)
+def test_finra_layout_changes_fail_loudly(sheet: pd.DataFrame) -> None:
+    with pytest.raises((DataError, ValueError)):
+        files.parse_finra_sheet(sheet)
+
+
+def _nyse_page(*years: tuple[int, str, list[str]]) -> bytes:
+    parts = ["<html><body><p>Facts and Figures &gt; Margin Debt</p>"]
+    for year, intro, months in years:
+        cells = "".join(f"<tr><td>{m}</td><td>${v}</td><td>$1,000</td></tr>" for m, v in
+                        (x.split("=") for x in months))  # fmt: skip
+        parts.append(
+            f"<p>Securities market credit ($ in mils.), {year}</p><p>{intro}</p>"
+            f"<table><tr><td>End of month</td><td>Margin debt</td><td>Credit balances</td></tr>"
+            f"{cells}</table>"
+        )
+    parts.append("<p>FRB Initial margin requirements</p></body></html>")
+    return "".join(parts).encode()
+
+
+def test_nyse_table_reads_every_year_including_ones_with_an_intro() -> None:
+    page = _nyse_page(
+        (1964, "", ["January=5,000", "February=5,100"]),
+        (1963, "The total amounts of customers&#39; net debit balances...",
+         ["December=4,900", "January=4,236"]),
+    )  # fmt: skip
+    s = files.parse_nyse_margin(page)
+    assert s.to_dict() == {
+        pd.Timestamp("1963-01-01"): 4236.0, pd.Timestamp("1963-12-01"): 4900.0,
+        pd.Timestamp("1964-01-01"): 5000.0, pd.Timestamp("1964-02-01"): 5100.0,
+    }  # fmt: skip
+
+
+def test_nyse_table_errors() -> None:
+    with pytest.raises(DataError, match="not found"):
+        files.parse_nyse_margin(b"<html>nothing here</html>")
+    twice = _nyse_page((1990, "", ["May=1"]), (1990, "", ["May=2"]))
+    with pytest.raises(DataError, match="twice"):
+        files.parse_nyse_margin(twice)
+    wrong = _nyse_page((1990, "", ["May=1"])).replace(b"Margin debt", b"Free credit")
+    with pytest.raises(DataError, match="margin debt"):
+        files.parse_nyse_margin(wrong)
+
+
+def _monthly(start: str, values: list[float]) -> pd.Series:
+    return pd.Series(values, index=pd.date_range(start, periods=len(values), freq="MS"))
+
+
+def test_splice_keeps_nyse_and_chains_finra_growth_from_its_last_month() -> None:
+    nyse = _monthly("2017-01-01", [100.0, 110.0, 120.0])  # ends 2017-03
+    finra = _monthly("2017-01-01", [200.0, 210.0, 240.0, 264.0, 288.0])
+    out = files.splice_margin(nyse, finra)
+    pd.testing.assert_series_equal(out[:"2017-03-01"], nyse, check_names=False, check_freq=False)
+    # scale 120/240 = 0.5: FINRA growth survives the join exactly
+    assert out["2017-04-01"] == pytest.approx(132.0)
+    assert out["2017-05-01"] == pytest.approx(144.0)
+    assert out["2017-04-01"] / out["2017-03-01"] == pytest.approx(264 / 240)
+
+
+def test_splice_needs_a_finra_value_in_the_last_nyse_month() -> None:
+    with pytest.raises(DataError, match="join"):
+        files.splice_margin(_monthly("2017-01-01", [1.0, 2.0]), _monthly("2018-01-01", [3.0]))

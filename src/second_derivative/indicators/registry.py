@@ -86,7 +86,7 @@ def series_key(ref: SeriesRef) -> str:
 
 # How a YAML provider maps onto the store's series ids (`config/publication_lags.yaml`).
 _STORE_PREFIX = {"fred": "fred", "alfred": "fred", "cboe": "cboe", "shiller": "shiller",
-                 "fed_ebp": "fed_ebp", "french": "french"}  # fmt: skip
+                 "fed_ebp": "fed_ebp", "french": "french", "finra": "finra"}  # fmt: skip
 
 
 def store_series_id(ref: SeriesRef) -> str | None:

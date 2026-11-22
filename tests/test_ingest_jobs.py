@@ -306,7 +306,15 @@ def test_session_retries_server_errors() -> None:
 
 def test_the_real_config_loads_and_covers_every_source() -> None:
     datasets = load_datasets()
-    assert {d.source for d in datasets} == {"fred", "yahoo", "cboe", "shiller", "fed_ebp", "french"}
+    assert {d.source for d in datasets} == {
+        "fred",
+        "yahoo",
+        "cboe",
+        "shiller",
+        "fed_ebp",
+        "french",
+        "finra",
+    }
 
 
 def test_bad_config_fails_with_file_and_field(tmp_path: Path) -> None:
@@ -322,3 +330,46 @@ def test_bad_config_fails_with_file_and_field(tmp_path: Path) -> None:
         load_datasets(bad)
     with pytest.raises(ConfigError, match="cannot read"):
         load_datasets(tmp_path / "missing.yaml")
+
+
+NYSE_HTML = (
+    b"<p>Securities market credit ($ in mils.), 2017</p><table><tr><td>End of month</td>"
+    b"<td>Margin debt</td></tr><tr><td>July</td><td>$500</td></tr>"
+    b"<tr><td>August</td><td>$550</td></tr></table>"
+)
+
+
+def test_margin_debt_downloads_both_files_once_and_splices(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def fetch_finra(_session: requests.Session) -> Download:
+        calls.append("finra")
+        return Download("finra", "margin-statistics.xlsx", "https://finra.test/m.xlsx", b"xlsx")
+
+    def fetch_nyse(_session: requests.Session) -> Download:
+        calls.append("nyse")
+        return Download("finra", "nyse_margin.html", files.NYSE_MARGIN_URL, NYSE_HTML)
+
+    def parse_finra(content: bytes) -> pd.Series:
+        assert content == b"xlsx"
+        return pd.Series(
+            [1000.0, 1100.0, 1210.0],
+            index=pd.DatetimeIndex(["2017-07-01", "2017-08-01", "2017-09-01"]),
+        )
+
+    monkeypatch.setattr(files, "fetch_finra", fetch_finra)
+    monkeypatch.setattr(files, "fetch_nyse_margin", fetch_nyse)
+    monkeypatch.setattr(files, "parse_finra", parse_finra)
+    names = ("margin_debt", "margin_debt_nyse", "margin_debt_finra")
+    results = jobs.run(context(con, tmp_path), [cfg("finra", n, 55, "monthly") for n in names])
+    assert [r.error for r in results] == [None, None, None]
+    assert [r.rows_written for r in results] == [3, 2, 3]
+    assert sorted(calls) == ["finra", "nyse"]
+    spliced = asof(con, "finra:margin_debt", date(2026, 11, 1))["value"]
+    # NYSE through 2017-08, then FINRA growth from there: 550 x 1210 / 1100
+    assert list(spliced) == pytest.approx([500.0, 550.0, 605.0])
+    # 2017-09-01 + 55 days = 2017-10-26
+    assert asof(con, "finra:margin_debt", date(2017, 10, 25)).index[-1].month == 8
+    assert asof(con, "finra:margin_debt", date(2017, 10, 26)).index[-1].month == 9

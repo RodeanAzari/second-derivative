@@ -37,7 +37,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 | Excess bond premium | yes (Fed CSV) | **no**: whole history revises; store each download | `lookahead_risk: true` |
 | NFCI | yes (FRED, from 1971) | **no**: re-estimated weekly; check which ALFRED vintages exist | `lookahead_risk: true` |
 | Shiller CAPE, earnings | yes | earnings arrive late | apply a 4-month lag to earnings-based fields |
-| Margin debt | FINRA from 1997; NYSE series before that (locate an archived copy and record its source) | ~3–4 week lag | — |
+| Margin debt | NYSE member-firm series 1959-01 to 2017-11 from the Internet Archive copy of NYSE Facts and Figures (`files.NYSE_MARGIN_URL`), then FINRA (1997 on) scaled to the NYSE level in 2017-11 (ingested 2026-11-22) | ~3–4 week lag: stored as 55 days from the month's first day | NYSE notes the series is not strictly comparable before mid-1983 (Regulation T consolidated margin accounts in 1983–84) |
 | VIX, VIX3M | yes (Cboe; FRED `VIXCLS`) | not revised | Cboe display terms |
 | VIX9D, VIX6M, VIX1Y, VVIX, VXO | yes (Cboe) | not revised | start dates are not stated on Cboe's page: record them from the downloads. All but VXO begin after 2000, so they are comparison series, not training inputs (§20.4) |
 | S&P 500 daily open, high, low | prototype: Yahoo | not revised | record where reliable values begin; inputs to the volatility models only, never the target (§20.2) |

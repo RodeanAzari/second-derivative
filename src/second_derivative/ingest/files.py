@@ -259,3 +259,115 @@ def parse_french(content: bytes, dataset: str) -> Parsed:
             raise DataError(f"french:{dataset}: expected one CSV in the zip, found {names}")
         text = archive.read(names[0]).decode("latin-1")
     return parse_french_csv(text, dataset)
+
+
+# --- Margin debt: FINRA (1997 on) and the NYSE member-firm series (1959-2017) ------------------
+
+FINRA_PAGE = "https://www.finra.org/rules-guidance/key-topics/margin-accounts/margin-statistics"
+# NYSE stopped publishing after 2017; its Facts and Figures table survives in the Internet Archive
+# (spec/11-data.md: "locate an archived copy and record its source").
+NYSE_MARGIN_URL = (
+    "http://web.archive.org/web/20180816232725/http://www.nyxdata.com:80/nysedata/asp/"
+    "factbook/viewer_edition.asp?mode=tables&key=50&category=8"
+)
+FINRA_DEBIT = "Debit Balances in Customers' Securities Margin Accounts"
+_FINRA_HREF = re.compile(r'href="([^"]*margin-statistics[^"]*\.xlsx)"')
+_NYSE_YEAR = re.compile(
+    r"Securities market credit \(\$ in mils\.\), (\d{4}) .*?End of month (.*?)"
+    r"(?=Securities market credit \(\$ in mils\.\)|FRB Initial margin|$)"
+)
+_NYSE_MONTH = re.compile(
+    r"(January|February|March|April|May|June|July|August|September|October|November|December)"
+    r" \$([\d,]+)"
+)
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+           "September", "October", "November", "December")  # fmt: skip
+
+
+def fetch_finra(session: requests.Session) -> Download:
+    """Find the margin statistics workbook on FINRA's page and download it."""
+    page = get_bytes(session, FINRA_PAGE).decode("utf-8", errors="replace")
+    match = _FINRA_HREF.search(page)
+    if match is None:
+        raise DataError(f"finra: no margin-statistics .xlsx link on {FINRA_PAGE}")
+    url = match.group(1)
+    if url.startswith("/"):
+        url = "https://www.finra.org" + url
+    return Download("finra", "margin-statistics.xlsx", url, get_bytes(session, url))
+
+
+def parse_finra_sheet(sheet: pd.DataFrame) -> pd.Series:
+    """Return the monthly debit balances ($ millions), dated the month's first day."""
+    header = [str(v).strip() for v in sheet.iloc[0]]
+    if header[0] != "Year-Month" or FINRA_DEBIT not in header:
+        raise DataError(f"finra: layout changed: header {header}")
+    body = sheet.iloc[1:]
+    ym = body.iloc[:, 0].astype(str).str.strip()
+    if not ym.str.fullmatch(r"\d{4}-\d{2}").all():
+        raise DataError("finra: a row's Year-Month is not YYYY-MM")
+    dates = pd.to_datetime(ym + "-01", format="%Y-%m-%d")
+    return _series(dates, body.iloc[:, header.index(FINRA_DEBIT)], "finra:margin_debt_finra")
+
+
+def parse_finra(content: bytes) -> pd.Series:
+    """Read the first sheet of FINRA's workbook and parse it."""
+    sheet = pd.read_excel(io.BytesIO(content), sheet_name=0, header=None, engine="calamine")
+    return parse_finra_sheet(sheet)
+
+
+def fetch_nyse_margin(session: requests.Session) -> Download:
+    """Download the archived NYSE margin debt table."""
+    return Download("finra", "nyse_margin.html", NYSE_MARGIN_URL,
+                    get_bytes(session, NYSE_MARGIN_URL))  # fmt: skip
+
+
+def parse_nyse_margin(content: bytes) -> pd.Series:
+    """Return NYSE member-firm margin debt ($ millions) by month from the archived table, dated
+    the month's first day. Each year's table lists month names with the margin debt first."""
+    text = html_text(content.decode("utf-8", errors="replace"))
+    values: dict[pd.Timestamp, float] = {}
+    for year, body in _NYSE_YEAR.findall(text):
+        if not body.lower().startswith("margin debt"):
+            raise DataError(f"finra: NYSE {year} table does not start with margin debt")
+        for month, amount in _NYSE_MONTH.findall(body):
+            when = pd.Timestamp(year=int(year), month=_MONTHS.index(month) + 1, day=1)
+            if when in values:
+                raise DataError(f"finra: NYSE table gives {when:%Y-%m} twice")
+            values[when] = float(amount.replace(",", ""))
+    if not values:
+        raise DataError("finra: NYSE margin table not found in the archived page")
+    s = pd.Series(values, dtype="float64", name="finra:margin_debt_nyse").sort_index()
+    s.index = pd.DatetimeIndex(s.index).astype("datetime64[us]")
+    return s
+
+
+def html_text(page: str) -> str:
+    """Return a page's text: tags removed, entities decoded, whitespace collapsed."""
+    import html
+
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))).strip()
+
+
+def splice_margin(nyse: pd.Series, finra: pd.Series) -> pd.Series:
+    """Return one margin debt series: the NYSE series through its last month, then FINRA's,
+    scaled by NYSE / FINRA in that last month so the level does not jump at the join. Each
+    FINRA value and the scale use only months published by then, so nothing looks ahead."""
+    last = nyse.index.max()
+    if last not in finra.index:
+        raise DataError(f"finra: no FINRA value in {last:%Y-%m} to join the NYSE series")
+    scale = float(nyse[last]) / float(finra[last])
+    after = finra[finra.index > last] * scale
+    out: pd.Series = pd.concat([nyse, after])
+    return out.rename("finra:margin_debt")
+
+
+def parse_margin(finra_xlsx: bytes, nyse_html: bytes) -> Parsed:
+    """Return `finra:margin_debt` (spliced), `finra:margin_debt_nyse` and
+    `finra:margin_debt_finra`."""
+    nyse = parse_nyse_margin(nyse_html)
+    finra = parse_finra(finra_xlsx)
+    return {
+        "finra:margin_debt": splice_margin(nyse, finra),
+        "finra:margin_debt_nyse": nyse,
+        "finra:margin_debt_finra": finra,
+    }

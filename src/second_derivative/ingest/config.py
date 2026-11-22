@@ -9,9 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from second_derivative.errors import ConfigError
 
-Source = Literal["fred", "yahoo", "cboe", "shiller", "fed_ebp", "french"]
+Source = Literal["fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra"]
 Frequency = Literal["daily", "weekly", "monthly"]
-SOURCES: tuple[Source, ...] = ("fred", "yahoo", "cboe", "shiller", "fed_ebp", "french")
+SOURCES: tuple[Source, ...] = ("fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra")
 
 DEFAULT_PATH = Path("config/publication_lags.yaml")
 

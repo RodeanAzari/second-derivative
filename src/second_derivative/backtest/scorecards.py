@@ -40,8 +40,7 @@ DEFAULT_FLAG_PCT = 80.0  # §10c.2
 HORIZON = {"correction_risk": 12, "bear_risk": 12, "recession_risk": 12, "bottoming": 3,
            "rebound": 12}  # fmt: skip
 NOT_INGESTED = {
-    "aaii": "AAII survey not ingested yet",
-    "finra": "FINRA margin debt not ingested yet",
+    "aaii": "AAII survey not ingested: aaii.com blocks automated downloads",
 }
 MARKET_LABELS = Path("config/market_labels.yaml")
 # LOEO windows: S&P 500 episodes (10%+ from the high) whose 104-week run-up reaches the
