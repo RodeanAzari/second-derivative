@@ -21,7 +21,7 @@ the sign for the target, it is the same:
 - base rate: the mean label of the training weeks (the intercept-only fit).
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
@@ -325,8 +325,10 @@ def run_study(
     labels: pd.DataFrame,
     rng: np.random.Generator,
     boot_reps: int = BOOT_REPS,
+    baselines: Sequence[Baseline] = BASELINES,
 ) -> Study:
-    """Return every baseline's walk-forward probabilities and scorecards on each sample."""
+    """Return every baseline's walk-forward probabilities and scorecards on each sample
+    (`baselines` may add forecasts scored the same way, such as a composite score)."""
     dates = pd.DatetimeIndex(labels.index)
     n = len(dates)
     probs: dict[str, np.ndarray] = {}
@@ -334,7 +336,7 @@ def run_study(
     flags: dict[str, pd.Series] = {}
     for target in TARGETS:
         y = labels[target].to_numpy(dtype="float64")
-        for b in BASELINES:
+        for b in baselines:
             if target not in b.features:
                 continue
             key = b.features[target]
