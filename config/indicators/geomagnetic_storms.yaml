@@ -1,0 +1,53 @@
+# geomagnetic_storms: pre-registered 2026-11-23 (phase 2, wave 1 batch 4), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: geomagnetic_storms
+name: Geomagnetic storm (daily Ap 30 or more) in the last 6 days
+category: sentiment
+source:
+  provider: gfz
+  series: Ap
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: '1932-01-01'
+transform:
+  type: custom
+  function: storm_recent
+  params:
+    threshold: 30.0
+    days: 6
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 1.0
+  unit: flag
+  above: true
+  note: a storm in the last six days
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: 'Krivelyova & Robotti (2003): stock returns are lower in the days after geomagnetic storms in
+  US and other markets. Ap 30 or more is a minor storm or worse on the classic Ap scale; the threshold
+  and the 6-day window are chosen here, not taken from the paper. A 12-month target is much longer than
+  the effect.'
+citation: 'Krivelyova & Robotti, Playing the Field: Geomagnetic Storms and the Stock Market, Atlanta Fed
+  WP 2003-5b'
+license_note: 'GFZ Potsdam Kp/ap: CC BY 4.0 (attribution).'
+status: phase2
+tier: C
+family: mood
+hypothesis: Geomagnetic storms are linked to low mood; a storm in the last six days = more Correction
+  risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

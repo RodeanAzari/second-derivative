@@ -921,8 +921,147 @@ def follow_through(
     return pd.Series(out, index=p.index).reindex(close.index)
 
 
+# --- Wave 1, batch 4 ----------------------------------------------------------------------------
+
+GSW_REQUIRED = ("BETA0", "BETA1", "BETA2", "BETA3", "TAU1")
+
+
+def svensson_yield(params: pd.DataFrame, maturity_years: float) -> pd.Series:
+    """Return the continuously compounded zero-coupon yield (percent) at `maturity_years` from
+    Gurkaynak-Sack-Wright Svensson parameters (columns BETA0-3, TAU1-2; one row per date). On
+    Nelson-Siegel days (BETA3 = 0) TAU2 is unused and may be missing. NaN where a needed
+    parameter is missing."""
+    missing = [c for c in (*GSW_REQUIRED, "TAU2") if c not in params.columns]
+    if missing:
+        raise DataError(f"svensson_yield: parameters missing: {missing}")
+    m = float(maturity_years)
+    if m <= 0:
+        raise DataError("maturity must be positive")
+    b0, b1, b2, b3 = (params[c].to_numpy(dtype="float64") for c in GSW_REQUIRED[:4])
+    t1 = params["TAU1"].to_numpy(dtype="float64")
+    t2 = params["TAU2"].to_numpy(dtype="float64")
+    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+        x1 = m / t1
+        e1 = np.exp(-x1)
+        g1 = (1.0 - e1) / x1
+        x2 = m / t2
+        e2 = np.exp(-x2)
+        hump2 = np.where(b3 == 0.0, 0.0, b3 * ((1.0 - e2) / x2 - e2))
+    y = b0 + b1 * g1 + b2 * (g1 - e1) + hump2
+    return pd.Series(y, index=params.index, dtype="float64")
+
+
+def near_term_forward_spread(params: pd.DataFrame) -> pd.Series:
+    """Return Engstrom and Sharpe's near-term forward spread (percentage points): the
+    forward rate on a 3-month bill 6 quarters ahead, (1.75 y(1.75) - 1.5 y(1.5)) / 0.25, minus
+    the 3-month yield y(0.25), all from the day's GSW curve (continuously compounded)."""
+    y025 = svensson_yield(params, 0.25)
+    fwd = (1.75 * svensson_yield(params, 1.75) - 1.5 * svensson_yield(params, 1.5)) / 0.25
+    return (fwd - y025).dropna()
+
+
+def _cp_design(curves: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return log yields y(1..5), log prices p(1..5) (decimals) and the design [1, f1..f5]."""
+    y = np.column_stack([svensson_yield(curves, n).to_numpy() / 100.0 for n in range(1, 6)])
+    p = -y * np.arange(1, 6)
+    f = np.column_stack([y[:, 0]] + [p[:, n - 2] - p[:, n - 1] for n in range(2, 6)])
+    return y, p, np.column_stack([np.ones(len(curves)), f])
+
+
+def cp_factor(params: pd.DataFrame, min_months: int) -> pd.Series:
+    """Return the Cochrane-Piazzesi bond risk-premium factor on each curve date, in percent
+    per year.
+
+    Log yields y(1..5) from the GSW curve, forwards f1 = y(1) and f(n) = p(n-1) - p(n) with
+    p(n) = -n y(n). The factor is the fitted value, at the day's forwards, of the average
+    1-year excess return of the 2-5 year bonds regressed on [1, f1..f5] over month-end pairs
+    (s, s+12 months). On a date in month m only pairs whose outcome month is before m are used
+    (those month-ends are final), so later data never changes a value (expanding window;
+    Cochrane-Piazzesi fit the full sample). Needs `min_months` pairs."""
+    curve = params.dropna(subset=list(GSW_REQUIRED))
+    curve = curve[(curve["BETA3"] == 0.0) | curve["TAU2"].notna()]
+    idx = pd.DatetimeIndex(curve.index)
+    month = (idx.year * 12 + idx.month).to_numpy()
+    last = ~pd.Series(month).duplicated(keep="last").to_numpy()
+    y, p, x_end = _cp_design(curve[last])
+    end_month = month[last]
+    pos_of = {int(m): i for i, m in enumerate(end_month)}
+    _, _, x_day = _cp_design(curve)
+    xtx = np.zeros((6, 6))
+    xty = np.zeros(6)
+    pairs = 0
+    gamma_for: dict[int, np.ndarray] = {}
+    for m in range(int(month[0]), int(month[-1]) + 1):
+        # month m - 1 is complete on any date of month m: add its pair (outcome m - 1)
+        i, s = pos_of.get(m - 1), pos_of.get(m - 13)
+        if i is not None and s is not None:
+            rx = p[i, :4] - p[s, 1:5] - y[s, 0]  # bonds of 2..5 years held one year
+            xtx += np.outer(x_end[s], x_end[s])
+            xty += x_end[s] * rx.mean()
+            pairs += 1
+        if pairs >= min_months:
+            gamma_for[m] = np.linalg.lstsq(xtx, xty, rcond=None)[0]
+    out = np.full(len(curve), np.nan)
+    for k, m in enumerate(month):
+        gamma = gamma_for.get(int(m))
+        if gamma is not None:
+            out[k] = float(x_day[k] @ gamma) * 100.0
+    return pd.Series(out, index=idx, dtype="float64").dropna()
+
+
+def storm_recent(ap: pd.Series, threshold: float, days: int) -> pd.Series:
+    """Return 1.0 on dates when the daily geomagnetic Ap index reached `threshold` on any
+    day in the last `days` calendar days (the date included), else 0.0; NaN when no Ap is
+    known in that window."""
+    if days < 1:
+        raise DataError("days must be at least 1")
+    s = ap.astype("float64")
+    peak = s.rolling(f"{days}D", min_periods=1).max()
+    return (peak >= threshold).astype("float64").where(peak.notna())
+
+
+SYNODIC_DAYS = 29.530588853
+NEW_MOON_REF = pd.Timestamp("2000-01-06 18:14")  # UT, a known new moon (mean-phase reference)
+
+
+def full_moon_window(x: pd.Series, half_width_days: float) -> pd.Series:
+    """Return 1.0 on dates within `half_width_days` of a full moon, else 0.0, on x's dates
+    (taken at 21:00 UT, about the New York close). Uses the mean synodic month, which can be
+    off the true phase by up to about 14 hours. Uses only the date."""
+    when = pd.DatetimeIndex(x.index).normalize() + pd.Timedelta(hours=21)
+    elapsed = (when - NEW_MOON_REF) / pd.Timedelta(days=1)
+    age = np.mod(np.asarray(elapsed, dtype="float64"), SYNODIC_DAYS)
+    near = np.abs(age - SYNODIC_DAYS / 2.0) <= half_width_days
+    return pd.Series(near.astype("float64"), index=x.index)
+
+
+def night_hours(dates: pd.DatetimeIndex, latitude_deg: float) -> np.ndarray:
+    """Return hours of night at `latitude_deg` on each date, by Kamstra, Kramer and Levi's
+    formula: 24 - 7.72 arccos(-tan(latitude) tan(declination)), with the sun's declination
+    0.4102 sin(2 pi (day of year - 80.25) / 365) radians."""
+    lam = 0.4102 * np.sin(2.0 * np.pi / 365.0 * (dates.day_of_year.to_numpy() - 80.25))
+    arg = -np.tan(np.radians(latitude_deg)) * np.tan(lam)
+    return np.asarray(24.0 - 7.72 * np.arccos(np.clip(arg, -1.0, 1.0)), dtype="float64")
+
+
+def sad_fall(x: pd.Series, latitude_deg: float) -> pd.Series:
+    """Return hours of night minus 12 on dates from September 21 to December 20 (the autumn
+    leg of Kamstra-Kramer-Levi's SAD variable, when nights lengthen), else 0.0; on x's dates.
+    Uses only the date."""
+    dates = pd.DatetimeIndex(x.index)
+    md = dates.month * 100 + dates.day
+    autumn = (md >= 921) & (md <= 1220)
+    sad = np.where(autumn, night_hours(dates, latitude_deg) - 12.0, 0.0)
+    return pd.Series(sad, index=x.index, dtype="float64")
+
+
 CUSTOM.update(
     {
+        "near_term_forward_spread": near_term_forward_spread,
+        "cp_factor": cp_factor,
+        "storm_recent": storm_recent,
+        "full_moon_window": full_moon_window,
+        "sad_fall": sad_fall,
         "spliced_spread": spliced_spread,
         "sos_indicator": sos_indicator,
         "ratio_change": ratio_change,

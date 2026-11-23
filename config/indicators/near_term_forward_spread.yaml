@@ -1,0 +1,52 @@
+# near_term_forward_spread: pre-registered 2026-11-23 (phase 2, wave 1 batch 4), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: near_term_forward_spread
+name: 'Near-term forward spread: 3-month rate 6 quarters ahead minus today''s'
+category: monetary
+source:
+  provider: fed_gsw
+  series: feds200628:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 10
+  history_start: '1961-06-14'
+transform:
+  type: custom
+  function: near_term_forward_spread
+  params: {}
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+  correction_risk: -1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 0.0
+  unit: pct_points
+  above: false
+  note: markets price rate cuts within 18 months
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: false
+evidence: 'Engstrom & Sharpe (2019): the near-term forward spread predicts recessions and GDP better than
+  long-term spreads and has substantial predictive power for stock returns. Computed from the Gurkaynak-Sack-Wright
+  zero curve (continuously compounded); before about 1970 that curve has no bills shorter than a year,
+  so the 3-month end is extrapolated.'
+citation: Engstrom & Sharpe, The Near-Term Forward Yield Spread as a Leading Indicator, FAJ 75(4) 2019
+license_note: Federal Reserve staff research data (public); not an official statistical release.
+status: phase2
+tier: A
+family: yield_curve
+hypothesis: When markets price policy-rate cuts over the next 18 months, they expect a downturn; a lower
+  spread = more Recession and Correction risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

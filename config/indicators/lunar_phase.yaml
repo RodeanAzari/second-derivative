@@ -1,0 +1,45 @@
+# lunar_phase: pre-registered 2026-11-23 (phase 2, wave 1 batch 4), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: lunar_phase
+name: Within 7 days of a full moon
+category: sentiment
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: full_moon_window
+  params:
+    half_width_days: 7.0
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: 'Yuan, Zheng & Zhu (2006): returns are lower in the 15 days around full moons than around new
+  moons in 48 countries (about 3-5% a year). Mean synodic month (within about 14 hours of the true phase).
+  A 12-month target is much longer than the effect.'
+citation: Yuan, Zheng & Zhu, Are investors moonstruck?, JEF 13(1) 2006
+license_note: Computed from the date; no data.
+status: phase2
+tier: C
+family: mood
+hypothesis: Mood is said to be lower around full moons; inside the full-moon half of the cycle = more
+  Correction risk (sign +1). No agreed mechanism.
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
