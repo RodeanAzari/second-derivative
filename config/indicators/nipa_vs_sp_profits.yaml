@@ -1,0 +1,48 @@
+# nipa_vs_sp_profits: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: nipa_vs_sp_profits
+name: Economy-wide profit growth minus S&P 500 earnings growth
+category: earnings
+source:
+  provider: fred
+  series: CP
+  frequency: quarterly
+  vintages: true
+  publication_lag_days: 150
+  history_start: '1947-01-01'
+transform:
+  type: excess_over
+  other:
+    provider: shiller
+    series: earnings
+  window:
+    days: 365
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+  recession_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: false
+evidence: Practitioner observation (late 1990s, 2006-07); not verified. NIPA corporate profits after tax
+  (ALFRED vintages from 1972) year on year, minus Shiller S&P 500 trailing earnings year on year.
+citation: research/final_pass_additions.csv (nipa_vs_sp_profits)
+license_note: ''
+status: phase2
+tier: B
+family: earnings
+hypothesis: Late in a cycle economy-wide profits roll over while large-cap reported earnings still rise;
+  a lower (more negative) gap = more Correction and Recession risk (sign -1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

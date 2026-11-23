@@ -21,6 +21,7 @@ EBP_URL = "https://www.federalreserve.gov/econres/notes/feds-notes/ebp_csv.csv"
 SHILLER_PAGE = "https://shillerdata.com/"
 FRENCH_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/{dataset}_CSV.zip"
 PRICE_FIELDS = ("open", "high", "low", "close")
+VOLUME_FIELD = "volume"
 
 
 def _series(index: pd.Series, values: pd.Series, series_id: str) -> pd.Series:
@@ -57,15 +58,16 @@ def fetch_yahoo(ticker: str) -> Download:
 
 
 def parse_yahoo(content: bytes, ticker: str) -> Parsed:
-    """Return open, high, low and close as `yahoo:<ticker>:<field>`; non-positive prices dropped."""
+    """Return open, high, low, close and volume as `yahoo:<ticker>:<field>`; non-positive
+    values dropped (Yahoo gives the S&P 500's volume as 0 before 1950: unknown, not zero)."""
     frame = pd.read_csv(io.BytesIO(content))
     frame.columns = [str(c).strip().lower() for c in frame.columns]
-    missing = {"date", *PRICE_FIELDS} - set(frame.columns)
+    missing = {"date", *PRICE_FIELDS, VOLUME_FIELD} - set(frame.columns)
     if missing:
         raise DataError(f"yahoo:{ticker}: columns missing: {sorted(missing)}")
     dates = pd.to_datetime(frame["date"], format="%Y-%m-%d")
     out: Parsed = {}
-    for field in PRICE_FIELDS:
+    for field in (*PRICE_FIELDS, VOLUME_FIELD):
         sid = f"yahoo:{ticker}:{field}"
         values = _series(dates, frame[field], sid)
         out[sid] = values.where(values > 0)

@@ -1,0 +1,49 @@
+# broker_dealer_leverage: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: broker_dealer_leverage
+name: Broker-dealer leverage, quarterly change in log
+category: leverage
+source:
+  provider: fred
+  series: BOGZ1FL664090005Q
+  frequency: quarterly
+  vintages: true
+  publication_lag_days: 165
+  history_start: '1945-10-01'
+transform:
+  type: custom
+  function: log_leverage_change
+  params:
+    periods: 1
+  others:
+  - provider: fred
+    series: BOGZ1FL664190005Q
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: true
+evidence: 'Adrian, Etula & Muir (2014): broker-dealer leverage growth prices the cross-section of returns.
+  The time-series claim (falling leverage before declines) is not verified. Leverage = Z.1 total financial
+  assets / (assets - liabilities); Z.1 vintages start in 2019 (lookahead_risk).'
+citation: Adrian, Etula & Muir, JF 69(6) 2014
+license_note: ''
+status: phase2
+tier: B
+family: dealer_leverage
+hypothesis: Dealers shed leverage when funding tightens and risk appetite falls; a larger fall in leverage
+  = more Correction risk (sign -1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

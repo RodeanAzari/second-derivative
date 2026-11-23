@@ -1,0 +1,51 @@
+# sos_indicator: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sos_indicator
+name: 'SOS indicator: insured unemployment rate, 26-week average above its 52-week low'
+category: macro
+source:
+  provider: fred
+  series: IURSA
+  frequency: weekly
+  vintages: true
+  publication_lag_days: 12
+  history_start: '1971-01-02'
+transform:
+  type: custom
+  function: sos_indicator
+  params:
+    ma_periods: 26
+    low_periods: 52
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 0.2
+  unit: pct_points
+  above: true
+  note: the Richmond Fed's recession signal
+phase_tags:
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: true
+evidence: 'Richmond Fed (Hornstein & Kudlyak): the SOS indicator crossing 0.2 points caught the 7 recessions
+  since the early 1970s. Coincident: graded on detection speed. IURSA vintages start in 2009, so earlier
+  values are today''s seasonally adjusted figures (lookahead_risk).'
+citation: Richmond Fed, SOS recession indicator (richmondfed.org/research/national_economy/sos_recession_indicator)
+license_note: ''
+status: phase2
+tier: A
+family: labor
+hypothesis: Weekly unemployment-insurance data show job losses before the monthly unemployment rate; a
+  larger rise off the low = more Recession risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: detection_speed
+timing: coincident
+role: null

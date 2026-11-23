@@ -76,6 +76,14 @@ def test_weekly_and_monthly_gaps(con: duckdb.DuckDBPyConnection) -> None:
     put(con, "fred:M", months, lag=35)
     h = check_series(con, "fred:M", cfg("fred", "M", "monthly", 35), date(2026, 6, 20))
     assert h.missing_periods == 2
+    quarters = [date(2025, 1, 1), date(2025, 4, 1), date(2025, 10, 1), date(2026, 1, 1)]
+    put(con, "fred:Q", quarters, lag=125)
+    h = check_series(con, "fred:Q", cfg("fred", "Q", "quarterly", 125), date(2026, 6, 20))
+    assert h.missing_periods == 1
+    assert h.problems == []  # 46 days since the last release: not stale for a quarterly series
+    q = cfg("fred", "Q", "quarterly", 125)  # last release 2026-05-06; the limit is 276 days
+    assert check_series(con, "fred:Q", q, date(2027, 2, 6)).problems == []
+    assert check_series(con, "fred:Q", q, date(2027, 2, 7)).problems == ["stale (277 days)"]
 
 
 def test_staleness_is_counted_from_first_publication(con: duckdb.DuckDBPyConnection) -> None:

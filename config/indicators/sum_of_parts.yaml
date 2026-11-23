@@ -1,0 +1,54 @@
+# sum_of_parts: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sum_of_parts
+name: Sum-of-the-parts expected return (dividend yield plus real earnings growth)
+category: valuation
+source:
+  provider: shiller
+  series: price
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 153
+  history_start: '1871-01-01'
+transform:
+  type: custom
+  function: sum_of_parts
+  params:
+    years: 20
+  others:
+  - provider: shiller
+    series: dividend
+  - provider: shiller
+    series: earnings
+  - provider: shiller
+    series: cpi
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+  bottoming: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: 'Ferreira & Santa-Clara (2011): the sum of the parts beats the historical mean out of sample.
+  Here the 20-year average of real earnings growth plus the dividend yield, multiples unchanged; their
+  exact growth measure is from memory, not verified.'
+citation: Ferreira & Santa-Clara, JFE 100(3) 2011
+license_note: ''
+status: phase2
+tier: A
+family: valuation
+hypothesis: A higher expected return (cheap prices or strong long-run earnings growth) means less Correction
+  risk (sign -1) and, inside a decline, a likelier low (Bottoming +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

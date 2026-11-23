@@ -1,0 +1,46 @@
+# aggregate_investment: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: aggregate_investment
+name: Business investment share of GDP
+category: valuation
+source:
+  provider: fred
+  series: PNFI
+  frequency: quarterly
+  vintages: true
+  publication_lag_days: 125
+  history_start: '1947-01-01'
+transform:
+  type: ratio
+  other:
+    provider: fred
+    series: GDP
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: true
+evidence: 'Cochrane (1991): the investment-capital ratio forecasts stock returns negatively; Arif & Lee
+  (2014): high aggregate investment precedes lower returns. Here nominal nonresidential investment / nominal
+  GDP stands in for I/K. GDP vintages start in 1991 (lookahead_risk).'
+citation: Cochrane, JF 46(1) 1991; Arif & Lee, RFS 27(11) 2014
+license_note: ''
+status: phase2
+tier: A
+family: investment
+hypothesis: Firms invest most when discount rates are low and sentiment high, so a high investment share
+  comes before lower returns; higher = more Correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
