@@ -1,0 +1,46 @@
+# uncertainty_jln_lmn: pre-registered 2026-11-23 (phase 2, wave 1 batch 4), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: uncertainty_jln_lmn
+name: Macro uncertainty, 1 month ahead (Jurado-Ludvigson-Ng)
+category: macro
+source:
+  provider: ludvigson
+  series: macro_h1
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 155
+  history_start: '1960-07-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'Jurado, Ludvigson & Ng (2015): macro uncertainty episodes are rarer than VIX spikes and line
+  up with recessions; Ludvigson, Ma & Ng (2021) find macro uncertainty is largely a response to downturns
+  while financial uncertainty drives them. Full-sample factor estimates (lookahead_risk). The financial-uncertainty
+  leg (Correction +) is not in this file: splitting it into its own id is an owner decision.'
+citation: 'Jurado, Ludvigson & Ng, Measuring Uncertainty, AER 105(3) 2015; Ludvigson, Ma & Ng, AEJ: Macro
+  13(4) 2021'
+license_note: 'sydneyludvigson.com: no terms of use stated; cite the papers; confirm before any public
+  use (§14).'
+status: phase2
+tier: B
+family: uncertainty
+hypothesis: When forecast errors across ~130 macro series become harder to predict, firms delay hiring
+  and investment; higher = more Recession risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

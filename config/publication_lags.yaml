@@ -130,3 +130,14 @@ datasets:
   - {source: french, dataset: 49_Industry_Portfolios_daily, frequency: daily, lag_days: 75, note: "value-weighted returns, %; a day is public once its month is posted, up to ~45 days after the month ends"}
   - {source: french, dataset: F-F_Research_Data_Factors_daily, frequency: daily, lag_days: 75, note: "Mkt-RF, SMB, HML, RF, %; same release as the industries"}
   - {source: french, dataset: 49_Industry_Portfolios, frequency: monthly, lag_days: 80, note: "number of firms per industry only (industry_runup's ten-firm rule); dated the month's first day, posted up to ~45 days after the month ends"}
+
+  # --- Wave 1, batch 4: research files (one download per source, stamped period + lag) ---------
+  - {source: iacoviello, dataset: GPRH, frequency: monthly, lag_days: 40, note: "historical geopolitical risk index (Caldara-Iacoviello), 1900-; posted early the next month; dated the month's 1st"}
+  - {source: iacoviello, dataset: TPU, frequency: monthly, lag_days: 40, note: "trade policy uncertainty (Caldara et al.), 1960-; posted early the next month"}
+  - {source: epu, dataset: EMV, frequency: monthly, lag_days: 40, note: "overall equity market volatility tracker (Baker, Bloom, Davis & Kost), 1985-; posted early the next month"}
+  - {source: epu, dataset: MPU, frequency: monthly, lag_days: 40, note: "Baker-Bloom-Davis monetary policy uncertainty, 10 major papers, 1985-"}
+  - {source: philly_fed, dataset: partisan_conflict, frequency: monthly, lag_days: 45, note: "Azzimonti partisan conflict index, 1981-; the file ends 2025-06 (updates appear to have stopped)"}
+  - {source: ludvigson, dataset: macro_h1, frequency: monthly, lag_days: 155, note: "JLN macro uncertainty, 1-month horizon, 1960-07-; full-sample estimate (lookahead_risk); updated a few times a year"}
+  - {source: ludvigson, dataset: financial_h1, frequency: monthly, lag_days: 155, note: "LMN financial uncertainty, 1-month horizon; same file and release as macro"}
+  - {source: fed_gsw, dataset: feds200628, frequency: daily, lag_days: 10, note: "Gurkaynak-Sack-Wright Svensson parameters, 1961-06-14-; staff research product posted about weekly"}
+  - {source: gfz, dataset: Ap, frequency: daily, lag_days: 1, note: "daily planetary amplitude Ap from GFZ's three-hourly ap (UT days), 1932-; every calendar day"}

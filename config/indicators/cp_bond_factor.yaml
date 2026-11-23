@@ -1,0 +1,47 @@
+# cp_bond_factor: pre-registered 2026-11-23 (phase 2, wave 1 batch 4), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: cp_bond_factor
+name: Cochrane-Piazzesi bond risk-premium factor
+category: valuation
+source:
+  provider: fed_gsw
+  series: feds200628:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 10
+  history_start: '1961-06-14'
+transform:
+  type: custom
+  function: cp_factor
+  params:
+    min_months: 120
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 45
+lookahead_risk: false
+evidence: 'Cochrane & Piazzesi (2005): one tent-shaped combination of 1-5 year forward rates forecasts
+  1-year bond excess returns (R-squared up to about 0.44); its power for stocks is weaker and unverified
+  here. Estimated on an expanding window (theirs: full sample) from month-end GSW zero yields (theirs:
+  Fama-Bliss), first value after 10 years of pairs (1972).'
+citation: Cochrane & Piazzesi, Bond Risk Premia, AER 95(1) 2005
+license_note: Federal Reserve staff research data (public); not an official statistical release.
+status: phase2
+tier: B
+family: bond_premium
+hypothesis: A high factor means investors demand a high premium to hold risk, as after bad times; a lower
+  factor = complacent pricing = more Correction risk (sign -1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

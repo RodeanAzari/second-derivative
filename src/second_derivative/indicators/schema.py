@@ -40,7 +40,8 @@ SectorScore = Literal[
 ]
 Provider = Literal[
     "fred", "alfred", "fed_ebp", "shiller", "finra", "cftc", "aaii", "naaim", "ici", "french",
-    "prices", "cboe", "sec", "manual",
+    "prices", "cboe", "sec", "manual", "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw",
+    "gfz",
 ]  # fmt: skip
 Sign = Literal[1, -1]
 

@@ -12,7 +12,7 @@ import requests
 
 from second_derivative.conventions.calendar import NEW_YORK
 from second_derivative.errors import ConfigError, DataError
-from second_derivative.ingest import files, fred, http, jobs
+from second_derivative.ingest import academic, files, fred, http, jobs
 from second_derivative.ingest.config import DatasetConfig, load_datasets
 from second_derivative.ingest.raw import Download, save_raw
 from second_derivative.store.asof import asof
@@ -112,6 +112,37 @@ def test_unknown_dataset_of_a_shared_file_is_an_error(
     results = jobs.run(context(con, tmp_path), [cfg("fed_ebp", "nope", 40, "monthly")])
     assert results[0].error is not None
     assert "not in the downloaded file" in results[0].error
+
+
+GSW_CSV = (
+    b"preamble\n\nDate,BETA0,BETA1,BETA2,BETA3,TAU1,TAU2\n"
+    b"2026-11-12,4.0,0.5,0.1,0.2,1.5,9.0\n2026-11-13,4.1,0.5,0.1,0.0,1.5,-999.99\n"
+)
+
+
+def test_a_research_file_dataset_writes_all_its_member_series_once(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def fetch(_session: requests.Session) -> list[Download]:
+        calls.append(1)
+        return [Download("fed_gsw", "feds200628.csv", academic.GSW_URL, GSW_CSV)]
+
+    monkeypatch.setitem(academic.SOURCES, "fed_gsw", (fetch, academic.parse_gsw))
+    results = jobs.run(
+        context(con, tmp_path),
+        [cfg("fed_gsw", "feds200628"), cfg("fed_gsw", "feds2006"), cfg("fed_gsw", "feds200628")],
+    )
+    assert calls == [1]
+    assert results[0].series == 6
+    assert results[0].rows_written == 11  # TAU2 is missing on the Nelson-Siegel day
+    assert results[1].error is not None  # a prefix of the dataset name is not a member
+    assert "not in the downloaded file" in results[1].error
+    assert results[2].rows_written == 0  # idempotent
+    assert raw_count(con) == 1
+    tau2 = asof(con, "fed_gsw:feds200628:TAU2", date(2026, 11, 14))
+    assert list(tau2["value"]) == [9.0]
 
 
 # --- FRED ------------------------------------------------------------------------------------
@@ -314,6 +345,12 @@ def test_the_real_config_loads_and_covers_every_source() -> None:
         "fed_ebp",
         "french",
         "finra",
+        "iacoviello",
+        "epu",
+        "philly_fed",
+        "ludvigson",
+        "fed_gsw",
+        "gfz",
     }
 
 

@@ -16,7 +16,7 @@ import requests
 import structlog
 
 from second_derivative.errors import ConfigError, DataError
-from second_derivative.ingest import files, fred
+from second_derivative.ingest import academic, files, fred
 from second_derivative.ingest.config import DatasetConfig
 from second_derivative.ingest.raw import Download, save_raw
 from second_derivative.ingest.stamping import alfred_rows, snapshot_rows
@@ -99,9 +99,12 @@ def _run_dataset(ctx: Context, cfg: DatasetConfig, cache: dict[str, files.Parsed
     elif cfg.source == "french":
         content = _keep(ctx, files.fetch_french(ctx.session, cfg.dataset))
         _write_snapshot(ctx, cfg, files.parse_french(content, cfg.dataset), result)
-    else:  # shiller, fed_ebp, finra: one download holds several datasets
+    else:  # shiller, fed_ebp, finra and the research files: one download, several datasets
         if cfg.source not in cache:
-            if cfg.source == "finra":
+            if cfg.source in academic.SOURCES:
+                fetch, parse = academic.SOURCES[cfg.source]
+                cache[cfg.source] = parse(*[_keep(ctx, d) for d in fetch(ctx.session)])
+            elif cfg.source == "finra":
                 cache[cfg.source] = files.parse_margin(
                     _keep(ctx, files.fetch_finra(ctx.session)),
                     _keep(ctx, files.fetch_nyse_margin(ctx.session)),
@@ -113,9 +116,12 @@ def _run_dataset(ctx: Context, cfg: DatasetConfig, cache: dict[str, files.Parsed
             else:
                 cache[cfg.source] = files.parse_ebp(_keep(ctx, files.fetch_ebp(ctx.session)))
         series_id = f"{cfg.source}:{cfg.dataset}"
-        if series_id not in cache[cfg.source]:
+        parsed = cache[cfg.source]
+        # the dataset's series: itself, or its members `<dataset>:<name>` (GSW parameters)
+        mine = {k: v for k, v in parsed.items() if k == series_id or k.startswith(series_id + ":")}
+        if not mine:
             raise ConfigError(f"{series_id}: not in the downloaded file")
-        _write_snapshot(ctx, cfg, {series_id: cache[cfg.source][series_id]}, result)
+        _write_snapshot(ctx, cfg, mine, result)
     return result
 
 
