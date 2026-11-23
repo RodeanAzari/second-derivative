@@ -141,3 +141,22 @@ datasets:
   - {source: ludvigson, dataset: financial_h1, frequency: monthly, lag_days: 155, note: "LMN financial uncertainty, 1-month horizon; same file and release as macro"}
   - {source: fed_gsw, dataset: feds200628, frequency: daily, lag_days: 10, note: "Gurkaynak-Sack-Wright Svensson parameters, 1961-06-14-; staff research product posted about weekly"}
   - {source: gfz, dataset: Ap, frequency: daily, lag_days: 1, note: "daily planetary amplitude Ap from GFZ's three-hourly ap (UT days), 1932-; every calendar day"}
+
+  # --- Wave 1, batch 5 ------------------------------------------------------------------------
+  - {source: fred, dataset: UNRATE, frequency: monthly, lag_days: 40, note: "BLS Employment Situation, first Friday of the next month"}
+  - {source: fred, dataset: JTSJOL, frequency: monthly, lag_days: 70, note: "BLS JOLTS job openings, about 5 weeks after the month ends"}
+  - {source: fred, dataset: CLF16OV, frequency: monthly, lag_days: 40, note: "civilian labour force, Employment Situation"}
+  - {source: fred, dataset: CEFDFSA066MSFRBPHI, frequency: monthly, lag_days: 25, note: "Philadelphia Fed manufacturing survey: future capital expenditures, third Thursday of the month"}
+  - {source: fred, dataset: GAFDFSA066MSFRBPHI, frequency: monthly, lag_days: 25, note: "Philadelphia Fed manufacturing survey: future general activity, third Thursday of the month"}
+  - {source: fred, dataset: IPG2211S, frequency: monthly, lag_days: 50, note: "Fed G.17: electric power generation, transmission and distribution, mid next month"}
+  - {source: fred, dataset: HNOREMQ027S, frequency: quarterly, lag_days: 165, note: "Z.1 household real estate at market value, about 10 weeks after the quarter"}
+  - {source: fred, dataset: DSPI, frequency: monthly, lag_days: 60, note: "BEA disposable personal income (SAAR), end of the next month"}
+  - {source: philly_fed, dataset: anxious_index, frequency: quarterly, lag_days: 50, note: "SPF probability of a fall in real GDP next quarter; stored under the survey quarter, published mid second month"}
+  - {source: goyal, dataset: ndrbl, frequency: monthly, lag_days: 40, note: "durables new orders/shipments (Jones-Tuzel), Census M3 about 5 weeks after the month; file updated yearly"}
+  - {source: goyal, dataset: cay, frequency: quarterly, lag_days: 120, note: "Lettau-Ludvigson cay, full-sample estimate (lookahead_risk); needs NIPA and Z.1 for the quarter"}
+  - {source: goyal, dataset: eqis, frequency: annual, lag_days: 455, note: "Baker-Wurgler equity share in new issues for the calendar year, dated Jan 1; Fed and SIFMA totals out by spring"}
+  - {source: barnichon, dataset: vacancy_rate, frequency: monthly, lag_days: 40, note: "composite help-wanted index, vacancies per 100 in the labour force, 1951-2021 (JOLTS-based after 2000)"}
+  - {source: ritter, dataset: first_day_return, frequency: monthly, lag_days: 10, note: "average first-day IPO return, % (Ritter, IPOALL.xlsx)"}
+  - {source: ritter, dataset: ipo_count, frequency: monthly, lag_days: 10, note: "IPOs in the month: net count (gross before 1975)"}
+  - {source: frbsf, dataset: news_sentiment, frequency: daily, lag_days: 7, note: "SF Fed daily news sentiment (trailing weighted average), posted about weekly"}
+  - {source: fed_fci, dataset: fci_g_1yr, frequency: monthly, lag_days: 30, note: "Fed FCI-G, one-year lookback; dated month-end, posted the next month"}

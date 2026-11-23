@@ -150,3 +150,109 @@ def test_every_source_is_wired_and_configured() -> None:
     assert set(academic.SOURCES) <= set(SOURCES)
     configured = {d.source for d in load_datasets()}
     assert set(academic.SOURCES) <= configured
+
+
+# --- batch 5 ----------------------------------------------------------------------------------
+
+
+def test_anxious_index_is_stored_under_the_survey_quarter() -> None:
+    sheet = _sheet([[None] * 4, [None] * 4, [None] * 4,
+                    ["Obs Year", "Obs Quarter", "Anxious Index", "RECESS"],
+                    [1968, 4, 20.0, None], [1969, 1, 25.0, None], [2027, 1, 17.4, None],
+                    [2027, None, None, None]])  # fmt: skip
+    s = academic.parse_anxious_sheet(sheet)["philly_fed:anxious_index"]
+    # the value for 1969Q1 comes from the 1968Q4 survey
+    assert s.to_dict() == {pd.Timestamp("1968-07-01"): 20.0, pd.Timestamp("1968-10-01"): 25.0,
+                           pd.Timestamp("2026-10-01"): 17.4}  # fmt: skip
+    bad = sheet.copy()
+    bad.iloc[5, 1] = 5
+    with pytest.raises(DataError, match="quarter"):
+        academic.parse_anxious_sheet(bad)
+    with pytest.raises(DataError, match="Obs Year"):
+        academic.parse_anxious_sheet(sheet.iloc[4:])
+
+
+def test_goyal_sheets_date_codes_and_columns() -> None:
+    m = _sheet([["yyyymm", "price", "ndrbl"], [195801, 1.0, None], [195802, 1.0, -0.1],
+                [202412, 1.0, 0.2]])  # fmt: skip
+    s = academic.parse_goyal_sheet(m, "Monthly")["goyal:ndrbl"]
+    assert s.to_dict() == {pd.Timestamp("1958-02-01"): -0.1, pd.Timestamp("2024-12-01"): 0.2}
+    q = _sheet([["yyyyq", "cay"], [19521, 0.01], [19524, -0.02]])
+    assert academic.parse_goyal_sheet(q, "Quarterly")["goyal:cay"].index.tolist() == [
+        pd.Timestamp("1952-01-01"), pd.Timestamp("1952-10-01")]  # fmt: skip
+    a = _sheet([["yyyy", "eqis"], [1927, 0.27]])
+    eqis = academic.parse_goyal_sheet(a, "Annual")["goyal:eqis"]
+    assert eqis.index[0] == pd.Timestamp("1927-01-01")
+    with pytest.raises(DataError, match="bad date code"):
+        academic.parse_goyal_sheet(_sheet([["yyyymm", "ndrbl"], [195813, 1.0]]), "Monthly")
+    with pytest.raises(DataError, match="cay"):
+        academic.parse_goyal_sheet(_sheet([["yyyyq", "CAY"], [19521, 0.01]]), "Quarterly")
+
+
+def test_hwi_decimal_years_become_months() -> None:
+    sheet = _sheet([["The data ...", None, None], ["year", "V_hwi", "V/LF"],
+                    [1951, 2313.2, 3.73], [1951.083333, 2295.7, 3.72],
+                    [1951.916667, 2000.0, 3.1], [2021.583333, 10439, 6.46]])  # fmt: skip
+    s = academic.parse_hwi_sheet(sheet)["barnichon:vacancy_rate"]
+    want = ("1951-01-01", "1951-02-01", "1951-12-01", "2021-08-01")
+    assert s.index.tolist() == [pd.Timestamp(d) for d in want]
+    assert s.iloc[-1] == 6.46
+    bad = sheet.copy()
+    bad.iloc[1, 2] = "V"
+    with pytest.raises(DataError, match="header"):
+        academic.parse_hwi_sheet(bad)
+
+
+def _ritter(rows: list[list[object]]) -> pd.DataFrame:
+    note = ["The columns are the month, year, average first-day % return, gross and net volume",
+            "of IPOs that priced above the midpoint"]  # fmt: skip
+    out = pd.DataFrame(rows, columns=range(6))
+    out[6] = None
+    out.iloc[0, 6], out.iloc[1, 6] = note
+    return out
+
+
+def test_ritter_centuries_counts_and_missing_cells() -> None:
+    sheet = _ritter([
+        [1, 60, 13.8, 16, "see 1975", "see 1980"],
+        [2, 60, 8.0, 16, None, None],
+        [12, 74, ".", 0, None, None],
+        [1, 75, -1.4, 3, 1, None],
+        [12, 99, 60.1, 70, 50, 80],
+        [1, 0, 50.0, 40, 30, 70],
+        [3, 1, 5.0, 4, ".", None],  # from 1975 a missing net count stays missing
+        [11, 26, "na", None, None, None],
+        ["the gross count includes SPACs", None, None, None, None, None],
+    ])  # fmt: skip
+    out = academic.parse_ritter_sheet(sheet)
+    ret, count = out["ritter:first_day_return"], out["ritter:ipo_count"]
+    assert ret.index[[0, 4, 5]].tolist() == [pd.Timestamp("1960-01-01"),
+        pd.Timestamp("1999-12-01"), pd.Timestamp("2000-01-01")]  # fmt: skip
+    assert np.isnan(ret.iloc[2])
+    assert count.tolist()[:6] == [16, 16, 0, 1, 50, 30]  # gross before 1975, net after
+    assert np.isnan(count.iloc[6])  # not the gross count of 4
+    assert np.isnan(count.iloc[7])
+    bad = sheet.copy()
+    bad.iloc[1, 2] = "n/a"
+    with pytest.raises(ValueError, match="n/a"):
+        academic.parse_ritter_sheet(bad)
+    swapped = sheet.copy()
+    swapped.iloc[5, 1] = 98  # 1998 after 1999: out of order
+    with pytest.raises(DataError, match="order"):
+        academic.parse_ritter_sheet(swapped)
+    moved = sheet.copy()
+    moved.iloc[0, 6] = "something else"
+    with pytest.raises(DataError, match="layout"):
+        academic.parse_ritter_sheet(moved)
+
+
+def test_sf_news_and_fci_g() -> None:
+    sheet = _sheet([["date", "News Sentiment"], [pd.Timestamp("1980-01-01"), -0.04],
+                    [pd.Timestamp("1980-01-02"), -0.11]])  # fmt: skip
+    assert academic.parse_sf_news_sheet(sheet)["frbsf:news_sentiment"].tolist() == [-0.04, -0.11]
+    csv = (b"date,FCI-G Index (one-year lookback),FFR\n1990-01-31,0.03,-0.07\n"
+           b"1990-02-28,0.002,-0.08\n")  # fmt: skip
+    s = academic.parse_fci_g(csv)["fed_fci:fci_g_1yr"]
+    assert s.to_dict() == {pd.Timestamp("1990-01-31"): 0.03, pd.Timestamp("1990-02-28"): 0.002}
+    with pytest.raises(DataError, match="layout"):
+        academic.parse_fci_g(b"date,FCI-G Index (three-year lookback)\n1990-01-31,0.1\n")

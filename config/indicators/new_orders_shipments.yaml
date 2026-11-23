@@ -1,0 +1,45 @@
+# new_orders_shipments: pre-registered 2026-11-23 (phase 2, wave 1 batch 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: new_orders_shipments
+name: Durable goods new orders over shipments (Jones-Tuzel)
+category: valuation
+source:
+  provider: goyal
+  series: ndrbl
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 40
+  history_start: '1958-02-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'Jones & Tuzel (2013): new orders over shipments of durable goods negatively predicts excess
+  stock returns and is countercyclical in risk premia. Series from Goyal-Welch-Zafirov (Census M3, today''s
+  revised figures: lookahead_risk); that file is updated yearly, so live use needs FRED''s durable goods
+  orders and shipments (from 1992) spliced on, a later step.'
+citation: Jones & Tuzel, New Orders and Asset Prices, RFS 26(1) 2013
+license_note: 'Goyal-Welch-Zafirov data (Google Drive): no terms of use stated; cite the papers; confirm
+  before any public use (§14).'
+status: phase2
+tier: A
+family: investment
+hypothesis: With time to build, firms order more when discount rates are low; a higher orders-to-shipments
+  ratio = more Correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

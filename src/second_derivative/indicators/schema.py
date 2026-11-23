@@ -41,7 +41,7 @@ SectorScore = Literal[
 Provider = Literal[
     "fred", "alfred", "fed_ebp", "shiller", "finra", "cftc", "aaii", "naaim", "ici", "french",
     "prices", "cboe", "sec", "manual", "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw",
-    "gfz",
+    "gfz", "goyal", "barnichon", "ritter", "frbsf", "fed_fci",
 ]  # fmt: skip
 Sign = Literal[1, -1]
 
@@ -168,7 +168,7 @@ CountInWindow.model_rebuild()
 class Source(_Strict):
     provider: Provider
     series: str = Field(min_length=1)
-    frequency: Literal["daily", "weekly", "monthly", "quarterly", "event"]
+    frequency: Literal["daily", "weekly", "monthly", "quarterly", "annual", "event"]
     vintages: bool
     publication_lag_days: int = Field(ge=0)
     history_start: date | None

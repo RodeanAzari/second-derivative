@@ -1,0 +1,45 @@
+# anxious_index: pre-registered 2026-11-23 (phase 2, wave 1 batch 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: anxious_index
+name: 'SPF Anxious Index: forecasters'' probability of a fall in GDP next quarter'
+category: macro
+source:
+  provider: philly_fed
+  series: anxious_index
+  frequency: quarterly
+  vintages: false
+  publication_lag_days: 50
+  history_start: '1968-10-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 200
+lookahead_risk: false
+evidence: 'Philadelphia Fed Survey of Professional Forecasters from 1968Q4. Rudebusch & Williams (2009):
+  forecasters'' near-term probabilities do well, but a yield-curve model beats them a few quarters ahead.
+  Stored under the survey quarter (the file dates it by the quarter forecast), published mid second month.
+  Surveys are never revised.'
+citation: 'Rudebusch & Williams, Forecasting Recessions: The Puzzle of the Enduring Power of the Yield
+  Curve, JBES 27(4) 2009'
+license_note: Philadelphia Fed public data.
+status: phase2
+tier: A
+family: forecaster_survey
+hypothesis: Professional forecasters raise the chance of a GDP decline as a downturn nears; higher = more
+  Recession risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

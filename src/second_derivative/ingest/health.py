@@ -14,7 +14,7 @@ from second_derivative.store.asof import stored_rows
 # Health-check age limits in calendar days, about 3x the normal release gap (daily allows for a
 # long weekend). An indicator's own `max_staleness_days` (CLAUDE.md §6) is set separately.
 HEALTH_MAX_AGE_DAYS: dict[Frequency, int] = {
-    "daily": 7, "weekly": 21, "monthly": 93, "quarterly": 276
+    "daily": 7, "weekly": 21, "monthly": 93, "quarterly": 276, "annual": 730
 }  # fmt: skip
 
 
@@ -66,7 +66,7 @@ def _missing_and_extra(periods: pd.DatetimeIndex, frequency: Frequency) -> tuple
     if frequency == "weekly":
         steps = np.diff(periods.to_numpy()).astype("timedelta64[D]").astype(int)
         return int(np.maximum(np.round(steps / 7) - 1, 0).sum()), 0
-    step = 3 if frequency == "quarterly" else 1
+    step = {"quarterly": 3, "annual": 12}.get(frequency, 1)
     months = periods.year * 12 + periods.month
     return int(np.maximum(np.diff(months.to_numpy()) // step - 1, 0).sum()), 0
 

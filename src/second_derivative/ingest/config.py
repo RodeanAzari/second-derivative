@@ -12,11 +12,13 @@ from second_derivative.errors import ConfigError
 Source = Literal[
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
+    "goyal", "barnichon", "ritter", "frbsf", "fed_fci",
 ]  # fmt: skip
-Frequency = Literal["daily", "weekly", "monthly", "quarterly"]
+Frequency = Literal["daily", "weekly", "monthly", "quarterly", "annual"]
 SOURCES: tuple[Source, ...] = (
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
+    "goyal", "barnichon", "ritter", "frbsf", "fed_fci",
 )  # fmt: skip
 
 DEFAULT_PATH = Path("config/publication_lags.yaml")

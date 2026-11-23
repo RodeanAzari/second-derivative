@@ -351,6 +351,11 @@ def test_the_real_config_loads_and_covers_every_source() -> None:
         "ludvigson",
         "fed_gsw",
         "gfz",
+        "goyal",
+        "barnichon",
+        "ritter",
+        "frbsf",
+        "fed_fci",
     }
 
 
