@@ -1,0 +1,56 @@
+# follow_through_day: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: follow_through_day
+name: Follow-through day since the decline's low (S&P 500)
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: follow_through
+  params:
+    depth: 0.1
+    quiet_months: 12
+    min_day: 4
+    gain: 0.015
+  others:
+  - provider: prices
+    series: ^GSPC:volume
+scope: market
+sectors: []
+feeds:
+  rebound: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 1.0
+  unit: flag
+  above: true
+  note: a follow-through day since the low
+phase_tags:
+- bottom
+- recovery
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Practitioner (O'Neil); known high false-positive rate; no formal test found. Declines as in
+  retrace_half (from the all-time high, ending at a new high or 12 months after the low).
+citation: research/final_pass_additions.csv (follow_through_day)
+license_note: ''
+status: phase2
+tier: C
+family: drawdown
+hypothesis: A strong up day on rising volume at least four days after the low shows institutional buying
+  returning; on = more Rebound (sign +1).
+combination: null
+primary_target:
+  score: rebound
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

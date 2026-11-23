@@ -266,7 +266,8 @@ def test_input_series_subtracts_minus() -> None:
 @pytest.mark.parametrize(
     ("provider", "series", "expected"),
     [("fred", "T10Y3M", "fred:T10Y3M"), ("alfred", "IC4WSA", "fred:IC4WSA"),
-     ("prices", "^GSPC", "yahoo:^GSPC:close"), ("cboe", "VIX3M", "cboe:VIX3M"),
+     ("prices", "^GSPC", "yahoo:^GSPC:close"), ("prices", "^GSPC:volume", "yahoo:^GSPC:volume"),
+     ("cboe", "VIX3M", "cboe:VIX3M"),
      ("shiller", "cape", "shiller:cape"), ("fed_ebp", "ebp", "fed_ebp:ebp"),
      ("aaii", "bearish", None), ("finra", "margin_debt", "finra:margin_debt")],
 )  # fmt: skip

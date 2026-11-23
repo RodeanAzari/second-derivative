@@ -742,8 +742,195 @@ def coppock(prices: pd.Series, long_months: int, short_months: int, wma_months: 
     return out.reindex(prices.index)
 
 
+def spliced_spread(bill: pd.Series, old: pd.Series, new: pd.Series) -> pd.Series:
+    """Return a rate spliced from `old` (before `new`'s first date) and `new` (from it on),
+    minus `bill`, on `bill`'s dates, in the inputs' units (percentage points). Each rate is
+    taken on the same date only (monthly averages share first-of-month dates); NaN where the
+    spliced rate has no value on that date."""
+    dates = pd.DatetimeIndex(bill.index)
+    fresh = new.dropna()
+    rate = old.dropna()
+    if len(fresh):
+        rate = pd.concat([rate[pd.DatetimeIndex(rate.index) < fresh.index[0]], fresh])
+    return rate.reindex(dates) - bill
+
+
+def sos_indicator(x: pd.Series, ma_periods: int, low_periods: int) -> pd.Series:
+    """Return the Richmond Fed SOS indicator in x's units: the `ma_periods`-observation moving
+    average of x minus that average's lowest value over the last `low_periods` observations
+    (including t). NaN until both windows are full."""
+    ma = x.rolling(ma_periods, min_periods=ma_periods).mean()
+    return ma - ma.rolling(low_periods, min_periods=low_periods).min()
+
+
+def ratio_change(x: pd.Series, y: pd.Series, months: int) -> pd.Series:
+    """Return the change over the last `months` calendar months of x / y (y aligned to x's
+    dates: its last value on or before each), a fraction of y; NaN where either end is
+    missing."""
+    dates = pd.DatetimeIndex(x.index)
+    other = align(y, dates).to_numpy()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = np.where(other != 0, x.to_numpy(dtype="float64") / other, np.nan)
+    return pd.Series(r - _take(r, _positions_back(dates, months)), index=x.index)
+
+
+def log_leverage_change(assets: pd.Series, liabilities: pd.Series, periods: int) -> pd.Series:
+    """Return the change over `periods` observations in log leverage, leverage = assets /
+    (assets - liabilities) (liabilities aligned to the assets' dates); NaN where equity is not
+    positive."""
+    equity = assets - align(liabilities, pd.DatetimeIndex(assets.index))
+    lev = pd.Series(np.log((assets / equity).where(equity > 0)), index=assets.index)
+    return lev - lev.shift(periods)
+
+
+def sum_of_parts(
+    price: pd.Series, dividend: pd.Series, earnings: pd.Series, cpi: pd.Series, years: int
+) -> pd.Series:
+    """Return Ferreira & Santa-Clara's (2011) sum-of-the-parts expected return, a fraction a
+    year: the dividend yield (dividend / price) plus the average annual growth of real
+    earnings over the last `years` years ((ln E/CPI now - ln E/CPI `years` ago) / `years`),
+    with no change in multiples. Inputs aligned to the price's dates; NaN where earnings are
+    not positive or the window starts before the data."""
+    dates = pd.DatetimeIndex(price.index)
+    real = (align(earnings, dates) / align(cpi, dates)).to_numpy()
+    log_real = np.log(np.where(real > 0, real, np.nan))
+    growth = (log_real - _take(log_real, _positions_back(dates, 12 * years))) / years
+    dy = (align(dividend, dates) / price).to_numpy()
+    return pd.Series(dy + growth, index=price.index)
+
+
+def return_drawdown(x: pd.Series, months: int) -> pd.Series:
+    """Return how far a total-return index built from x (daily returns in percent) is below
+    its highest level of the last `months` calendar months (window includes both ends), a
+    fraction (0 at the high, -0.3 = 30% below). NaN until the window is full or where a
+    return in it is missing."""
+    dates = pd.DatetimeIndex(x.index)
+    rets = np.log1p(x.to_numpy(dtype="float64") / 100.0)
+    nans = np.cumsum(np.isnan(rets))
+    lw = np.cumsum(np.nan_to_num(rets, nan=0.0))
+    start = _positions_back(dates, months)
+    out = np.full(len(lw), np.nan)
+    for i, s in enumerate(start):
+        if s < 0 or nans[i] - nans[s] > 0:
+            continue
+        out[i] = math.expm1(lw[i] - lw[s : i + 1].max())
+    return pd.Series(out, index=x.index)
+
+
+TECH_SHORT = (1, 2, 3)
+TECH_LONG = (9, 12)
+TECH_MOMENTUM = (9, 12)
+
+
+def technical_signals(close: pd.Series, volume: pd.Series) -> pd.DataFrame:
+    """Return Neely, Rapach, Tu & Zhou's (2014) 14 technical signals (1.0 on, 0.0 off) on the
+    closes' dates, on a rolling month: MA(s, l) = 1 when the mean of the closes at t, t - 1m,
+    ... over s months is at least that over l months (s 1-3, l 9 and 12); MOM(m) = 1 when the
+    close is at least its level m months ago (9, 12); VOL(s, l) the same moving-average rule
+    on on-balance volume, built from each month's volume signed by that month's price change.
+    NaN where a needed close or a day's volume is missing."""
+    p = close.dropna()
+    dates = pd.DatetimeIndex(p.index)
+    v = p.to_numpy(dtype="float64")
+    pos = [_positions_back(dates, k) for k in range(max(TECH_LONG) + 1)]
+    at = np.column_stack([_take(v, q) for q in pos])  # column k: close k months back
+    vol = align(volume, dates).to_numpy()
+    cum = np.cumsum(np.nan_to_num(vol, nan=0.0))
+    gaps = np.cumsum(np.isnan(vol))
+    n_months = max(TECH_LONG)
+    # Month k's volume: days after t - (k + 1)m up to t - km; signed by that month's change.
+    flows = np.full((len(v), n_months), np.nan)
+    for k in range(n_months):
+        end, beg = pos[k], pos[k + 1]
+        ok = (beg >= 0) & (end >= 0)
+        e, b = np.clip(end, 0, None), np.clip(beg, 0, None)
+        month_vol = np.where(ok & (gaps[e] - gaps[b] == 0), cum[e] - cum[b], np.nan)
+        sign = np.where(at[:, k] >= at[:, k + 1], 1.0, -1.0)
+        flows[:, k] = month_vol * sign
+    # On-balance volume at t - jm, relative to its level at t - 12m.
+    obv = np.cumsum(flows[:, ::-1], axis=1)[:, ::-1]
+
+    def rule(series: np.ndarray, s: int, long: int) -> np.ndarray:
+        short_ma, long_ma = series[:, :s].mean(axis=1), series[:, :long].mean(axis=1)
+        bad = np.isnan(series[:, :long]).any(axis=1)
+        return np.where(bad, np.nan, (short_ma >= long_ma).astype("float64"))
+
+    cols: dict[str, np.ndarray] = {}
+    for s in TECH_SHORT:
+        for long in TECH_LONG:
+            cols[f"ma_{s}_{long}"] = rule(at, s, long)
+    for m in TECH_MOMENTUM:
+        bad = np.isnan(at[:, 0]) | np.isnan(at[:, m])
+        cols[f"mom_{m}"] = np.where(bad, np.nan, (at[:, 0] >= at[:, m]).astype("float64"))
+    for s in TECH_SHORT:
+        for long in TECH_LONG:
+            cols[f"vol_{s}_{long}"] = rule(obv, s, long)
+    return pd.DataFrame(cols, index=p.index).reindex(close.index)
+
+
+def technical_pca(close: pd.Series, volume: pd.Series, min_periods: int) -> pd.Series:
+    """Return the first principal component score of the 14 technical signals
+    (`technical_signals`), from their covariance over every complete row up to and including
+    t (expanding, so known in real time), signed so its loadings sum to more than zero: high =
+    the signals are on (uptrend). NaN until `min_periods` complete rows."""
+    sig = technical_signals(close, volume)
+    x = sig.to_numpy(dtype="float64")
+    ok = ~np.isnan(x).any(axis=1)
+    xz = np.where(ok[:, None], x, 0.0)
+    n = np.cumsum(ok)
+    s1 = np.cumsum(xz, axis=0)
+    s2 = np.cumsum(xz[:, :, None] * xz[:, None, :], axis=0)
+    out = np.full(len(x), np.nan)
+    rows = np.flatnonzero(ok & (n >= min_periods))
+    if len(rows) == 0:
+        return pd.Series(out, index=close.index)
+    cnt = n[rows][:, None, None].astype("float64")
+    mean = s1[rows] / cnt[:, :, 0]
+    cov = s2[rows] / cnt - mean[:, :, None] * mean[:, None, :]
+    _, vecs = np.linalg.eigh(cov)
+    load = vecs[:, :, -1]  # largest eigenvalue last
+    load = np.where(load.sum(axis=1, keepdims=True) < 0, -load, load)
+    out[rows] = np.einsum("ij,ij->i", load, x[rows] - mean)
+    return pd.Series(out, index=close.index)
+
+
+def follow_through(
+    close: pd.Series, volume: pd.Series, depth: float, quiet_months: int, min_day: int,
+    gain: float,
+) -> pd.Series:  # fmt: skip
+    """Return 1.0 once a follow-through day (O'Neil) has come since the current decline's
+    lowest close, else 0.0: while a decline of at least `depth` from the running high is under
+    way (`_episodes`), a close at least `min_day` trading days after the lowest close so far,
+    up at least `gain` (a fraction) on the previous close, on more volume than the previous
+    day. A new low resets it; outside a decline it is 0. NaN where a day's volume is missing
+    (the S&P 500's is unknown before 1950)."""
+    p, *_, active = _episodes(close, depth, quiet_months)
+    c = p.to_numpy(dtype="float64")
+    vol = volume.reindex(p.index).to_numpy(dtype="float64")
+    out = np.zeros(len(c))
+    on, low_pos = False, -1
+    for i in range(len(c)):
+        if not active[i]:
+            on, low_pos = False, -1
+        elif low_pos < 0 or c[i] < c[low_pos]:  # a new lowest close (a decline starts on one)
+            on, low_pos = False, i
+        elif not on and i - low_pos >= min_day:
+            on = bool(c[i] >= c[i - 1] * (1.0 + gain) and vol[i] > vol[i - 1])
+        out[i] = float(on)
+    out = np.where(np.isnan(vol), np.nan, out)
+    return pd.Series(out, index=p.index).reindex(close.index)
+
+
 CUSTOM.update(
     {
+        "spliced_spread": spliced_spread,
+        "sos_indicator": sos_indicator,
+        "ratio_change": ratio_change,
+        "log_leverage_change": log_leverage_change,
+        "sum_of_parts": sum_of_parts,
+        "return_drawdown": return_drawdown,
+        "technical_pca": technical_pca,
+        "follow_through": follow_through,
         "return_dispersion": return_dispersion,
         "avg_correlation": avg_correlation,
         "industry_drawdown_breadth": industry_drawdown_breadth,

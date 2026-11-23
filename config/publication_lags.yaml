@@ -81,10 +81,21 @@ datasets:
   - {source: fred, dataset: LNS12032194, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
   - {source: fred, dataset: AWOTMAN, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
   - {source: fred, dataset: HTRUCKSSAAR, frequency: monthly, lag_days: 40, note: "BEA motor vehicle sales, early in the next month"}
-  - {source: fred, dataset: A011RL1Q225SBEA, frequency: monthly, lag_days: 125, note: "quarterly; advance GDP about 30 days after the quarter ends; vintages only from 2014"}
+  - {source: fred, dataset: A011RL1Q225SBEA, frequency: quarterly, lag_days: 125, note: "advance GDP about 30 days after the quarter ends; vintages only from 2014"}
   - {source: fred, dataset: DEXJPUS, frequency: daily, lag_days: 10, note: "H.10 posts each week's daily rates the following Monday"}
   - {source: fred, dataset: CFNAIMA3, frequency: monthly, lag_days: 60, note: "Chicago Fed, about 3-4 weeks after the month ends; re-estimated (lookahead_risk)"}
   - {source: fred, dataset: INDPRO, frequency: monthly, lag_days: 50, note: "Fed G.17, mid next month"}
+  # --- Wave 1, batch 3 candidates (pre-registered 2026-11-23) ---------------------------------
+  - {source: fred, dataset: CP3M, frequency: monthly, lag_days: 35, note: "3-month commercial paper, monthly average, 1971-04 to 1997-08 (discontinued)"}
+  - {source: fred, dataset: CPN3M, frequency: monthly, lag_days: 35, note: "90-day AA nonfinancial commercial paper, monthly average, from 1997"}
+  - {source: fred, dataset: RECPROUSM156N, frequency: monthly, lag_days: 95, note: "Chauvet-Piger smoothed recession probability, posted after the month's four coincident series; re-estimated (lookahead_risk)"}
+  - {source: fred, dataset: IURSA, frequency: weekly, lag_days: 12, note: "insured unemployment rate, week ending Saturday, released the Thursday after next"}
+  - {source: fred, dataset: BOGZ1FL664090005Q, frequency: quarterly, lag_days: 165, note: "Z.1 broker-dealer total financial assets, about 10 weeks after the quarter"}
+  - {source: fred, dataset: BOGZ1FL664190005Q, frequency: quarterly, lag_days: 165, note: "Z.1 broker-dealer total liabilities, about 10 weeks after the quarter"}
+  - {source: fred, dataset: PNFI, frequency: quarterly, lag_days: 125, note: "BEA advance GDP release, about a month after the quarter"}
+  - {source: fred, dataset: GDP, frequency: quarterly, lag_days: 125, note: "BEA advance GDP release, about a month after the quarter"}
+  - {source: fred, dataset: TOTBKCR, frequency: weekly, lag_days: 10, note: "Fed H.8, week ending Wednesday, released the Friday after next"}
+  - {source: fred, dataset: CP, frequency: quarterly, lag_days: 150, note: "BEA corporate profits, with the second GDP estimate, about 2 months after the quarter"}
   # --- Prices (prototype only: Yahoo terms forbid commercial use, CLAUDE.md §0 decision 3) ----
   - {source: yahoo, dataset: "^GSPC", frequency: daily, lag_days: 0, note: "S&P 500 open, high, low, close; public at the close"}
   - {source: yahoo, dataset: "^IXIC", frequency: daily, lag_days: 0, note: "Nasdaq Composite open, high, low, close; public at the close"}

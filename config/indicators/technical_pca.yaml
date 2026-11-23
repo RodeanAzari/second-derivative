@@ -1,0 +1,49 @@
+# technical_pca: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: technical_pca
+name: First principal component of 14 technical signals (S&P 500)
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: technical_pca
+  params:
+    min_periods: 1260
+  others:
+  - provider: prices
+    series: ^GSPC:volume
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: 'Neely, Rapach, Tu & Zhou (2014): technical indicators forecast the equity premium and complement
+  macro predictors. Here the component is estimated on an expanding window (theirs on the full sample)
+  and the signals use a rolling month; volume from 1950.'
+citation: Neely, Rapach, Tu & Zhou, Management Science 60(7) 2014
+license_note: ''
+status: phase2
+tier: A
+family: trend
+hypothesis: Moving-average, momentum and volume signals turning off catch trend breaks near peaks; a lower
+  component = more Correction risk (sign -1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

@@ -67,12 +67,17 @@ def test_ebp_column_change_fails_loudly() -> None:
 YAHOO_CSV = b"""Date,Adj Close,Close,High,Low,Open,Volume
 1927-12-30,17.66,17.66,17.66,17.66,17.66,0
 1928-01-03,17.76,17.76,17.80,17.70,0.0,0
+1950-01-03,16.66,16.66,16.66,16.66,16.66,1260000
 """
 
 
-def test_yahoo_gives_ohlc_and_drops_non_positive_prices() -> None:
+def test_yahoo_gives_ohlc_and_volume_and_drops_non_positive_values() -> None:
     out = files.parse_yahoo(YAHOO_CSV, "^GSPC")
-    assert set(out) == {f"yahoo:^GSPC:{f}" for f in ("open", "high", "low", "close")}
+    fields = ("open", "high", "low", "close", "volume")
+    assert set(out) == {f"yahoo:^GSPC:{f}" for f in fields}
+    vol = out["yahoo:^GSPC:volume"]
+    assert vol.isna().sum() == 2  # 0 before 1950 means unknown
+    assert vol.loc["1950-01-03"] == 1_260_000
     assert out["yahoo:^GSPC:high"].loc["1928-01-03"] == pytest.approx(17.80)
     assert np.isnan(out["yahoo:^GSPC:open"].loc["1928-01-03"])  # 0.0 is not a price
 

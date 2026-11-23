@@ -1,0 +1,49 @@
+# bank_credit_expansion: pre-registered 2026-11-23 (phase 2, wave 1 batch 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: bank_credit_expansion
+name: Bank credit to GDP, 3-year change
+category: leverage
+source:
+  provider: fred
+  series: TOTBKCR
+  frequency: weekly
+  vintages: true
+  publication_lag_days: 10
+  history_start: '1973-01-03'
+transform:
+  type: custom
+  function: ratio_change
+  params:
+    months: 36
+  others:
+  - provider: fred
+    series: GDP
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: true
+evidence: 'Baron & Xiong (2017; 20 countries, 1920-2012): when 3-year bank credit expansion is above its
+  95th percentile, bank stocks'' predicted 3-year excess return is -37%; the market-level claim is the
+  registry''s extension. H.8 vintages start in 1996 and GDP''s in 1991 (lookahead_risk).'
+citation: Baron & Xiong, QJE 132(2) 2017
+license_note: ''
+status: phase2
+tier: A
+family: credit_growth
+hypothesis: Rapid bank credit expansion comes with neglected crash risk; a larger 3-year rise in bank
+  credit relative to GDP = more Correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

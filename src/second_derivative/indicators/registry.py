@@ -92,10 +92,11 @@ _STORE_PREFIX = {"fred": "fred", "alfred": "fred", "cboe": "cboe", "shiller": "s
 def store_series_id(ref: SeriesRef) -> str | None:
     """Return the store's series id for a YAML series, or None if that source is not ingested.
 
-    Prices are Yahoo index closes (`prices` + `^GSPC` -> `yahoo:^GSPC:close`).
+    Prices are Yahoo index closes (`prices` + `^GSPC` -> `yahoo:^GSPC:close`); another field
+    is named after a colon (`^GSPC:volume` -> `yahoo:^GSPC:volume`).
     """
     if ref.provider == "prices":
-        return f"yahoo:{ref.series}:close"
+        return f"yahoo:{ref.series}" if ":" in ref.series else f"yahoo:{ref.series}:close"
     prefix = _STORE_PREFIX.get(ref.provider)
     return f"{prefix}:{ref.series}" if prefix else None
 
