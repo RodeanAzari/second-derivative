@@ -589,8 +589,167 @@ def quadratic_gap(x: pd.Series, min_periods: int) -> pd.Series:
     return pd.Series(out, index=x.index)
 
 
+def _panel_log_wealth(panel: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Return each column's cumulative log wealth (daily returns in percent, NaN counted as 0)
+    and the running count of its missing returns."""
+    rets = np.log1p(panel.to_numpy(dtype="float64") / 100.0)
+    return np.cumsum(np.nan_to_num(rets, nan=0.0), axis=0), np.cumsum(np.isnan(rets), axis=0)
+
+
+def return_dispersion(panel: pd.DataFrame, months: int, min_assets: int) -> pd.Series:
+    """Return the cross-sectional standard deviation (ddof 1, a fraction) of the panel's
+    compounded returns over the last `months` calendar months (Maio 2016, on industries).
+
+    Daily returns in percent, as the Ken French files give them. A column takes part on a
+    date only if none of its returns in the window is missing; NaN where fewer than
+    `min_assets` do or the window starts before the data.
+    """
+    dates = pd.DatetimeIndex(panel.index)
+    log_wealth, nans = _panel_log_wealth(panel)
+    rets = _window_returns(log_wealth, nans, _positions_back(dates, months))
+    count = (~np.isnan(rets)).sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        sd = np.nanstd(np.where(count[:, None] >= 2, rets, 0.0), axis=1, ddof=1)
+    return pd.Series(np.where(count >= max(min_assets, 2), sd, np.nan), index=panel.index)
+
+
+def avg_correlation(panel: pd.DataFrame, window: int, min_assets: int) -> pd.Series:
+    """Return the mean pairwise correlation (-1 to 1) of the panel's daily returns over the
+    last `window` rows (Pollet & Wilson 2010, on industries, equal weight).
+
+    A column takes part only if it has no missing return in the window and some variation;
+    NaN where fewer than `min_assets` do. Uses sum(corr) = |Z 1|^2 / (w - 1) for the
+    standardised returns Z, so the mean off the diagonal is (that - n) / (n (n - 1)).
+    """
+    values = panel.to_numpy(dtype="float64")
+    out = np.full(len(values), np.nan)
+    for i in range(window - 1, len(values)):
+        block = values[i - window + 1 : i + 1]
+        block = block[:, ~np.isnan(block).any(axis=0)]
+        sd = block.std(axis=0, ddof=1)
+        block = block[:, sd > 0]
+        n = block.shape[1]
+        if n < max(min_assets, 2):
+            continue
+        z = (block - block.mean(axis=0)) / block.std(axis=0, ddof=1)
+        total = float(np.sum(z.sum(axis=1) ** 2)) / (window - 1)
+        out[i] = (total - n) / (n * (n - 1))
+    return pd.Series(out, index=panel.index)
+
+
+def industry_drawdown_breadth(
+    panel: pd.DataFrame, depth: float, months: int, min_assets: int
+) -> pd.Series:
+    """Return the share (0-1) of the panel's columns at least `depth` below their highest
+    total-return wealth of the last `months` calendar months (the window includes t).
+
+    Daily returns in percent. A column takes part only if it has no missing return in the
+    window and the window starts on or after the data's first date; NaN where fewer than
+    `min_assets` do.
+    """
+    dates = pd.DatetimeIndex(panel.index)
+    log_wealth, nans = _panel_log_wealth(panel)
+    start = _positions_back(dates, months)
+    out = np.full(len(dates), np.nan)
+    threshold = math.log1p(-depth)
+    for i in range(len(dates)):
+        s = start[i]
+        if s < 0:
+            continue
+        ok = nans[i] - nans[s] == 0
+        if int(ok.sum()) < min_assets:
+            continue
+        lw = log_wealth[s : i + 1, ok]
+        out[i] = float(np.mean(lw[-1] - lw.max(axis=0) <= threshold + 1e-12))
+    return pd.Series(out, index=panel.index)
+
+
+def _episodes(
+    prices: pd.Series, depth: float, quiet_months: int
+) -> tuple[pd.Series, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the closes without missing values and, per close: the running (all-time) high,
+    its position, the lowest close since it, the position of the first close at least `depth`
+    below it, and whether that decline is under way. A close at or above the running high ends
+    a decline (a new high); so does a close more than `quiet_months` calendar months after the
+    decline's lowest close so far, as in the event labels (`backtest/labels.py`)."""
+    p = prices.dropna()
+    closes = p.to_numpy(dtype="float64")
+    n = len(closes)
+    high, low = np.empty(n), np.empty(n)
+    high_pos, low_pos, hit = np.empty(n, int), np.empty(n, int), np.full(n, -1)
+    h, hp, lo, lp, ht = -np.inf, -1, np.inf, -1, -1
+    for i, c in enumerate(closes):
+        if c >= h:
+            h, hp, lo, lp, ht = c, i, c, i, -1
+        else:
+            if c < lo:
+                lo, lp = c, i
+            if ht < 0 and c <= h * (1.0 - depth) + 1e-9:
+                ht = i
+        high[i], high_pos[i], low[i], low_pos[i], hit[i] = h, hp, lo, lp, ht
+    dates = pd.DatetimeIndex(p.index)
+    recent = dates <= dates[low_pos] + pd.DateOffset(months=quiet_months)
+    return p, high, high_pos, low, hit, (hit >= 0) & np.asarray(recent)
+
+
+def retrace_half(prices: pd.Series, depth: float, quiet_months: int) -> pd.Series:
+    """Return the share (0-1) of the current decline's peak-to-low loss recovered: (close -
+    lowest close since the running high) / (high - that low), while a decline of at least
+    `depth` from the running (all-time) high is under way (`_episodes`); 1.0 when none is.
+    Missing closes are skipped and stay NaN."""
+    p, high, _, low, _, active = _episodes(prices, depth, quiet_months)
+    c = p.to_numpy(dtype="float64")
+    with np.errstate(invalid="ignore", divide="ignore"):
+        frac = (c - low) / (high - low)
+    return pd.Series(np.where(active, frac, 1.0), index=p.index).reindex(prices.index)
+
+
+def drawdown_speed(prices: pd.Series, depth: float, quiet_months: int) -> pd.Series:
+    """Return the trading days from the running (all-time) high to the first close at least
+    `depth` below it, while that decline is under way (`_episodes`); 0 when none is. Missing
+    closes are skipped and stay NaN."""
+    p, _, high_pos, _, hit, active = _episodes(prices, depth, quiet_months)
+    out = np.where(active, hit - high_pos, 0).astype("float64")
+    return pd.Series(out, index=p.index).reindex(prices.index)
+
+
+def coppock(prices: pd.Series, long_months: int, short_months: int, wma_months: int) -> pd.Series:
+    """Return 1.0 where the Coppock curve is below zero and above its value a month earlier
+    (turning up from below zero), else 0.0; NaN until it can be computed.
+
+    Curve at t: the `wma_months`-point weighted average (weights wma_months..1, newest
+    heaviest) over t, t - 1m, ... of the `long_months` plus `short_months` rates of change,
+    each read at t - k months against t - (k + n) months (Coppock 1962: 14, 11, 10). Updated
+    daily on a rolling month rather than on month-end closes only.
+    """
+    p = prices.dropna()
+    dates = pd.DatetimeIndex(p.index)
+    v = p.to_numpy(dtype="float64")
+    span = wma_months + 1
+    at = [_take(v, _positions_back(dates, k)) for k in range(span + long_months)]
+
+    def curve(lag: int) -> np.ndarray:
+        parts = [
+            w * (at[k + lag] / at[k + lag + long_months] + at[k + lag] / at[k + lag + short_months]
+                 - 2.0)
+            for w, k in zip(range(wma_months, 0, -1), range(wma_months), strict=True)
+        ]  # fmt: skip
+        return np.sum(parts, axis=0) / (wma_months * (wma_months + 1) / 2)
+
+    now, before = curve(0), curve(1)
+    flag = ((now < 0) & (now > before)).astype("float64")
+    out = pd.Series(np.where(np.isnan(now) | np.isnan(before), np.nan, flag), index=p.index)
+    return out.reindex(prices.index)
+
+
 CUSTOM.update(
     {
+        "return_dispersion": return_dispersion,
+        "avg_correlation": avg_correlation,
+        "industry_drawdown_breadth": industry_drawdown_breadth,
+        "retrace_half": retrace_half,
+        "drawdown_speed": drawdown_speed,
+        "coppock": coppock,
         "rolling_mean": rolling_mean,
         "stock_bond_gap": stock_bond_gap,
         "market_mood": market_mood,
