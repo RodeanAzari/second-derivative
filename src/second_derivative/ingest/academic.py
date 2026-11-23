@@ -30,6 +30,21 @@ MPU_URL = "https://www.policyuncertainty.com/media/US_MPU_Monthly.xlsx"
 PCI_URL = (
     "https://www.philadelphiafed.org/-/media/frbp/assets/data-visualizations/partisan-conflict.xlsx"
 )
+ANXIOUS_URL = (
+    "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/"
+    "survey-of-professional-forecasters/anxious-index/anxious_index_chart.xlsx"
+)
+# Goyal-Welch-Zafirov "all data up to 2025" and Barnichon's help-wanted index are Google
+# Sheets uploads; their ids change only if the authors re-upload (then this fails loudly).
+GOYAL_URL = (
+    "https://docs.google.com/spreadsheets/d/17mw_IpaiLFDrGnrPRQ2o1ugV5nJsZuD1/export?format=xlsx"
+)
+HWI_URL = (
+    "https://docs.google.com/spreadsheets/d/1fkMinSHkjTL99-bLZYFldQ8rHtgh8lxd/export?format=xlsx"
+)
+RITTER_URL = "https://site.warrington.ufl.edu/ritter/files/IPOALL.xlsx"
+SF_NEWS_URL = "https://www.frbsf.org/wp-content/uploads/news_sentiment_data.xlsx"
+FCI_G_URL = "https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_public_monthly_1yr.csv"
 JLN_PAGE = "https://www.sydneyludvigson.com/macro-and-financial-uncertainty-indexes"
 GSW_URL = "https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv"
 KP_URL = "https://kp.gfz-potsdam.de/app/files/Kp_ap_since_1932.txt"
@@ -172,14 +187,45 @@ def parse_pci_sheet(sheet: pd.DataFrame) -> Parsed:
     return {sid: _series(dates, body.iloc[:, header.index("Partisan Conflict")].to_numpy(), sid)}
 
 
+def parse_anxious_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `philly_fed:anxious_index`: the Survey of Professional Forecasters' mean
+    probability (percent) that real GDP falls in the quarter after the survey. The file dates
+    each value by that target quarter; it is stored under the survey quarter (one earlier,
+    dated its first day), whose survey is published in its second month."""
+    sid = "philly_fed:anxious_index"
+    first = [str(v).strip() for v in sheet.iloc[:, 0]]
+    if "Obs Year" not in first:
+        raise DataError(f"{sid}: layout changed: no 'Obs Year' header row")
+    top = first.index("Obs Year")
+    header = [str(v).strip() for v in sheet.iloc[top]]
+    if header[:3] != ["Obs Year", "Obs Quarter", "Anxious Index"]:
+        raise DataError(f"{sid}: layout changed: header {header}")
+    body = sheet.iloc[top + 1 :, :3]
+    body = body[pd.to_numeric(body.iloc[:, 2], errors="coerce").notna()]
+    year = pd.to_numeric(body.iloc[:, 0], errors="raise").astype(int)
+    quarter = pd.to_numeric(body.iloc[:, 1], errors="raise").astype(int)
+    if not quarter.between(1, 4).all():
+        raise DataError(f"{sid}: a quarter outside 1-4")
+    index = year.to_numpy() * 4 + quarter.to_numpy() - 1 - 1  # survey quarter, 0-based
+    survey = pd.to_datetime({"year": index // 4, "month": (index % 4) * 3 + 1, "day": 1})
+    return {sid: _series(pd.DatetimeIndex(survey), body.iloc[:, 2].to_numpy(), sid)}
+
+
 def fetch_philly_fed(session: requests.Session) -> list[Download]:
-    """Download the partisan conflict file."""
-    return [Download("philly_fed", "partisan-conflict.xlsx", PCI_URL, get_bytes(session, PCI_URL))]
+    """Download the partisan conflict and anxious index files."""
+    return [
+        Download("philly_fed", "partisan-conflict.xlsx", PCI_URL, get_bytes(session, PCI_URL)),
+        Download("philly_fed", "anxious_index_chart.xlsx", ANXIOUS_URL,
+                 get_bytes(session, ANXIOUS_URL)),
+    ]  # fmt: skip
 
 
-def parse_philly_fed(pci: bytes) -> Parsed:
-    """Parse the partisan conflict file."""
-    return parse_pci_sheet(_read_sheet(pci))
+def parse_philly_fed(pci: bytes, anxious: bytes) -> Parsed:
+    """Parse the partisan conflict and anxious index files."""
+    return {
+        **parse_pci_sheet(_read_sheet(pci)),
+        **parse_anxious_sheet(_read_sheet(anxious, "Data")),
+    }
 
 
 # --- Ludvigson: macro and financial uncertainty (JLN, LMN) ------------------------------------
@@ -288,6 +334,179 @@ def fetch_gfz(session: requests.Session) -> list[Download]:
     return [Download("gfz", "Kp_ap_since_1932.txt", KP_URL, get_bytes(session, KP_URL))]
 
 
+# --- Goyal-Welch-Zafirov predictor data ---------------------------------------------------------
+
+GOYAL_SERIES = {"Monthly": ("ndrbl",), "Quarterly": ("cay",), "Annual": ("eqis",)}
+
+
+def _goyal_dates(codes: pd.Series, sheet: str) -> pd.DatetimeIndex:
+    c = pd.to_numeric(codes, errors="raise").astype(int)
+    if sheet == "Monthly":
+        year, month = c // 100, c % 100
+    elif sheet == "Quarterly":
+        year, month = c // 10, (c % 10 - 1) * 3 + 1
+    else:
+        year, month = c, pd.Series(1, index=c.index)
+    if not month.between(1, 12).all():
+        raise DataError(f"goyal: a bad date code in the {sheet} sheet")
+    return pd.DatetimeIndex(pd.to_datetime({"year": year, "month": month, "day": 1}))
+
+
+def parse_goyal_sheet(sheet: pd.DataFrame, name: str) -> Parsed:
+    """Return `goyal:<column>` for the columns used from one sheet (Monthly: yyyymm,
+    Quarterly: yyyyq, Annual: yyyy), each dated the period's first day; missing values
+    dropped."""
+    first = {"Monthly": "yyyymm", "Quarterly": "yyyyq", "Annual": "yyyy"}[name]
+    columns = GOYAL_SERIES[name]
+    header = _header(sheet, [first, *columns], f"goyal:{name}")
+    if header[0] != first:
+        raise DataError(f"goyal: {name} sheet does not start with {first}")
+    body = sheet.iloc[1:]
+    dates = _goyal_dates(body.iloc[:, 0], name)
+    out: Parsed = {}
+    for col in columns:
+        sid = f"goyal:{col}"
+        out[sid] = _series(dates, body.iloc[:, header.index(col)].to_numpy(), sid).dropna()
+    return out
+
+
+def fetch_goyal(session: requests.Session) -> list[Download]:
+    """Download the predictor workbook."""
+    return [Download("goyal", "goyal_welch_zafirov_2025.xlsx", GOYAL_URL,
+                     get_bytes(session, GOYAL_URL))]  # fmt: skip
+
+
+def parse_goyal(content: bytes) -> Parsed:
+    """Parse the Monthly, Quarterly and Annual sheets."""
+    out: Parsed = {}
+    for name in GOYAL_SERIES:
+        out.update(parse_goyal_sheet(_read_sheet(content, name), name))
+    return out
+
+
+# --- Barnichon composite help-wanted index ------------------------------------------------------
+
+
+def parse_hwi_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `barnichon:vacancy_rate`, the composite help-wanted index in vacancies per 100
+    people in the labour force (V/LF), monthly from 1951 (decimal-year dates)."""
+    sid = "barnichon:vacancy_rate"
+    first = [str(v).strip() for v in sheet.iloc[:, 0]]
+    if "year" not in first:
+        raise DataError(f"{sid}: layout changed: no 'year' header row")
+    top = first.index("year")
+    header = [str(v).strip() for v in sheet.iloc[top]]
+    if header[:3] != ["year", "V_hwi", "V/LF"]:
+        raise DataError(f"{sid}: layout changed: header {header}")
+    body = sheet.iloc[top + 1 :, :3]
+    body = body[pd.to_numeric(body.iloc[:, 0], errors="coerce").notna()]
+    decimal = pd.to_numeric(body.iloc[:, 0], errors="raise").to_numpy(dtype="float64")
+    year = np.floor(decimal + 1e-6).astype(int)
+    month = np.rint((decimal - year) * 12).astype(int) + 1
+    if not ((month >= 1) & (month <= 12)).all():
+        raise DataError(f"{sid}: a date is not a whole month")
+    dates = pd.DatetimeIndex(pd.to_datetime({"year": year, "month": month, "day": 1}))
+    return {sid: _series(dates, body.iloc[:, 2].to_numpy(), sid)}
+
+
+def fetch_barnichon(session: requests.Session) -> list[Download]:
+    """Download the help-wanted index workbook."""
+    return [Download("barnichon", "composite_hwi.xlsx", HWI_URL, get_bytes(session, HWI_URL))]
+
+
+def parse_barnichon(content: bytes) -> Parsed:
+    """Parse the workbook's first sheet."""
+    return parse_hwi_sheet(_read_sheet(content))
+
+
+# --- Ritter: IPO first-day returns ---------------------------------------------------------------
+
+
+def parse_ritter_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `ritter:first_day_return` (average first-day return, percent; missing in months
+    without IPOs) and `ritter:ipo_count` (the net count of operating-company IPOs, or before
+    1975, when the file has no net count, the gross count), monthly from 1960. Rows are month
+    (1-12) and two-digit year in order; the century is 1900 from 60, else 2000. Cells "." and
+    "na" are missing, as are the "see 1975"-style notes; any other text is an error."""
+    note = " ".join(str(v) for v in sheet.iloc[:2, 6])
+    if "average first-day % return" not in note or "net volume" not in note:
+        raise DataError("ritter: layout changed: column note no longer describes the columns")
+    month = pd.to_numeric(sheet.iloc[:, 0], errors="coerce")
+    yy = pd.to_numeric(sheet.iloc[:, 1], errors="coerce")
+    rows = sheet[month.between(1, 12) & yy.notna()]
+    m = month[rows.index].astype(int)
+    y = yy[rows.index].astype(int)
+    year = np.where(y >= 60, 1900 + y, 2000 + y)
+    dates = pd.DatetimeIndex(pd.to_datetime({"year": year, "month": m, "day": 1}))
+    if not dates.is_monotonic_increasing:
+        raise DataError("ritter: months are not in order (two-digit years misread?)")
+    ret, gross, net = (_ritter_numbers(rows.iloc[:, c]) for c in (2, 3, 4))
+    count = net.where(net.notna() | (dates.year >= 1975), gross)
+    return {
+        "ritter:first_day_return": _series(dates, ret.to_numpy(), "ritter:first_day_return"),
+        "ritter:ipo_count": _series(dates, count.to_numpy(), "ritter:ipo_count"),
+    }
+
+
+def _ritter_numbers(column: pd.Series) -> pd.Series:
+    text = column.astype(str).str.strip()
+    missing = column.isna() | text.isin([".", "na"]) | text.str.fullmatch(r"see \d{4}")
+    return pd.to_numeric(column.where(~missing), errors="raise").reset_index(drop=True)
+
+
+def fetch_ritter(session: requests.Session) -> list[Download]:
+    """Download IPOALL.xlsx."""
+    return [Download("ritter", "IPOALL.xlsx", RITTER_URL, get_bytes(session, RITTER_URL))]
+
+
+def parse_ritter(content: bytes) -> Parsed:
+    """Parse the workbook's first sheet."""
+    return parse_ritter_sheet(_read_sheet(content))
+
+
+# --- San Francisco Fed daily news sentiment -------------------------------------------------------
+
+
+def parse_sf_news_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `frbsf:news_sentiment`, daily from 1980 (already a trailing weighted average)."""
+    sid = "frbsf:news_sentiment"
+    return {sid: _dated_column(sheet, "date", "News Sentiment", sid)}
+
+
+def fetch_frbsf(session: requests.Session) -> list[Download]:
+    """Download the news sentiment workbook."""
+    return [Download("frbsf", "news_sentiment_data.xlsx", SF_NEWS_URL,
+                     get_bytes(session, SF_NEWS_URL))]  # fmt: skip
+
+
+def parse_frbsf(content: bytes) -> Parsed:
+    """Parse the "Data" sheet."""
+    return parse_sf_news_sheet(_read_sheet(content, "Data"))
+
+
+# --- Federal Reserve FCI-G ------------------------------------------------------------------------
+
+FCI_G_COLUMN = "FCI-G Index (one-year lookback)"
+
+
+def parse_fci_g(content: bytes) -> Parsed:
+    """Return `fed_fci:fci_g_1yr`, the FCI-G with a one-year lookback, monthly from 1990
+    (dated the month's last business day, as in the file)."""
+    frame = pd.read_csv(io.BytesIO(content))
+    if "date" not in frame.columns or FCI_G_COLUMN not in frame.columns:
+        raise DataError(f"fed_fci: layout changed: columns {list(frame.columns)}")
+    dates = pd.DatetimeIndex(pd.to_datetime(frame["date"], format="%Y-%m-%d"))
+    return {
+        "fed_fci:fci_g_1yr": _series(dates, frame[FCI_G_COLUMN].to_numpy(), "fed_fci:fci_g_1yr")
+    }
+
+
+def fetch_fed_fci(session: requests.Session) -> list[Download]:
+    """Download the monthly one-year-lookback FCI-G file."""
+    return [Download("fed_fci", "fci_g_public_monthly_1yr.csv", FCI_G_URL,
+                     get_bytes(session, FCI_G_URL))]  # fmt: skip
+
+
 # Each source: how to download its files and how to parse their contents, in download order.
 SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[..., Parsed]]] = {
     "iacoviello": (fetch_iacoviello, parse_iacoviello),
@@ -296,4 +515,9 @@ SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[
     "ludvigson": (fetch_ludvigson, parse_ludvigson),
     "fed_gsw": (fetch_fed_gsw, parse_gsw),
     "gfz": (fetch_gfz, parse_kp),
+    "goyal": (fetch_goyal, parse_goyal),
+    "barnichon": (fetch_barnichon, parse_barnichon),
+    "ritter": (fetch_ritter, parse_ritter),
+    "frbsf": (fetch_frbsf, parse_frbsf),
+    "fed_fci": (fetch_fed_fci, parse_fci_g),
 }

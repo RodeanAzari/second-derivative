@@ -1055,8 +1055,78 @@ def sad_fall(x: pd.Series, latitude_deg: float) -> pd.Series:
     return pd.Series(sad, index=x.index, dtype="float64")
 
 
+# --- Wave 1, batch 5 ----------------------------------------------------------------------------
+
+
+def ipo_first_day_avg(returns: pd.Series, counts: pd.Series, months: int) -> pd.Series:
+    """Return the IPO-count-weighted average first-day return (percent) over the `months`
+    months ending at each month (the month included): sum(return x count) / sum(count).
+    Months without IPOs (or without a return) add nothing; NaN when no IPO in the window."""
+    if months < 1:
+        raise DataError("months must be at least 1")
+    n = align(counts, pd.DatetimeIndex(returns.index)).where(returns.notna(), 0.0).fillna(0.0)
+    total = (returns.fillna(0.0) * n).rolling(months, min_periods=1).sum()
+    weight = n.rolling(months, min_periods=1).sum()
+    out = (total / weight).where(weight > 0)
+    return pd.Series(out.to_numpy(dtype="float64"), index=returns.index)
+
+
+def spliced_vacancy_rate(
+    dates: pd.DatetimeIndex,
+    hwi: pd.Series,
+    jolts: pd.Series,
+    labour_force: pd.Series,
+    splice: str,
+) -> pd.Series:
+    """Return vacancies per 100 people in the labour force on monthly `dates`: Barnichon's
+    composite help-wanted rate before `splice`, then JOLTS job openings / civilian labour force
+    x 100 (as Barnichon's own series does from 2001). Exact months only; NaN where missing."""
+    cut = pd.Timestamp(splice)
+    old = hwi.reindex(dates)
+    new = 100.0 * jolts.reindex(dates) / labour_force.reindex(dates)
+    return pd.Series(np.where(dates < cut, old, new), index=dates, dtype="float64")
+
+
+def vu_off_peak(
+    unemployment: pd.Series,
+    hwi: pd.Series,
+    jolts: pd.Series,
+    labour_force: pd.Series,
+    months: int,
+    splice: str,
+) -> pd.Series:
+    """Return the vacancy-unemployment ratio relative to its highest value over the last
+    `months` months (the month included), minus 1: 0 at a new high, -0.2 when 20% below it."""
+    dates = pd.DatetimeIndex(unemployment.index)
+    vu = spliced_vacancy_rate(dates, hwi, jolts, labour_force, splice) / unemployment
+    peak = vu.rolling(months, min_periods=months).max()
+    return (vu / peak - 1.0).dropna()
+
+
+def uv_min_rule(
+    unemployment: pd.Series,
+    hwi: pd.Series,
+    jolts: pd.Series,
+    labour_force: pd.Series,
+    splice: str,
+) -> pd.Series:
+    """Return Michaillat and Saez's recession indicator (percentage points): the smaller of
+    the unemployment gap (3-month mean unemployment rate minus its lowest 3-month mean over
+    the previous 12 months) and the vacancy gap (highest 3-month mean vacancy rate over the
+    previous 12 months minus the current 3-month mean)."""
+    dates = pd.DatetimeIndex(unemployment.index)
+    v3 = spliced_vacancy_rate(dates, hwi, jolts, labour_force, splice).rolling(3).mean()
+    u3 = unemployment.rolling(3).mean()
+    u_gap = u3 - u3.shift(1).rolling(12, min_periods=12).min()
+    v_gap = v3.shift(1).rolling(12, min_periods=12).max() - v3
+    return pd.concat([u_gap, v_gap], axis=1).min(axis=1, skipna=False).dropna()
+
+
 CUSTOM.update(
     {
+        "ipo_first_day_avg": ipo_first_day_avg,
+        "vu_off_peak": vu_off_peak,
+        "uv_min_rule": uv_min_rule,
         "near_term_forward_spread": near_term_forward_spread,
         "cp_factor": cp_factor,
         "storm_recent": storm_recent,

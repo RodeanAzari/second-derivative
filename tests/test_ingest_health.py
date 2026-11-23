@@ -84,6 +84,12 @@ def test_weekly_and_monthly_gaps(con: duckdb.DuckDBPyConnection) -> None:
     q = cfg("fred", "Q", "quarterly", 125)  # last release 2026-05-06; the limit is 276 days
     assert check_series(con, "fred:Q", q, date(2027, 2, 6)).problems == []
     assert check_series(con, "fred:Q", q, date(2027, 2, 7)).problems == ["stale (277 days)"]
+    years = [date(2020, 1, 1), date(2021, 1, 1), date(2023, 1, 1)]
+    put(con, "goyal:A", years, lag=455)
+    a = cfg("goyal", "A", "annual", 455)  # last release 2024-03-31; the limit is 730 days
+    h = check_series(con, "goyal:A", a, date(2026, 3, 31))
+    assert (h.missing_periods, h.problems) == (1, [])
+    assert check_series(con, "goyal:A", a, date(2026, 4, 1)).problems == ["stale (731 days)"]
 
 
 def test_staleness_is_counted_from_first_publication(con: duckdb.DuckDBPyConnection) -> None:

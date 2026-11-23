@@ -1,0 +1,47 @@
+# cay: pre-registered 2026-11-23 (phase 2, wave 1 batch 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: cay
+name: Consumption-wealth ratio (cay, Lettau-Ludvigson)
+category: valuation
+source:
+  provider: goyal
+  series: cay
+  frequency: quarterly
+  vintages: false
+  publication_lag_days: 120
+  history_start: '1952-01-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+  bottoming: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: true
+evidence: 'Lettau & Ludvigson (2001): cay forecasts quarterly to multi-year excess returns better than
+  dividend and earnings yields in sample; its out-of-sample record depends on re-estimating the cointegrating
+  vector (Brennan & Xia 2005; Goyal & Welch 2008). The series used is the full-sample estimate in Goyal-Welch-Zafirov''s
+  file (lookahead_risk); the registry asks for point-in-time re-estimation, which needs NIPA and Z.1 vintages
+  and is left for a later version.'
+citation: Lettau & Ludvigson, Consumption, Aggregate Wealth, and Expected Stock Returns, JF 56(3) 2001
+license_note: 'Goyal-Welch-Zafirov data (Google Drive): no terms of use stated; cite the papers; confirm
+  before any public use (§14).'
+status: phase2
+tier: A
+family: consumption_wealth
+hypothesis: When wealth runs ahead of consumption, expected returns are low; a lower cay = more Correction
+  risk (sign -1), a higher cay = more Bottoming (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

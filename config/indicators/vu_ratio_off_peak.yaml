@@ -1,0 +1,55 @@
+# vu_ratio_off_peak: pre-registered 2026-11-23 (phase 2, wave 1 batch 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: vu_ratio_off_peak
+name: Vacancies per unemployed, relative to the 12-month high
+category: macro
+source:
+  provider: fred
+  series: UNRATE
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 40
+  history_start: '1948-01-01'
+transform:
+  type: custom
+  function: vu_off_peak
+  params:
+    months: 12
+    splice: '2001-01-01'
+  others:
+  - provider: barnichon
+    series: vacancy_rate
+  - provider: fred
+    series: JTSJOL
+  - provider: fred
+    series: CLF16OV
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+  correction_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: No standalone published test found (tier B). Vacancies as in uv_recession_classifier (Barnichon
+  to 2000, then JOLTS); lookahead_risk from the rebuilt help-wanted index.
+citation: research/candidate_indicators.csv (vu_ratio_off_peak); Barnichon, Economics Letters 109(3) 2010
+license_note: 'Barnichon: ''free to download and use in his/her own research'' with citation; confirm
+  commercial use before any public use (§14). JOLTS and the labour force: BLS via FRED, public.'
+status: phase2
+tier: B
+family: labor
+hypothesis: Labour demand turns before layoffs; vacancies per unemployed further below their 12-month
+  high = more Recession and Correction risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

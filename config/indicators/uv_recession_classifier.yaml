@@ -1,0 +1,60 @@
+# uv_recession_classifier: pre-registered 2026-11-23 (phase 2, wave 1 batch 5), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: uv_recession_classifier
+name: 'Michaillat-Saez rule: the smaller of the unemployment and vacancy gaps'
+category: macro
+source:
+  provider: fred
+  series: UNRATE
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 40
+  history_start: '1948-01-01'
+transform:
+  type: custom
+  function: uv_min_rule
+  params:
+    splice: '2001-01-01'
+  others:
+  - provider: barnichon
+    series: vacancy_rate
+  - provider: fred
+    series: JTSJOL
+  - provider: fred
+    series: CLF16OV
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 0.29
+  unit: pct_points
+  above: true
+  note: the authors' recession threshold
+phase_tags:
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'Michaillat & Saez (2025): the minimum of a Sahm-type unemployment gap and the matching vacancy
+  gap crossing 0.29 points detected US recessions since 1929 earlier than the Sahm rule, without false
+  positives. The registry names Michaillat''s later classifier ensemble (NBER w34015); this is the simpler
+  published rule. Vacancies: Barnichon''s composite help-wanted rate to 2000 (rebuilt in 2010: lookahead_risk),
+  then JOLTS openings per 100 in the labour force. Coincident: graded on detection speed.'
+citation: Michaillat & Saez, Has the Recession Started?, Oxford Bulletin of Economics and Statistics (2025)
+license_note: 'Barnichon: ''free to download and use in his/her own research'' with citation; confirm
+  commercial use before any public use (§14). JOLTS and the labour force: BLS via FRED, public.'
+status: phase2
+tier: A
+family: labor
+hypothesis: A recession shows up as unemployment rising and vacancies falling together; requiring both
+  cuts false alarms; a larger minimum gap = more Recession risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: detection_speed
+timing: coincident
+role: null

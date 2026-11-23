@@ -88,7 +88,9 @@ def series_key(ref: SeriesRef) -> str:
 _STORE_PREFIX = {"fred": "fred", "alfred": "fred", "cboe": "cboe", "shiller": "shiller",
                  "fed_ebp": "fed_ebp", "french": "french", "finra": "finra",
                  "iacoviello": "iacoviello", "epu": "epu", "philly_fed": "philly_fed",
-                 "ludvigson": "ludvigson", "fed_gsw": "fed_gsw", "gfz": "gfz"}  # fmt: skip
+                 "ludvigson": "ludvigson", "fed_gsw": "fed_gsw", "gfz": "gfz",
+                 "goyal": "goyal", "barnichon": "barnichon", "ritter": "ritter",
+                 "frbsf": "frbsf", "fed_fci": "fed_fci"}  # fmt: skip
 
 
 def store_series_id(ref: SeriesRef) -> str | None:
