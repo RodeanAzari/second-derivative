@@ -1,0 +1,50 @@
+# retrace_half: pre-registered 2026-11-22 (phase 2, wave 1 batch 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: retrace_half
+name: Share of the current decline's loss recovered (S&P 500)
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: retrace_half
+  params:
+    depth: 0.1
+    quiet_months: 12
+scope: market
+sectors: []
+feeds:
+  rebound: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 0.5
+  unit: fraction
+  above: true
+  note: half of the peak-to-low loss recovered
+phase_tags:
+- bottom
+- recovery
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Widely cited practitioner claim; not verified. Testable back to 1928.
+citation: research/final_pass_additions.csv (retrace_half)
+license_note: ''
+status: phase2
+tier: B
+family: drawdown
+hypothesis: Bear-market rallies seldom retrace half the decline; more recovered = more likely the low
+  is in (sign +1). 1.0 when no 10% decline from the all-time high is under way (one ends at a new high or 12 months after its lowest close so far, as in the event labels).
+combination: null
+primary_target:
+  score: rebound
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

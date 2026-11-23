@@ -1,0 +1,55 @@
+# industry_drawdown_breadth: pre-registered 2026-11-22 (phase 2, wave 1 batch 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: industry_drawdown_breadth
+name: Share of the 49 industries 10%+ below their 12-month high
+category: breadth
+source:
+  provider: french
+  series: 49_Industry_Portfolios_daily:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 75
+  history_start: '1926-07-01'
+transform:
+  type: custom
+  function: industry_drawdown_breadth
+  params:
+    depth: 0.1
+    months: 12
+    min_assets: 10
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+  bottoming: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 0.8
+  unit: fraction
+  above: true
+  note: 'the registry''s Bottoming rule: above 80% of industries'
+phase_tags:
+- top
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Practitioner ('stealth corrections'); no formal evidence found. Free long-history stand-in for
+  constituent breadth.
+citation: research/final_pass_additions.csv (industry_drawdown_breadth)
+license_note: 'Ken French Data Library: confirm commercial-use terms (spec/11).'
+status: phase2
+tier: B
+family: industry_breadth
+hypothesis: Damage spreading under a calm index comes before it breaks (Correction +1); when most industries
+  are down, the selling is late (Bottoming +1). A larger share = more of both. The Correction test's early-warning
+  sample (S&P within 5% of its high) is the 'stealth' case.
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

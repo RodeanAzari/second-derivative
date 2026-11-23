@@ -1,0 +1,48 @@
+# avg_correlation: pre-registered 2026-11-22 (phase 2, wave 1 batch 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: avg_correlation
+name: Average correlation of the 49 industries' daily returns, last 21 days
+category: sentiment
+source:
+  provider: french
+  series: 49_Industry_Portfolios_daily:*
+  frequency: daily
+  vintages: false
+  publication_lag_days: 75
+  history_start: '1926-07-01'
+transform:
+  type: custom
+  function: avg_correlation
+  params:
+    window: 21
+    min_assets: 10
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: 'Pollet & Wilson (2010): the average correlation of daily stock returns predicts the next quarter''s
+  market excess return; higher correlation reveals higher aggregate risk (abstract). The abstract does
+  not state the sign directly; positive is from the risk reading. Their stocks are large individual stocks;
+  here equal-weighted industries.'
+citation: Pollet & Wilson, Average correlation and stock market returns, JFE 96(3) (2010) 364-380
+license_note: 'Ken French Data Library: confirm commercial-use terms (spec/11).'
+status: phase2
+tier: A
+family: cross_section
+hypothesis: 'High average correlation reveals high aggregate risk, which is priced: expected returns are
+  higher, as near a low; higher = more Bottoming (sign +1).'
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null

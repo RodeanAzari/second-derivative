@@ -1,0 +1,53 @@
+# coppock_curve: pre-registered 2026-11-22 (phase 2, wave 1 batch 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: coppock_curve
+name: Coppock curve turning up from below zero (S&P 500)
+category: breadth
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1927-12-30'
+transform:
+  type: custom
+  function: coppock
+  params:
+    long_months: 14
+    short_months: 11
+    wma_months: 10
+scope: market
+sectors: []
+feeds:
+  bottoming: 1
+  rebound: 1
+sector_feeds: {}
+thresholds:
+- name: warning
+  value: 1.0
+  unit: flag
+  above: true
+  note: curve below zero and higher than a month earlier
+phase_tags:
+- bottom
+- recovery
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Coppock (Barron's, 1962); practitioner, mixed record. Daily-updated on a rolling month rather
+  than month-end closes only.
+citation: Coppock, Barron's 1962; research/final_pass_additions.csv (coppock_curve)
+license_note: ''
+status: phase2
+tier: C
+family: trend
+hypothesis: Long-term momentum turning up from a low marks the end of the damage; on = more Bottoming
+  and Rebound (sign +1).
+combination: null
+primary_target:
+  score: bottoming
+  horizon_months: 3
+  statistic: auc
+timing: leading
+role: null
