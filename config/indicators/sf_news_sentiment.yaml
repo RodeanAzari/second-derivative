@@ -24,10 +24,11 @@ phase_tags:
 - decline
 min_history_months: 60
 max_staleness_days: 21
-lookahead_risk: false
+lookahead_risk: true
 evidence: 'Shapiro, Sudhof & Wilson (2022): the news sentiment index tracks and helps predict consumer
   sentiment and output; drawdown predictive power is unverified. Already a trailing average with geometric
-  weights.'
+  weights. The SF Fed re-estimates the whole history at each update (all 17,100 days changed between the
+  2026-11-20 and 2026-11-23 files), so lookahead_risk (corrected 2026-11-23, before any test).'
 citation: Shapiro, Sudhof & Wilson, Measuring News Sentiment, Journal of Econometrics 228(2) 2022
 license_note: Federal Reserve Bank of San Francisco public data.
 status: phase2

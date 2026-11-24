@@ -1122,8 +1122,97 @@ def uv_min_rule(
     return pd.concat([u_gap, v_gap], axis=1).min(axis=1, skipna=False).dropna()
 
 
+# --- Wave 1, batch 6 ----------------------------------------------------------------------------
+
+
+def _share(flags: pd.DataFrame, known: pd.DataFrame, min_members: int) -> pd.Series:
+    """Share of members flagged among those known on each date; NaN below `min_members`."""
+    n = known.sum(axis=1)
+    share = (flags & known).sum(axis=1) / n.where(n > 0)
+    return share.where(n >= min_members).astype("float64")
+
+
+def panel_share_falling(panel: pd.DataFrame, periods: int, min_members: int) -> pd.Series:
+    """Return the share of members whose value is lower than `periods` rows earlier (e.g. the
+    states whose coincident index fell over 3 months)."""
+    change = panel - panel.shift(periods)
+    return _share(change < 0, change.notna(), min_members).dropna()
+
+
+def panel_sahm_share(panel: pd.DataFrame, trigger: float, min_members: int) -> pd.Series:
+    """Return the share of members whose 3-month mean is at least `trigger` above its lowest
+    3-month mean over the previous 12 rows (the Sahm rule, state by state)."""
+    m3 = panel.rolling(3, min_periods=3).mean()
+    gap = m3 - m3.shift(1).rolling(12, min_periods=12).min()
+    return _share(gap >= trigger - 1e-12, gap.notna(), min_members).dropna()
+
+
+def panel_share_above_ma(panel: pd.DataFrame, periods: int, min_members: int) -> pd.Series:
+    """Return the share of members at or above their mean of the last `periods` rows (the row
+    included), e.g. countries' share prices above their 10-month average."""
+    ma = panel.rolling(periods, min_periods=periods).mean()
+    return _share(panel >= ma, ma.notna() & panel.notna(), min_members).dropna()
+
+
+def panel_share_rising_yoy(
+    panel: pd.DataFrame, avg_periods: int, rise: float, min_members: int
+) -> pd.Series:
+    """Return the share of members whose `avg_periods`-row mean is more than `rise` (a
+    fraction) above the same mean 364 days earlier (weekly data: the same week a year ago)."""
+    avg = panel.rolling(avg_periods, min_periods=avg_periods).mean()
+    dates = pd.DatetimeIndex(avg.index)
+    before = avg.reindex(dates - pd.Timedelta(days=364))
+    before.index = dates
+    growth = avg / before - 1.0
+    return _share(growth > rise, growth.notna(), min_members).dropna()
+
+
+def relative_return(x: pd.Series, y: pd.Series, months: int) -> pd.Series:
+    """Return x's return over `months` calendar months minus y's (y aligned to x's dates)."""
+    dates = pd.DatetimeIndex(x.index)
+    pos = _positions_back(dates, months)
+    yy = align(y, dates).to_numpy()
+    xx = x.to_numpy(dtype="float64")
+    out = (xx / _take(xx, pos) - 1.0) - (yy / _take(yy, pos) - 1.0)
+    return pd.Series(out, index=x.index).dropna()
+
+
+def overnight_minus_intraday(
+    close: pd.Series, open_: pd.Series, days: int, start: str
+) -> pd.Series:
+    """Return the sum over the last `days` trading days of the overnight log return
+    (open over the previous close) minus the intraday one (close over open), from `start`
+    (the first date whose opens are trusted)."""
+    o = open_.reindex(close.index).to_numpy(dtype="float64")
+    c = close.to_numpy(dtype="float64")
+    prev = np.concatenate([[np.nan], c[:-1]])
+    gap = pd.Series(np.log(o / prev) - np.log(c / o), index=close.index)
+    gap = gap[pd.DatetimeIndex(gap.index) >= pd.Timestamp(start)]
+    return gap.rolling(days, min_periods=days).sum().dropna()
+
+
+def temperature_anomaly(x: pd.Series, years: int, days: int) -> pd.Series:
+    """Return the daily temperature minus the mean for the same calendar month over the
+    previous `years` years (earlier years only; at least half of them present), averaged
+    over the last `days` days."""
+    dates = pd.DatetimeIndex(x.index)
+    monthly = x.groupby([dates.year, dates.month]).mean()
+    table = monthly.unstack()  # rows: year, columns: month
+    clim = table.shift(1).rolling(years, min_periods=max(1, years // 2)).mean()
+    norm = clim.stack().reindex(list(zip(dates.year, dates.month, strict=True))).to_numpy()
+    anomaly = pd.Series(x.to_numpy(dtype="float64") - norm, index=x.index)
+    return anomaly.rolling(f"{days}D", min_periods=days).mean().dropna()
+
+
 CUSTOM.update(
     {
+        "panel_share_falling": panel_share_falling,
+        "panel_sahm_share": panel_sahm_share,
+        "panel_share_above_ma": panel_share_above_ma,
+        "panel_share_rising_yoy": panel_share_rising_yoy,
+        "relative_return": relative_return,
+        "overnight_minus_intraday": overnight_minus_intraday,
+        "temperature_anomaly": temperature_anomaly,
         "ipo_first_day_avg": ipo_first_day_avg,
         "vu_off_peak": vu_off_peak,
         "uv_min_rule": uv_min_rule,

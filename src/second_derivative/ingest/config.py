@@ -12,13 +12,13 @@ from second_derivative.errors import ConfigError
 Source = Literal[
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
-    "goyal", "barnichon", "ritter", "frbsf", "fed_fci",
+    "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
 ]  # fmt: skip
 Frequency = Literal["daily", "weekly", "monthly", "quarterly", "annual"]
 SOURCES: tuple[Source, ...] = (
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
-    "goyal", "barnichon", "ritter", "frbsf", "fed_fci",
+    "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
 )  # fmt: skip
 
 DEFAULT_PATH = Path("config/publication_lags.yaml")
@@ -34,6 +34,17 @@ class DatasetConfig(BaseModel):
     frequency: Frequency
     lag_days: int = Field(ge=0)
     note: str = Field(min_length=1)
+    # FRED only: a panel of series stored as `fred:<dataset>:<member>` (e.g. the 50 states'
+    # coincident indexes), read together by an indicator's `<dataset>:*` input.
+    members: tuple[str, ...] = ()
+
+    @pydantic.model_validator(mode="after")
+    def _members(self) -> "DatasetConfig":
+        if self.members and self.source != "fred":
+            raise ValueError("members are for FRED datasets only")
+        if len(set(self.members)) != len(self.members):
+            raise ValueError("members listed twice")
+        return self
 
 
 class _File(BaseModel):

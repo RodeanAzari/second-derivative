@@ -1,0 +1,41 @@
+# corrugated_boxes: pre-registered 2026-11-23 (phase 2, wave 1 batch 6), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: corrugated_boxes
+name: Paperboard container output, change over a year
+category: macro
+source:
+  provider: fred
+  series: IPN32221S
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 50
+  history_start: '1972-01-01'
+transform:
+  type: yoy
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: Anecdote only (Greenspan); no published test. Fed industrial production of paperboard containers;
+  IP vintages start in 2015 (lookahead_risk).
+citation: research/candidate_indicators.csv (corrugated_boxes)
+license_note: 'FRED: public data; cite the source agency.'
+status: phase2
+tier: B
+family: activity
+hypothesis: Almost all goods ship in boxes; slower box output = more Recession risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

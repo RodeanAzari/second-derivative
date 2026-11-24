@@ -1,0 +1,50 @@
+# lumber_gold: pre-registered 2026-11-23 (phase 2, wave 1 batch 6), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: lumber_gold
+name: Lumber minus gold, 3-month return
+category: consumer_global
+source:
+  provider: fred
+  series: WPU081
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 45
+  history_start: '1926-01-01'
+transform:
+  type: custom
+  function: relative_return
+  params:
+    months: 3
+  others:
+  - provider: worldbank
+    series: gold
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'Bilello & Gayed (2015, NAAIM Wagner award; practitioner, not peer-reviewed): risk-off periods
+  followed gold leading lumber over 13 weeks. Monthly stand-ins: the lumber PPI (not futures) and the
+  World Bank monthly average gold price, from 1960 (gold was fixed at $35 before 1968, so early values
+  move with lumber only). PPI vintages start in 2015 (lookahead_risk).'
+citation: 'Bilello & Gayed, Lumber: Worth Its Weight in Gold (2015)'
+license_note: FRED (BLS PPI) and World Bank Pink Sheet (CC BY 4.0).
+status: phase2
+tier: B
+family: intermarket
+hypothesis: Lumber tracks housing and growth, gold tracks fear; gold outperforming lumber = more Correction
+  risk (sign -1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

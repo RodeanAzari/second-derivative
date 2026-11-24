@@ -253,6 +253,31 @@ def test_fred_job_stores_first_release_and_revision(
     assert asof(con, "fred:CPIAUCSL", date(2001, 6, 1)).loc["2000-01-01", "value"] == 101.0
 
 
+def test_fred_panel_stores_each_member_under_the_dataset(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = [("2000-01-01", "2000-02-16", "1")]
+    b = [("2000-01-01", "2000-02-16", "2"), ("2000-02-01", "2000-03-15", "3")]
+    monkeypatch.setattr(fred, "get_bytes", fake_fred([a, b], counts=[1, 2]))
+    panel = DatasetConfig.model_validate(
+        {"source": "fred", "dataset": "STATE_X", "frequency": "monthly", "lag_days": 30,
+         "note": "t", "members": ["CAX", "NYX"]}
+    )  # fmt: skip
+    results = jobs.run(context(con, tmp_path, key="k"), [panel])
+    assert results[0].error is None
+    assert (results[0].series, results[0].rows_written, results[0].new_periods) == (2, 3, 3)
+    assert list(asof(con, "fred:STATE_X:NYX", date(2000, 6, 1))["value"]) == [2.0, 3.0]
+    assert list(asof(con, "fred:STATE_X:CAX", date(2000, 6, 1))["value"]) == [1.0]
+
+
+def test_members_are_for_fred_only_and_unique() -> None:
+    base = {"dataset": "D", "frequency": "monthly", "lag_days": 1, "note": "t"}
+    with pytest.raises(ValueError, match="FRED"):
+        DatasetConfig.model_validate({**base, "source": "cboe", "members": ["A"]})
+    with pytest.raises(ValueError, match="twice"):
+        DatasetConfig.model_validate({**base, "source": "fred", "members": ["A", "A"]})
+
+
 def test_fred_job_without_key_reports_an_error(
     con: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
@@ -336,27 +361,12 @@ def test_session_retries_server_errors() -> None:
 
 
 def test_the_real_config_loads_and_covers_every_source() -> None:
+    from second_derivative.ingest.academic import SOURCES as FILE_SOURCES
+    from second_derivative.ingest.config import SOURCES
+
     datasets = load_datasets()
-    assert {d.source for d in datasets} == {
-        "fred",
-        "yahoo",
-        "cboe",
-        "shiller",
-        "fed_ebp",
-        "french",
-        "finra",
-        "iacoviello",
-        "epu",
-        "philly_fed",
-        "ludvigson",
-        "fed_gsw",
-        "gfz",
-        "goyal",
-        "barnichon",
-        "ritter",
-        "frbsf",
-        "fed_fci",
-    }
+    assert {d.source for d in datasets} == set(SOURCES)
+    assert set(FILE_SOURCES) <= set(SOURCES)
 
 
 def test_bad_config_fails_with_file_and_field(tmp_path: Path) -> None:

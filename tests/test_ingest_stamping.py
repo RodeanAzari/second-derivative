@@ -105,6 +105,26 @@ def test_revision_counts_only_from_the_download_that_saw_it(
     assert asof(con, SID, date(2026, 6, 10))["value"].iloc[0] == pytest.approx(1.25)
 
 
+def test_a_utc_download_with_a_new_period_and_a_revision_is_written(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # Regression (2026-11-23): the CLI's clock is UTC. A download holding both a new period
+    # (stamped in New York time) and a revision (stamped with the download time) made a
+    # frame mixing time zones, which the store could not write.
+    ingest(con, values(("2026-01-01", 1.0)), lag=35, at=ny("2026-03-01 10:00"))
+    seen = datetime(2026, 6, 10, 14, 30, tzinfo=UTC)
+    new, revised, _ = ingest(
+        con, values(("2026-01-01", 1.25), ("2026-02-01", 2.0)), lag=35, at=seen
+    )
+    assert (new, revised) == (1, 1)
+    rows = stored_rows(con, SID)
+    revision = rows[rows["vintage"].notna()]
+    assert len(revision) == 1
+    assert revision["available_at"].iloc[0] == pd.Timestamp(seen)  # the same instant
+    assert revision["vintage"].iloc[0] == pd.Timestamp("2026-06-10")
+    assert asof(con, SID, date(2026, 6, 10))["value"].tolist() == [1.25, 2.0]
+
+
 def test_revision_after_1800_counts_the_next_day(con: duckdb.DuckDBPyConnection) -> None:
     ingest(con, values(("2026-01-01", 1.0)), lag=35, at=ny("2026-03-01 10:00"))
     ingest(con, values(("2026-01-01", 2.0)), lag=35, at=ny("2026-06-10 20:00"))
