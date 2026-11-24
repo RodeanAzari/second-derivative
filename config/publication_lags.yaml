@@ -172,3 +172,9 @@ datasets:
   - {source: eia, dataset: distillate_supplied, frequency: monthly, lag_days: 60, note: "EIA Petroleum Supply Monthly: distillate product supplied, 1945-; about 2 months after the month"}
   - {source: noaa, dataset: central_park_tmean, frequency: daily, lag_days: 2, note: "GHCN-Daily Central Park, mean of TMAX and TMIN (deg C), 1869-"}
   - {source: dol, dataset: ar539, frequency: weekly, lag_days: 14, note: "ETA 539 state initial claims by reflected week (Saturday), 50 states and DC, 1986-"}
+
+  # --- Wave 1, batch 7 ------------------------------------------------------------------------
+  - {source: goyal, dataset: kmz, frequency: monthly, lag_days: 50, note: "Welch-Goyal monthly predictors and returns for the Kelly-Malamud-Zhou model; CPI (infl) about 2 weeks after the month; file updated yearly"}
+  - {source: ritter, dataset: negative_eps_share, frequency: annual, lag_days: 395, note: "share of the calendar year's IPOs with negative trailing EPS (IPO-Statistics.pdf Table 9), dated Jan 1; the year is complete at Dec 31, table updated by late January"}
+  - {source: bls, dataset: payroll_diffusion_3m, frequency: monthly, lag_days: 40, note: "CES diffusion index, total private, 3-month span (CES0500000022), 1991-; Employment Situation, first Friday after the month"}
+  - {source: oecd, dataset: cli, frequency: monthly, lag_days: 50, note: "OECD composite leading indicators (amplitude adjusted) for 17 countries; released around mid-month for the previous month"}

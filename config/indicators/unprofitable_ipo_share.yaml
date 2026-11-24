@@ -1,0 +1,44 @@
+# unprofitable_ipo_share: pre-registered 2026-11-23 (phase 2, wave 1 batch 7), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: unprofitable_ipo_share
+name: Share of the year's IPOs with negative earnings
+category: sentiment
+source:
+  provider: ritter
+  series: negative_eps_share
+  frequency: annual
+  vintages: false
+  publication_lag_days: 395
+  history_start: '1980-01-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 500
+lookahead_risk: false
+evidence: 'Ritter, IPO statistics Table 9: the share of IPOs with negative trailing earnings reached 78%
+  in 1999 against 15-30% in the 1980s; investors pay up
+  for unprofitable companies in speculative markets. Predictive power for drawdowns is unverified.
+  Annual, and known only after the year ends, so before 2000 there are about 15 usable values.'
+citation: 'Ritter, Initial Public Offerings: Updated Statistics (University of Florida), Table 9'
+license_note: 'Ritter IPO data: free on the author''s site, no terms stated; cite the source; confirm
+  before any public use (§14).'
+status: phase2
+tier: B
+family: issuance
+hypothesis: When most new issues are loss-making, buyers are paying for stories, a sign of a late,
+  speculative market; a higher share = more Correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

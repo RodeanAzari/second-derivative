@@ -41,3 +41,16 @@ def get_bytes(
         detail = response.text[:300].replace("\n", " ") if response.status_code < 500 else ""
         raise DataError(f"download failed: {url}: HTTP {response.status_code} {detail}".rstrip())
     return response.content
+
+
+def post_json(session: requests.Session, url: str, payload: Mapping[str, object]) -> bytes:
+    """Return the body of a JSON POST (no retries: POSTs are not retried by the session);
+    any failure raises `DataError` naming the URL."""
+    try:
+        response = session.post(url, json=payload, timeout=TIMEOUT_SECONDS)
+    except requests.RequestException as exc:
+        raise DataError(f"download failed: {url}: {type(exc).__name__}") from None
+    if response.status_code != 200:
+        detail = response.text[:300].replace("\n", " ") if response.status_code < 500 else ""
+        raise DataError(f"download failed: {url}: HTTP {response.status_code} {detail}".rstrip())
+    return response.content

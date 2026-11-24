@@ -1204,8 +1204,78 @@ def temperature_anomaly(x: pd.Series, years: int, days: int) -> pd.Series:
     return anomaly.rolling(f"{days}D", min_periods=days).mean().dropna()
 
 
+_RFF_CHUNK = 64  # months per batch in `rff_timing` (bounds memory: chunk x 13 x features floats)
+
+
+def rff_timing(
+    panel: pd.DataFrame,
+    window: int,
+    features: int,
+    gamma: float,
+    ridge: float,
+    sets: int,
+    seed: int,
+    min_months: int,
+) -> pd.Series:
+    """Return the Kelly-Malamud-Zhou (2024) market-timing forecast: a ridge regression of next
+    month's excess return on `features` random Fourier features of the predictors, refitted
+    every month on the last `window` months, averaged over `sets` draws of feature weights
+    (seeded, so reproducible). As in the paper: the excess return is divided by its standard
+    deviation over the previous 12 months; each predictor by its expanding standard deviation
+    (at least `min_months` months); each feature by its standard deviation in the training
+    window; beta = (ridge I + S'S / T)^-1 S'R / T. `panel` holds `ret` and `rfree` (monthly,
+    decimals) and the predictors; the month's own return is a predictor (the paper's lagged
+    market return). The forecast for month t uses rows up to t only. Units: volatility-scaled
+    return, higher = better ahead."""
+    if window < 2 or features < 2 or features % 2 or gamma <= 0 or ridge <= 0 or sets < 1:
+        raise DataError("rff_timing: window >= 2, even features >= 2, gamma, ridge > 0, sets >= 1")
+    if not {"ret", "rfree"} <= set(panel.columns) or panel.shape[1] < 3:
+        raise DataError("rff_timing: the panel needs ret, rfree and at least one predictor")
+    excess = panel["ret"] - panel["rfree"]
+    y = (excess / excess.shift(1).rolling(12, min_periods=12).std()).to_numpy("float64")
+    preds = panel.drop(columns="rfree")
+    scale = preds.expanding(min_periods=min_months).std()
+    g = (preds / scale).to_numpy("float64")
+    ok = ~np.isnan(g).any(axis=1)
+    rows = [
+        t
+        for t in range(window, len(panel))
+        if ok[t - window : t + 1].all() and not np.isnan(y[t - window + 1 : t + 1]).any()
+    ]
+    out = np.full(len(panel), np.nan)
+    if not rows:
+        return pd.Series(out, index=panel.index).dropna()
+    rng = np.random.default_rng(seed)
+    total = np.zeros(len(panel))
+    gz = np.where(ok[:, None], g, 0.0)
+    idx = np.asarray(rows)
+    lags = np.arange(-window, 1)
+    targets = y[idx[:, None] + lags[1:]]  # the return of the month after each training month
+    eye = ridge * window * np.eye(window)
+    for _ in range(sets):
+        w = rng.standard_normal((features // 2, g.shape[1]))
+        a = gamma * gz @ w.T
+        feats = np.concatenate([np.sin(a), np.cos(a)], axis=1)
+        c1 = np.vstack([np.zeros(features), np.cumsum(feats, axis=0)])
+        c2 = np.vstack([np.zeros(features), np.cumsum(feats**2, axis=0)])
+        for lo in range(0, len(idx), _RFF_CHUNK):
+            t = idx[lo : lo + _RFF_CHUNK]
+            s1 = c1[t] - c1[t - window]  # sums over months t-window..t-1
+            var = (c2[t] - c2[t - window] - s1**2 / window) / (window - 1)
+            sd = np.sqrt(np.clip(var, 0.0, None))
+            inv = np.where(sd > 1e-12, 1.0 / np.where(sd > 1e-12, sd, 1.0), 0.0)
+            x = feats[t[:, None] + lags] * inv[:, None, :]  # (months, window + 1, features)
+            gram = x @ x.transpose(0, 2, 1)
+            rhs = targets[lo : lo + len(t), :, None]
+            beta = np.linalg.solve(eye + gram[:, :window, :window], rhs)
+            total[t] += np.einsum("ni,ni->n", gram[:, window, :window], beta[:, :, 0])
+    out[rows] = total[rows] / sets
+    return pd.Series(out, index=panel.index).dropna()
+
+
 CUSTOM.update(
     {
+        "rff_timing": rff_timing,
         "panel_share_falling": panel_share_falling,
         "panel_sahm_share": panel_sahm_share,
         "panel_share_above_ma": panel_share_above_ma,

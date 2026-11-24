@@ -2,6 +2,7 @@
 (checked 2026-11-23), and loud failures when a layout changes."""
 
 import io
+import json
 import zipfile
 
 import numpy as np
@@ -322,3 +323,118 @@ def test_mps_monthly_sheet() -> None:
                     [2023, 12, -0.082, -0.044]])  # fmt: skip
     s = academic.parse_mps_sheet(sheet)["frbsf:mps"]
     assert s.to_dict() == {pd.Timestamp("1988-02-01"): 0.012, pd.Timestamp("2023-12-01"): -0.082}
+
+
+# --- batch 7 ----------------------------------------------------------------------------------
+
+
+def _bls(rows: list[tuple[str, str, str]], status: str = "REQUEST_SUCCEEDED") -> bytes:
+    data = [{"year": y, "period": p, "value": v, "footnotes": [{}]} for y, p, v in rows]
+    doc = {"status": status, "message": [],
+           "Results": {"series": [{"seriesID": "CES0500000022", "data": data}]}}  # fmt: skip
+    return json.dumps(doc).encode()
+
+
+def test_bls_windows_merge_and_annual_averages_are_dropped() -> None:
+    a = _bls([("1991", "M02", "38.6"), ("1991", "M01", "35.8"), ("1991", "M13", "40.0")])
+    b = _bls([("2001", "M01", "50.5")])
+    s = academic.parse_bls(a, b)["bls:payroll_diffusion_3m"]
+    assert s.to_dict() == {pd.Timestamp("1991-01-01"): 35.8, pd.Timestamp("1991-02-01"): 38.6,
+                           pd.Timestamp("2001-01-01"): 50.5}  # fmt: skip
+    with pytest.raises(DataError, match="twice"):
+        academic.parse_bls(a, a)
+    with pytest.raises(DataError, match="request failed"):
+        academic.parse_bls(_bls([], status="REQUEST_NOT_PROCESSED"))
+    with pytest.raises(DataError, match="no data"):
+        academic.parse_bls(_bls([]))
+
+
+class _FakeBls:
+    """Answers BLS POSTs: data for windows starting before 2021, empty after."""
+
+    def __init__(self) -> None:
+        self.starts: list[str] = []
+
+    def post(self, url: str, json: dict[str, object], timeout: int) -> object:
+        start = str(json["startyear"])
+        self.starts.append(start)
+        rows = [(start, "M01", "50.0")] if int(start) < 2021 else []
+        body = _bls(rows)
+        return type("R", (), {"status_code": 200, "content": body, "text": ""})()
+
+
+def test_bls_download_stops_at_the_first_empty_window() -> None:
+    fake = _FakeBls()
+    got = academic.fetch_bls(fake)  # type: ignore[arg-type]
+    assert fake.starts == ["1991", "2001", "2011", "2021"]
+    assert [d.name for d in got] == ["ces_diffusion_1991.json", "ces_diffusion_2001.json",
+                                     "ces_diffusion_2011.json"]  # fmt: skip
+
+
+def _cli_csv(countries: tuple[str, ...], measure: str = "LI") -> bytes:
+    head = "STRUCTURE,REF_AREA,FREQ,MEASURE,ADJUSTMENT,METHODOLOGY,TIME_PERIOD,OBS_VALUE"
+    rows = [head]
+    for c in countries:
+        rows += [f"DATAFLOW,{c},M,{measure},AA,H,1962-02,99.5",
+                 f"DATAFLOW,{c},M,{measure},AA,H,1962-01,100.1"]  # fmt: skip
+    return "\n".join(rows).encode()
+
+
+def test_oecd_cli_one_series_per_country_aggregates_ignored() -> None:
+    out = academic.parse_oecd_cli(_cli_csv((*academic.OECD_CLI_COUNTRIES, "G7")))
+    assert len(out) == len(academic.OECD_CLI_COUNTRIES)
+    assert "oecd:cli:G7" not in out
+    assert out["oecd:cli:USA"].to_dict() == {pd.Timestamp("1962-01-01"): 100.1,
+                                             pd.Timestamp("1962-02-01"): 99.5}  # fmt: skip
+    with pytest.raises(DataError, match="USA"):
+        academic.parse_oecd_cli(_cli_csv(tuple(c for c in academic.OECD_CLI_COUNTRIES
+                                               if c != "USA")))  # fmt: skip
+    with pytest.raises(DataError, match="unexpected series"):
+        academic.parse_oecd_cli(_cli_csv(academic.OECD_CLI_COUNTRIES, measure="BCICP"))
+
+
+# Table 9 as pypdf extracts it from the real file (checked 2026-11-23), shortened: the summary
+# page, then the year-by-year page with the stray "2,051" the PDF puts inside the 2013 row
+_T9_SUMMARY = ("Table 9 Fraction of IPOs with Negative Earnings\nYear \nNumber  \nof IPOs \n"
+               "Percentage \nTech Stocks \nPercentage of  \nIPOs with EPS<0 \n"
+               "1980-1989 2,047 1 29% 19%   9.2%   6.8% \n")  # fmt: skip
+_T9_HEAD = ("Year \nNumber  \nof IPOs \n Percentage \nTech Stocks \nPercentage of  \n"
+            "IPOs with EPS<0 \nMean First-day Returns \n")  # fmt: skip
+
+
+def _t9_years(first: int, last: int) -> str:
+    rows = []
+    for y in range(first, last + 1):
+        if y == 2013:
+            rows.append("2013 158 \n2,051 \n 29% 63% 20.2% 21.9% ")
+        else:
+            rows.append(f"{y} 1,071  31% {y % 50 + 10}%   7.1% 16.5% ")
+    return "\n".join(rows) + "\n  1980-2025       9,343  36% 43% 26.7% 13.3% "
+
+
+def test_ritter_table_9_year_rows() -> None:
+    pages = ["contents: Table 9: Fraction of IPOs with Negative Earnings", _T9_SUMMARY,
+             _T9_HEAD + _t9_years(1980, 2025)]  # fmt: skip
+    s = academic.parse_ritter_eps_pages(pages)["ritter:negative_eps_share"]
+    assert s.index[0] == pd.Timestamp("1980-01-01")
+    assert s.index[-1] == pd.Timestamp("2025-01-01")
+    assert s[pd.Timestamp("1980-01-01")] == pytest.approx(0.40)  # 1980 % 50 + 10 = 40%
+    assert s[pd.Timestamp("2013-01-01")] == pytest.approx(0.63)  # not the 29% tech share
+    with pytest.raises(DataError, match="consecutive"):
+        academic.parse_ritter_eps_pages([_T9_HEAD + _t9_years(1981, 2025)])
+    with pytest.raises(DataError, match="found 0"):
+        academic.parse_ritter_eps_pages([_T9_SUMMARY])
+    swapped = _T9_HEAD.replace("Tech Stocks", "X").replace("Mean First", "Tech Stocks")
+    with pytest.raises(DataError, match="new order"):
+        academic.parse_ritter_eps_pages([swapped + _t9_years(1980, 2025)])
+
+
+def test_goyal_kmz_panel_renames_the_predictors() -> None:
+    cols: list[object] = ["yyyymm", "price", *academic.KMZ_COLUMNS]
+    sheet = _sheet([cols, [192601, 1.0, *range(len(academic.KMZ_COLUMNS))],
+                    [192602, 1.0, *[np.nan] * len(academic.KMZ_COLUMNS)]])  # fmt: skip
+    out = academic.parse_goyal_kmz(sheet)
+    assert sorted(out) == sorted(f"goyal:kmz:{n}" for n in academic.KMZ_COLUMNS.values())
+    assert out["goyal:kmz:dp"].to_dict() == {pd.Timestamp("1926-01-01"): 10.0}  # d/p, column 10
+    with pytest.raises(DataError, match="b/m"):
+        academic.parse_goyal_kmz(sheet.drop(columns=cols.index("b/m")))

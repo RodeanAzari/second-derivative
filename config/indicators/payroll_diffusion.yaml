@@ -1,0 +1,43 @@
+# payroll_diffusion: pre-registered 2026-11-23 (phase 2, wave 1 batch 7), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: payroll_diffusion
+name: Private payroll diffusion index, 3-month span
+category: macro
+source:
+  provider: bls
+  series: payroll_diffusion_3m
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 40
+  history_start: '1991-01-01'
+transform:
+  type: level
+scope: market
+sectors: []
+feeds:
+  recession_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'BLS CES Table B-7: the share of private industries adding jobs over 3 months (50 = as many
+  rising as falling). Its lead over recessions and over the payroll total is unverified. Revised with each benchmark and no vintages are stored,
+  so lookahead_risk. History starts 1991, so only 1996-1999 can be tested before 2000.'
+citation: BLS Current Employment Statistics, Table B-7 (diffusion indexes)
+license_note: 'BLS: US government public data.'
+status: phase2
+tier: B
+family: labor
+hypothesis: Job losses spread across industries before a recession; a lower share of industries adding
+  jobs = more Recession risk (sign -1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
