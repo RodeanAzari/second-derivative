@@ -1,0 +1,50 @@
+# oecd_cli_breadth: pre-registered 2026-11-23 (phase 2, wave 1 batch 7), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: oecd_cli_breadth
+name: Share of countries whose OECD leading indicator fell over the month
+category: consumer_global
+source:
+  provider: oecd
+  series: cli:*
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 50
+  history_start: '1955-01-01'
+transform:
+  type: custom
+  function: panel_share_falling
+  params:
+    periods: 1
+    min_members: 6
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'OECD: the CLI is built to anticipate turning points in the business cycle by 6-9 months; a
+  falling CLI in most countries at once marks a global slowdown. Breadth across countries as a US
+  recession or drawdown signal is unverified. 17 countries (8 by 1962, 12 by 1985). The CLIs are
+  re-estimated and filtered (end-point revisions) and only the current vintage is available, so
+  lookahead_risk.'
+citation: OECD Composite Leading Indicators, methodology (OECD Statistics Directorate)
+license_note: 'OECD data: free to use with attribution under the OECD terms and conditions.'
+status: phase2
+tier: B
+family: global_breadth
+hypothesis: A slowdown that spreads abroad hits US earnings and growth; a larger share of countries
+  with a falling leading indicator = more Recession and Correction risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

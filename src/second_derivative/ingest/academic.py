@@ -9,16 +9,18 @@ loudly instead of being guessed at.
 """
 
 import io
+import json
 import re
 import zipfile
 from collections.abc import Callable, Sequence
 
 import numpy as np
 import pandas as pd
+import pypdf
 import requests
 
 from second_derivative.errors import DataError
-from second_derivative.ingest.http import get_bytes
+from second_derivative.ingest.http import get_bytes, post_json
 from second_derivative.ingest.raw import Download
 
 Parsed = dict[str, pd.Series]
@@ -43,6 +45,11 @@ HWI_URL = (
     "https://docs.google.com/spreadsheets/d/1fkMinSHkjTL99-bLZYFldQ8rHtgh8lxd/export?format=xlsx"
 )
 RITTER_URL = "https://site.warrington.ufl.edu/ritter/files/IPOALL.xlsx"
+RITTER_STATS_URL = "https://site.warrington.ufl.edu/ritter/files/IPO-Statistics.pdf"
+BLS_URL = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
+OECD_CLI_URL = (
+    "https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_CLI,4.1/.M.LI...AA...H"
+)
 SF_NEWS_URL = "https://www.frbsf.org/wp-content/uploads/news_sentiment_data.xlsx"
 FCI_G_URL = "https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_public_monthly_1yr.csv"
 SF_MPS_URL = "https://www.frbsf.org/wp-content/uploads/monetary-policy-surprises-data.xlsx"
@@ -381,6 +388,26 @@ def parse_goyal_sheet(sheet: pd.DataFrame, name: str) -> Parsed:
     return out
 
 
+# Kelly-Malamud-Zhou (2024) predictors: the Welch-Goyal monthly set (i/k, quarterly, left out)
+# plus the market return and the bill rate, stored as the panel `goyal:kmz:<name>`.
+KMZ_COLUMNS = {"ret": "ret", "Rfree": "rfree", "dfy": "dfy", "infl": "infl", "svar": "svar",
+               "d/e": "de", "lty": "lty", "tms": "tms", "tbl": "tbl", "dfr": "dfr", "d/p": "dp",
+               "d/y": "dy", "ltr": "ltr", "e/p": "ep", "b/m": "bm", "ntis": "ntis"}  # fmt: skip
+
+
+def parse_goyal_kmz(sheet: pd.DataFrame) -> Parsed:
+    """Return `goyal:kmz:<name>` for the KMZ predictors from the Monthly sheet (dated the
+    month's first day; missing values dropped)."""
+    header = _header(sheet, ["yyyymm", *KMZ_COLUMNS], "goyal:kmz")
+    body = sheet.iloc[1:]
+    dates = _goyal_dates(body.iloc[:, 0], "Monthly")
+    out: Parsed = {}
+    for col, name in KMZ_COLUMNS.items():
+        sid = f"goyal:kmz:{name}"
+        out[sid] = _series(dates, body.iloc[:, header.index(col)].to_numpy(), sid).dropna()
+    return out
+
+
 def fetch_goyal(session: requests.Session) -> list[Download]:
     """Download the predictor workbook."""
     return [Download("goyal", "goyal_welch_zafirov_2025.xlsx", GOYAL_URL,
@@ -392,6 +419,7 @@ def parse_goyal(content: bytes) -> Parsed:
     out: Parsed = {}
     for name in GOYAL_SERIES:
         out.update(parse_goyal_sheet(_read_sheet(content, name), name))
+    out.update(parse_goyal_kmz(_read_sheet(content, "Monthly")))
     return out
 
 
@@ -465,14 +493,45 @@ def _ritter_numbers(column: pd.Series) -> pd.Series:
     return pd.to_numeric(column.where(~missing), errors="raise").reset_index(drop=True)
 
 
+# a year row of Table 9: year, IPO count, (a stray count the PDF sometimes inserts), % tech, % EPS<0
+_RITTER_EPS_ROW = re.compile(r"(?m)^\s*((?:19|20)\d\d)\s+[\d,]+\s+(?:[\d,]+\s+)?\d+%\s+(\d+)%")
+
+
+def parse_ritter_eps_pages(pages: Sequence[str]) -> Parsed:
+    """Return `ritter:negative_eps_share`, the fraction (0-1) of the year's IPOs with negative
+    trailing earnings (Table 9 of Ritter's IPO statistics, year by year from 1980), dated
+    January 1 of the year. `pages` is the text of each PDF page; exactly one page must hold
+    the year-by-year table, with consecutive years."""
+    found = []
+    for text in pages:
+        if "IPOs with EPS<0" not in text or "Tech Stocks" not in text:
+            continue
+        if text.index("Tech Stocks") > text.index("IPOs with EPS<0"):
+            raise DataError("ritter: layout changed: Table 9 columns are in a new order")
+        rows = _RITTER_EPS_ROW.findall(text)
+        if len(rows) >= 20:
+            found.append(rows)
+    if len(found) != 1:
+        raise DataError(f"ritter: expected one year-by-year Table 9 page, found {len(found)}")
+    years = [int(y) for y, _ in found[0]]
+    if years[0] != 1980 or years != list(range(1980, 1980 + len(years))):
+        raise DataError(f"ritter: Table 9 years are not consecutive from 1980: {years}")
+    values = [int(v) / 100 for _, v in found[0]]
+    dates = [pd.Timestamp(year=y, month=1, day=1) for y in years]
+    return {"ritter:negative_eps_share": _series(dates, values, "ritter:negative_eps_share")}
+
+
 def fetch_ritter(session: requests.Session) -> list[Download]:
-    """Download IPOALL.xlsx."""
-    return [Download("ritter", "IPOALL.xlsx", RITTER_URL, get_bytes(session, RITTER_URL))]
+    """Download IPOALL.xlsx and the IPO statistics PDF."""
+    return [Download("ritter", "IPOALL.xlsx", RITTER_URL, get_bytes(session, RITTER_URL)),
+            Download("ritter", "IPO-Statistics.pdf", RITTER_STATS_URL,
+                     get_bytes(session, RITTER_STATS_URL))]  # fmt: skip
 
 
-def parse_ritter(content: bytes) -> Parsed:
-    """Parse the workbook's first sheet."""
-    return parse_ritter_sheet(_read_sheet(content))
+def parse_ritter(content: bytes, stats_pdf: bytes) -> Parsed:
+    """Parse the workbook's first sheet and Table 9 of the statistics PDF."""
+    pages = [p.extract_text() for p in pypdf.PdfReader(io.BytesIO(stats_pdf)).pages]
+    return {**parse_ritter_sheet(_read_sheet(content)), **parse_ritter_eps_pages(pages)}
 
 
 # --- San Francisco Fed daily news sentiment -------------------------------------------------------
@@ -644,6 +703,101 @@ def fetch_dol(session: requests.Session) -> list[Download]:
     return [Download("dol", "ar539.csv", DOL_AR539_URL, get_bytes(session, DOL_AR539_URL))]
 
 
+# --- BLS: private payroll diffusion index -------------------------------------------------------
+
+BLS_SERIES = {"CES0500000022": "payroll_diffusion_3m"}  # total private, 3-month span, SA
+BLS_FIRST_YEAR = 1991
+_BLS_LAST_YEAR = 2200  # a guard: the download loop stops at the first empty window
+
+
+def parse_bls(*contents: bytes) -> Parsed:
+    """Return `bls:<name>` for each series in `BLS_SERIES` (monthly, dated the 1st) from
+    BLS API v1 responses covering consecutive year windows."""
+    values: dict[str, dict[pd.Timestamp, float]] = {sid: {} for sid in BLS_SERIES}
+    for content in contents:
+        doc = json.loads(content)
+        if doc.get("status") != "REQUEST_SUCCEEDED":
+            raise DataError(f"bls: request failed: {doc.get('message')}")
+        for series in doc["Results"]["series"]:
+            if series["seriesID"] not in BLS_SERIES:
+                raise DataError(f"bls: unexpected series {series['seriesID']}")
+            for row in series["data"]:
+                if not re.fullmatch(r"M(0[1-9]|1[0-2])", row["period"]):
+                    continue  # M13 is an annual average
+                day = pd.Timestamp(year=int(row["year"]), month=int(row["period"][1:]), day=1)
+                if day in values[series["seriesID"]]:
+                    raise DataError(f"bls: {series['seriesID']} {day:%Y-%m} appears twice")
+                values[series["seriesID"]][day] = float(row["value"])
+    out: Parsed = {}
+    for code, name in BLS_SERIES.items():
+        if not values[code]:
+            raise DataError(f"bls: no data for {code}")
+        sid = f"bls:{name}"
+        got = pd.Series(values[code]).sort_index()
+        out[sid] = _series(pd.DatetimeIndex(got.index), got.to_numpy(), sid)
+    return out
+
+
+def _bls_window_has_data(content: bytes) -> bool:
+    doc = json.loads(content)
+    return any(s["data"] for s in doc.get("Results", {}).get("series", []))
+
+
+def fetch_bls(session: requests.Session) -> list[Download]:
+    """Download the series in ten-year windows (the v1 API limit, no key needed) from 1991
+    until a window comes back empty."""
+    out: list[Download] = []
+    for start in range(BLS_FIRST_YEAR, _BLS_LAST_YEAR, 10):
+        payload = {"seriesid": list(BLS_SERIES), "startyear": str(start),
+                   "endyear": str(start + 9)}  # fmt: skip
+        content = post_json(session, BLS_URL, payload)
+        if not _bls_window_has_data(content):
+            break
+        out.append(Download("bls", f"ces_diffusion_{start}.json", BLS_URL, content))
+    if not out:
+        raise DataError("bls: no data returned")
+    return out
+
+
+# --- OECD composite leading indicators ------------------------------------------------------------
+
+# the countries with an OECD CLI (aggregates such as G7 and NAFTA left out); a country that
+# disappears from the file is an error, a new one is ignored until it is added here
+OECD_CLI_COUNTRIES = ("AUS", "BRA", "CAN", "CHN", "DEU", "ESP", "FRA", "GBR", "IDN", "IND",
+                      "ITA", "JPN", "KOR", "MEX", "TUR", "USA", "ZAF")  # fmt: skip
+
+
+def parse_oecd_cli(content: bytes) -> Parsed:
+    """Return `oecd:cli:<country>`: the amplitude-adjusted composite leading indicator,
+    monthly, dated the 1st, from the SDMX csv file."""
+    frame = pd.read_csv(io.BytesIO(content), dtype=str)
+    need = ["REF_AREA", "FREQ", "MEASURE", "ADJUSTMENT", "METHODOLOGY", "TIME_PERIOD", "OBS_VALUE"]
+    missing = [c for c in need if c not in frame.columns]
+    if missing:
+        raise DataError(f"oecd: layout changed: columns {missing} missing")
+    keys = frame[["FREQ", "MEASURE", "ADJUSTMENT", "METHODOLOGY"]].drop_duplicates()
+    if keys.shape[0] != 1 or keys.iloc[0].tolist() != ["M", "LI", "AA", "H"]:
+        raise DataError(f"oecd: unexpected series in the file: {keys.to_dict('records')}")
+    absent = sorted(set(OECD_CLI_COUNTRIES) - set(frame["REF_AREA"]))
+    if absent:
+        raise DataError(f"oecd: countries missing from the file: {absent}")
+    out: Parsed = {}
+    for code in OECD_CLI_COUNTRIES:
+        part = frame[frame["REF_AREA"] == code].sort_values("TIME_PERIOD")
+        dates = pd.DatetimeIndex(pd.to_datetime(part["TIME_PERIOD"], format="%Y-%m"))
+        sid = f"oecd:cli:{code}"
+        out[sid] = _series(dates, part["OBS_VALUE"].to_numpy(), sid).dropna()
+    return out
+
+
+def fetch_oecd(session: requests.Session) -> list[Download]:
+    """Download every country's CLI from 1955 in one SDMX request (the API allows few calls
+    an hour)."""
+    params = {"startPeriod": "1955-01", "dimensionAtObservation": "AllDimensions",
+              "format": "csvfile"}  # fmt: skip
+    return [Download("oecd", "cli.csv", OECD_CLI_URL, get_bytes(session, OECD_CLI_URL, params))]
+
+
 # Each source: how to download its files and how to parse their contents, in download order.
 SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[..., Parsed]]] = {
     "iacoviello": (fetch_iacoviello, parse_iacoviello),
@@ -661,4 +815,6 @@ SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[
     "eia": (fetch_eia, parse_eia),
     "noaa": (fetch_noaa, parse_noaa),
     "dol": (fetch_dol, parse_ar539),
+    "bls": (fetch_bls, parse_bls),
+    "oecd": (fetch_oecd, parse_oecd_cli),
 }

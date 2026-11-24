@@ -1,0 +1,58 @@
+# complexity_timing: pre-registered 2026-11-23 (phase 2, wave 1 batch 7), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: complexity_timing
+name: Kelly-Malamud-Zhou random-feature market-timing forecast
+category: valuation
+source:
+  provider: goyal
+  series: kmz:*
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 50
+  history_start: '1926-12-01'
+transform:
+  type: custom
+  function: rff_timing
+  params:
+    window: 12
+    features: 12000
+    gamma: 2.0
+    ridge: 1000.0
+    sets: 20
+    seed: 20261123
+    min_months: 36
+scope: market
+sectors: []
+feeds:
+  correction_risk: -1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: 'Kelly, Malamud & Zhou (2024): a ridge regression on 12,000 random Fourier features of 15
+  predictors (14 Welch-Goyal variables and the lagged market return), refitted on the last 12 months
+  with heavy shrinkage (z = 1000), times the market out of sample 1930-2020 better than linear models
+  (Sharpe ratio 0.47 vs the market''s, alpha t about 2.5). Nagel (2025) argues the forecast is close to
+  a volatility-scaled average of the last 12 returns (momentum). Built as in the paper (gamma 2,
+  expanding predictor scaling after 36 months, features scaled in each window), averaged over 20
+  seeded weight draws instead of 1,000. It forecasts next month''s return, not a 12-month drawdown.
+  The Goyal file is updated yearly, so live use needs the predictors rebuilt from their sources.'
+citation: 'Kelly, Malamud & Zhou, The Virtue of Complexity in Return Prediction, JF 79(1) 2024; Nagel, Seemingly Virtuous Complexity in Return Prediction, 2025'
+license_note: 'Goyal-Welch-Zafirov data (Google Drive): no terms of use stated; cite the papers; confirm
+  before any public use (§14).'
+status: phase2
+tier: B
+family: ml_timing
+hypothesis: A low forecast return from the complex timing model marks poor conditions ahead; a lower
+  forecast = more Correction risk (sign -1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
