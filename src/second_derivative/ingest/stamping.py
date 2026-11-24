@@ -100,8 +100,9 @@ def snapshot_rows(
         if stored_time[period] >= downloaded_at:
             raise DataError(f"{series_id} {period:%Y-%m-%d}: download is older than stored row")
         revised += 1
-        vintage = downloaded_at.astimezone(NEW_YORK).date()
-        rows.append(_row(series_id, source, period, downloaded_at, float(value), vintage))
+        # New York time, like the new periods' stamps: one frame must not mix time zones
+        at = downloaded_at.astimezone(NEW_YORK)
+        rows.append(_row(series_id, source, period, at, float(value), at.date()))
     missing = len(set(stored_value) - set(clean.index))
     frame = pd.DataFrame(rows) if rows else _empty()
     return SnapshotResult(frame, new, revised, not_due, missing)

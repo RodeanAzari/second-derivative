@@ -77,12 +77,16 @@ def _keep(ctx: Context, download: Download) -> bytes:
 
 
 def _ingest_fred(ctx: Context, cfg: DatasetConfig, result: DatasetResult) -> None:
-    pages = [_keep(ctx, page) for page in fred.fetch(ctx.session, cfg.dataset, ctx.fred_api_key)]
-    series_id = f"fred:{cfg.dataset}"
-    rows = alfred_rows(series_id, fred.parse(pages), cfg.lag_days)
-    result.series = 1
-    result.new_periods = int(rows["period_date"].nunique()) if not rows.empty else 0
-    result.rows_written = write_observations(ctx.con, rows, ctx.downloaded_at)
+    """One FRED series, or each member of a FRED panel (`fred:<dataset>:<member>`)."""
+    pairs = [(m, f"fred:{cfg.dataset}:{m}") for m in cfg.members] or [
+        (cfg.dataset, f"fred:{cfg.dataset}")
+    ]
+    for fred_id, series_id in pairs:
+        pages = [_keep(ctx, p) for p in fred.fetch(ctx.session, fred_id, ctx.fred_api_key)]
+        rows = alfred_rows(series_id, fred.parse(pages), cfg.lag_days)
+        result.series += 1
+        result.new_periods += int(rows["period_date"].nunique()) if not rows.empty else 0
+        result.rows_written += write_observations(ctx.con, rows, ctx.downloaded_at)
 
 
 def _run_dataset(ctx: Context, cfg: DatasetConfig, cache: dict[str, files.Parsed]) -> DatasetResult:

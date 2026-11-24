@@ -256,3 +256,69 @@ def test_sf_news_and_fci_g() -> None:
     assert s.to_dict() == {pd.Timestamp("1990-01-31"): 0.03, pd.Timestamp("1990-02-28"): 0.002}
     with pytest.raises(DataError, match="layout"):
         academic.parse_fci_g(b"date,FCI-G Index (three-year lookback)\n1990-01-31,0.1\n")
+
+
+# --- batch 6 ----------------------------------------------------------------------------------
+
+
+def test_pink_sheet_gold_by_month_code() -> None:
+    sheet = _sheet([["World Bank", None, None], [None, None, None], [None, None, None],
+                    ["Updated", None, None], [None, "Crude oil", "Gold"],
+                    [None, "($/bbl)", "($/troy oz)"], ["1960M01", 1.63, 35.27],
+                    ["1960M02", 1.63, 35.27], ["2025M12", 60.0, 4309.23]])  # fmt: skip
+    s = academic.parse_pink_sheet(sheet)["worldbank:gold"]
+    assert s.index.tolist() == [pd.Timestamp("1960-01-01"), pd.Timestamp("1960-02-01"),
+                                pd.Timestamp("2025-12-01")]  # fmt: skip
+    assert s.iloc[-1] == 4309.23
+    moved = sheet.copy()
+    moved.iloc[4, 2] = "Silver"
+    with pytest.raises(DataError, match="Gold"):
+        academic.parse_pink_sheet(moved)
+
+
+def test_eia_months_dated_on_the_first() -> None:
+    sheet = _sheet([["Back to Contents", "Data 1: ..."], ["Sourcekey", "MDIUPUS2"],
+                    ["Date", "U.S. Product Supplied ..."],
+                    [pd.Timestamp("1945-01-15"), 808],
+                    [pd.Timestamp("1945-02-15"), 810]])  # fmt: skip
+    s = academic.parse_eia_sheet(sheet)["eia:distillate_supplied"]
+    assert s.to_dict() == {pd.Timestamp("1945-01-01"): 808.0, pd.Timestamp("1945-02-01"): 810.0}
+    wrong = sheet.copy()
+    wrong.iloc[1, 1] = "MGFUPUS2"
+    with pytest.raises(DataError, match="MDIUPUS2"):
+        academic.parse_eia_sheet(wrong)
+
+
+def test_noaa_mean_temperature_in_degrees() -> None:
+    csv = (b'"STATION","DATE","TMAX","TMIN","PRCP"\n'
+           b'"USW00094728","1869-01-01","-17","-56","0"\n'
+           b'"USW00094728","1869-01-02","100",,"0"\n')  # fmt: skip
+    s = academic.parse_noaa(csv)["noaa:central_park_tmean"]
+    assert s.iloc[0] == pytest.approx(-3.65)  # tenths of a degree
+    assert np.isnan(s.iloc[1])
+    with pytest.raises(DataError, match="layout"):
+        academic.parse_noaa(b'"STATION","DATE","TAVG"\n"X","1869-01-01","1"\n')
+
+
+def test_ar539_states_by_reflected_week() -> None:
+    lines = ['"st","rptdate","c1","c2","c3","c8"']
+    for st in (*academic.DOL_STATES, "PR"):
+        lines += [
+            f'"{st}","1986-02-15",6,1986-02-08,100,9',
+            f'"{st}","1986-02-22",7,1986-02-15,120,9',
+        ]
+    out = academic.parse_ar539("\n".join(lines).encode())
+    assert len(out) == 51
+    assert "dol:ar539:PR" not in out
+    assert out["dol:ar539:NY"].to_dict() == {pd.Timestamp("1986-02-08"): 100.0,
+                                             pd.Timestamp("1986-02-15"): 120.0}  # fmt: skip
+    few = "\n".join(line for line in lines if not line.startswith('"WY"'))
+    with pytest.raises(DataError, match="WY"):
+        academic.parse_ar539(few.encode())
+
+
+def test_mps_monthly_sheet() -> None:
+    sheet = _sheet([["Year", "Month", "MPS", "MPS_ORTH"], [1988, 2, 0.012, -0.018],
+                    [2023, 12, -0.082, -0.044]])  # fmt: skip
+    s = academic.parse_mps_sheet(sheet)["frbsf:mps"]
+    assert s.to_dict() == {pd.Timestamp("1988-02-01"): 0.012, pd.Timestamp("2023-12-01"): -0.082}

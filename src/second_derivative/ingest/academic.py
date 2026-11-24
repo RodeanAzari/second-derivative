@@ -45,6 +45,17 @@ HWI_URL = (
 RITTER_URL = "https://site.warrington.ufl.edu/ritter/files/IPOALL.xlsx"
 SF_NEWS_URL = "https://www.frbsf.org/wp-content/uploads/news_sentiment_data.xlsx"
 FCI_G_URL = "https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_public_monthly_1yr.csv"
+SF_MPS_URL = "https://www.frbsf.org/wp-content/uploads/monetary-policy-surprises-data.xlsx"
+WB_PAGE = "https://www.worldbank.org/en/research/commodity-markets"
+EIA_DISTILLATE_URL = "https://www.eia.gov/dnav/pet/hist_xls/MDIUPUS2m.xls"
+NOAA_CP_URL = (
+    "https://www.ncei.noaa.gov/data/global-historical-climatology-network-daily/access/"
+    "USW00094728.csv"
+)
+DOL_AR539_URL = "https://oui.doleta.gov/unemploy/csv/ar539.csv"
+_WB_HREF = re.compile(
+    r'href="(https://thedocs\.worldbank\.org/[^"]*CMO-Historical-Data-Monthly\.xlsx)"'
+)
 JLN_PAGE = "https://www.sydneyludvigson.com/macro-and-financial-uncertainty-indexes"
 GSW_URL = "https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv"
 KP_URL = "https://kp.gfz-potsdam.de/app/files/Kp_ap_since_1932.txt"
@@ -473,15 +484,28 @@ def parse_sf_news_sheet(sheet: pd.DataFrame) -> Parsed:
     return {sid: _dated_column(sheet, "date", "News Sentiment", sid)}
 
 
+MPS_SHEET = "Monthly (update 2023)"
+
+
+def parse_mps_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `frbsf:mps`, Bauer and Swanson's monetary policy surprise summed over each
+    month's FOMC announcements (percentage points; positive = hawkish), from 1988-02."""
+    return {"frbsf:mps": _year_month_column(sheet, "MPS", "frbsf:mps")}
+
+
 def fetch_frbsf(session: requests.Session) -> list[Download]:
-    """Download the news sentiment workbook."""
-    return [Download("frbsf", "news_sentiment_data.xlsx", SF_NEWS_URL,
-                     get_bytes(session, SF_NEWS_URL))]  # fmt: skip
+    """Download the news sentiment and monetary policy surprise workbooks."""
+    return [
+        Download("frbsf", "news_sentiment_data.xlsx", SF_NEWS_URL, get_bytes(session, SF_NEWS_URL)),
+        Download("frbsf", "monetary-policy-surprises-data.xlsx", SF_MPS_URL,
+                 get_bytes(session, SF_MPS_URL)),
+    ]  # fmt: skip
 
 
-def parse_frbsf(content: bytes) -> Parsed:
-    """Parse the "Data" sheet."""
-    return parse_sf_news_sheet(_read_sheet(content, "Data"))
+def parse_frbsf(news: bytes, mps: bytes) -> Parsed:
+    """Parse the news sentiment "Data" sheet and the monthly surprise sheet."""
+    return {**parse_sf_news_sheet(_read_sheet(news, "Data")),
+            **parse_mps_sheet(_read_sheet(mps, MPS_SHEET))}  # fmt: skip
 
 
 # --- Federal Reserve FCI-G ------------------------------------------------------------------------
@@ -507,6 +531,119 @@ def fetch_fed_fci(session: requests.Session) -> list[Download]:
                      get_bytes(session, FCI_G_URL))]  # fmt: skip
 
 
+# --- World Bank Pink Sheet: gold ----------------------------------------------------------------
+
+
+def parse_pink_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `worldbank:gold` ($/troy oz, monthly average from 1960) from "Monthly Prices":
+    commodity names on row 5, dates as 1960M01 in the first column."""
+    sid = "worldbank:gold"
+    names = [str(v).strip() for v in sheet.iloc[4]]
+    if "Gold" not in names:
+        raise DataError(f"{sid}: layout changed: no 'Gold' column on row 5")
+    codes = sheet.iloc[:, 0].astype(str).str.strip()
+    rows = codes.str.fullmatch(r"\d{4}M\d{2}").to_numpy()
+    dates = pd.to_datetime(codes[rows], format="%YM%m")
+    values = pd.to_numeric(sheet.iloc[:, names.index("Gold")][rows], errors="coerce")
+    return {sid: _series(pd.DatetimeIndex(dates), values.to_numpy(), sid)}
+
+
+def fetch_worldbank(session: requests.Session) -> list[Download]:
+    """Find the current Pink Sheet link (its address changes each year) and download it."""
+    page = get_bytes(session, WB_PAGE).decode("utf-8", errors="replace")
+    match = _WB_HREF.search(page)
+    if match is None:
+        raise DataError(f"worldbank: no CMO-Historical-Data-Monthly.xlsx link on {WB_PAGE}")
+    url = match.group(1)
+    return [Download("worldbank", "CMO-Historical-Data-Monthly.xlsx", url, get_bytes(session, url))]
+
+
+def parse_worldbank(content: bytes) -> Parsed:
+    """Parse the "Monthly Prices" sheet."""
+    return parse_pink_sheet(_read_sheet(content, "Monthly Prices"))
+
+
+# --- EIA: distillate fuel product supplied ------------------------------------------------------
+
+
+def parse_eia_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `eia:distillate_supplied` (thousand barrels a day, monthly from 1945), dated the
+    month's first day (the file dates months on the 15th)."""
+    sid = "eia:distillate_supplied"
+    first = [str(v).strip() for v in sheet.iloc[:, 0]]
+    if "Sourcekey" not in first or sheet.iloc[first.index("Sourcekey"), 1] != "MDIUPUS2":
+        raise DataError(f"{sid}: layout changed: Sourcekey MDIUPUS2 not found")
+    if "Date" not in first:
+        raise DataError(f"{sid}: layout changed: no 'Date' header row")
+    body = sheet.iloc[first.index("Date") + 1 :, :2]
+    dates = pd.DatetimeIndex(pd.to_datetime(body.iloc[:, 0])).to_period("M").to_timestamp()
+    return {sid: _series(dates, body.iloc[:, 1].to_numpy(), sid)}
+
+
+def fetch_eia(session: requests.Session) -> list[Download]:
+    """Download the monthly distillate product supplied history."""
+    return [Download("eia", "MDIUPUS2m.xls", EIA_DISTILLATE_URL,
+                     get_bytes(session, EIA_DISTILLATE_URL))]  # fmt: skip
+
+
+def parse_eia(content: bytes) -> Parsed:
+    """Parse the "Data 1" sheet."""
+    return parse_eia_sheet(_read_sheet(content, "Data 1"))
+
+
+# --- NOAA: New York Central Park daily temperature ------------------------------------------------
+
+
+def parse_noaa(content: bytes) -> Parsed:
+    """Return `noaa:central_park_tmean`, the daily mean of the maximum and minimum temperature
+    (degrees C) at Central Park (GHCN-Daily USW00094728; the file gives tenths of a degree).
+    A day missing either is missing."""
+    frame = pd.read_csv(io.BytesIO(content), usecols=lambda c: c in {"DATE", "TMAX", "TMIN"},
+                        dtype={"DATE": str}, low_memory=False)  # fmt: skip
+    if set(frame.columns) != {"DATE", "TMAX", "TMIN"}:
+        raise DataError(f"noaa: layout changed: columns {list(frame.columns)}")
+    dates = pd.DatetimeIndex(pd.to_datetime(frame["DATE"], format="%Y-%m-%d"))
+    mean = (pd.to_numeric(frame["TMAX"]) + pd.to_numeric(frame["TMIN"])) / 20.0
+    return {"noaa:central_park_tmean": _series(dates, mean.to_numpy(), "noaa:central_park_tmean")}
+
+
+def fetch_noaa(session: requests.Session) -> list[Download]:
+    """Download the Central Park station file."""
+    return [Download("noaa", "USW00094728.csv", NOAA_CP_URL, get_bytes(session, NOAA_CP_URL))]
+
+
+# --- Department of Labor: weekly initial claims by state (ETA 539) -------------------------------
+
+DOL_STATES = (
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA",
+    "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM",
+    "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA",
+    "WV", "WI", "WY",
+)  # fmt: skip
+
+
+def parse_ar539(content: bytes) -> Parsed:
+    """Return `dol:ar539:<state>`, weekly state UI initial claims (column c3) by the week they
+    reflect (c2, a Saturday), for the 50 states and DC (Puerto Rico and the Virgin Islands
+    left out). Summed over states they match the national not-seasonally-adjusted count to
+    within a few percent."""
+    frame = pd.read_csv(io.BytesIO(content), usecols=["st", "c2", "c3"], dtype={"st": str})
+    missing = sorted(set(DOL_STATES) - set(frame["st"]))
+    if missing:
+        raise DataError(f"dol: states missing from ar539: {missing}")
+    out: Parsed = {}
+    for st, part in frame[frame["st"].isin(DOL_STATES)].groupby("st"):
+        sid = f"dol:ar539:{st}"
+        dates = pd.DatetimeIndex(pd.to_datetime(part["c2"], format="%Y-%m-%d"))
+        out[sid] = _series(dates, part["c3"].to_numpy(), sid)
+    return out
+
+
+def fetch_dol(session: requests.Session) -> list[Download]:
+    """Download the ETA 539 file."""
+    return [Download("dol", "ar539.csv", DOL_AR539_URL, get_bytes(session, DOL_AR539_URL))]
+
+
 # Each source: how to download its files and how to parse their contents, in download order.
 SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[..., Parsed]]] = {
     "iacoviello": (fetch_iacoviello, parse_iacoviello),
@@ -520,4 +657,8 @@ SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[
     "ritter": (fetch_ritter, parse_ritter),
     "frbsf": (fetch_frbsf, parse_frbsf),
     "fed_fci": (fetch_fed_fci, parse_fci_g),
+    "worldbank": (fetch_worldbank, parse_worldbank),
+    "eia": (fetch_eia, parse_eia),
+    "noaa": (fetch_noaa, parse_noaa),
+    "dol": (fetch_dol, parse_ar539),
 }

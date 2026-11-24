@@ -1,0 +1,50 @@
+# overnight_vs_intraday_returns: pre-registered 2026-11-23 (phase 2, wave 1 batch 6), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: overnight_vs_intraday_returns
+name: S&P 500 overnight minus intraday return, 20-day sum
+category: sentiment
+source:
+  provider: prices
+  series: ^GSPC
+  frequency: daily
+  vintages: false
+  publication_lag_days: 0
+  history_start: '1972-01-03'
+transform:
+  type: custom
+  function: overnight_minus_intraday
+  params:
+    days: 20
+    start: '1972-01-01'
+  others:
+  - provider: prices
+    series: ^GSPC:open
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Lou, Polk & Skouras (2019) study overnight and intraday returns in the cross-section; aggregate
+  use is unverified. Index opening prints are stale (stocks not yet traded), which inflates measured overnight
+  returns; Yahoo's S&P 500 opens are used from 1972, when the readiness check finds daily high above low
+  on 99% of days.
+citation: 'Lou, Polk & Skouras, A Tug of War: Overnight Versus Intraday Expected Returns, JFE 134(1) 2019'
+license_note: 'Yahoo prices: prototype only (§0 decision 3).'
+status: phase2
+tier: C
+family: intraday
+hypothesis: When gains come overnight and the day session sells, retail or foreign demand is meeting institutional
+  selling; overnight dominating = more Correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

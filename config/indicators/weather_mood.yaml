@@ -1,0 +1,47 @@
+# weather_mood: pre-registered 2026-11-23 (phase 2, wave 1 batch 6), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: weather_mood
+name: New York temperature anomaly, 5-day average
+category: sentiment
+source:
+  provider: noaa
+  series: central_park_tmean
+  frequency: daily
+  vintages: false
+  publication_lag_days: 2
+  history_start: '1869-01-01'
+transform:
+  type: custom
+  function: temperature_anomaly
+  params:
+    years: 30
+    days: 5
+scope: market
+sectors: []
+feeds:
+  correction_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 7
+lookahead_risk: false
+evidence: 'Cao & Wei (2005): lower temperature goes with higher returns across markets. Hirshleifer &
+  Shumway (2003) used morning sunshine, but Central Park''s cloud and sunshine records stop around 1980,
+  so temperature is used: the daily mean of the high and low minus the same month''s mean over the previous
+  30 years. A 12-month target is much longer than the effect.'
+citation: 'Cao & Wei, Stock market returns: A note on temperature anomaly, JBF 29(6) 2005'
+license_note: 'NOAA GHCN-Daily: public data.'
+status: phase2
+tier: C
+family: mood
+hypothesis: Warm weather breeds apathy and cold weather aggression in risk-taking; a warmer than usual
+  week = more Correction risk (sign +1).
+combination: null
+primary_target:
+  score: correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

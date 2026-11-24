@@ -1,0 +1,47 @@
+# state_diffusion: pre-registered 2026-11-23 (phase 2, wave 1 batch 6), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: state_diffusion
+name: Share of states whose coincident index fell over 3 months
+category: macro
+source:
+  provider: fred
+  series: STATE_PHCI:*
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 35
+  history_start: '1979-01-01'
+transform:
+  type: custom
+  function: panel_share_falling
+  params:
+    periods: 3
+    min_members: 40
+scope: market
+sectors: []
+feeds:
+  recession_risk: 1
+sector_feeds: {}
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: true
+evidence: 'Philadelphia Fed (Research Rap 2008) and St. Louis Fed (2023): the share of states in decline
+  rises before and during national recessions. The state indexes are model-based and re-estimated monthly;
+  ALFRED vintages start in 2008 (lookahead_risk).'
+citation: Philadelphia Fed, state coincident indexes; St. Louis Fed On the Economy, January 2023
+license_note: 'FRED: public data; cite the source agency.'
+status: phase2
+tier: B
+family: regional
+hypothesis: Recessions spread across states; a larger share of states with a falling coincident index
+  = more Recession risk (sign +1).
+combination: null
+primary_target:
+  score: recession_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
