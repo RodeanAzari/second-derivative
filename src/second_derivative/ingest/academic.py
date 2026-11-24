@@ -13,6 +13,7 @@ import json
 import re
 import zipfile
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -798,6 +799,55 @@ def fetch_oecd(session: requests.Session) -> list[Download]:
     return [Download("oecd", "cli.csv", OECD_CLI_URL, get_bytes(session, OECD_CLI_URL, params))]
 
 
+# --- Super Bowl results (a negative control, spec/08 §8.4 tier N) ----------------------------
+
+SUPER_BOWL_PATH = Path("config/super_bowl.csv")
+SUPER_BOWL_SOURCE = (
+    "https://en.wikipedia.org/w/index.php?title=List_of_Super_Bowl_champions&oldid=1381077570"
+)
+# Koppett's rule: a win by a franchise from the original AFL "predicts" a down year. The ten
+# AFL franchises by nickname (the Oilers became the Titans); every other nickname is an NFL
+# franchise (including the pre-merger NFL teams moved to the AFC in 1970).
+AFL_NICKNAMES = frozenset({"Bills", "Bengals", "Broncos", "Chargers", "Chiefs", "Dolphins",
+                           "Jets", "Oilers", "Patriots", "Raiders", "Titans"})  # fmt: skip
+NFL_NICKNAMES = frozenset({"49ers", "Bears", "Browns", "Buccaneers", "Cardinals", "Colts",
+                           "Commanders", "Cowboys", "Eagles", "Falcons", "Giants", "Jaguars",
+                           "Lions", "Packers", "Panthers", "Rams", "Ravens", "Redskins",
+                           "Saints", "Seahawks", "Steelers", "Texans", "Vikings"})  # fmt: skip
+
+
+def fetch_super_bowl(session: requests.Session) -> list[Download]:
+    """Return the committed results file (`config/super_bowl.csv`, copied from the Wikipedia
+    revision in `SUPER_BOWL_SOURCE`); one row is added after each game. No download."""
+    del session  # the file is in the repository
+    return [Download("sports", "super_bowl.csv", SUPER_BOWL_SOURCE, SUPER_BOWL_PATH.read_bytes())]
+
+
+def parse_super_bowl(content: bytes) -> Parsed:
+    """Return `sports:super_bowl`: 1.0 when the game was won by an original-AFL franchise, else
+    0.0, dated the day of the game. Dates must rise strictly, both teams must have a known
+    nickname and the winner must differ from the loser."""
+    sid = "sports:super_bowl"
+    frame = pd.read_csv(io.BytesIO(content), dtype=str)
+    if list(frame.columns) != ["game", "date", "winner", "loser"]:
+        raise DataError(f"{sid}: expected columns game,date,winner,loser")
+    if frame.empty or frame.isna().any().any():
+        raise DataError(f"{sid}: empty file or a blank cell")
+    dates = pd.DatetimeIndex(pd.to_datetime(frame["date"], format="%Y-%m-%d"))
+    if not dates.is_monotonic_increasing or not dates.is_unique:
+        raise DataError(f"{sid}: game dates must rise strictly")
+    values = []
+    for winner, loser in zip(frame["winner"], frame["loser"], strict=True):
+        nick = [t.rsplit(" ", 1)[-1] for t in (winner, loser)]
+        unknown = [n for n in nick if n not in AFL_NICKNAMES | NFL_NICKNAMES]
+        if unknown:
+            raise DataError(f"{sid}: unknown team nickname {unknown[0]!r}")
+        if winner == loser:
+            raise DataError(f"{sid}: {winner} cannot beat itself")
+        values.append(1.0 if nick[0] in AFL_NICKNAMES else 0.0)
+    return {sid: pd.Series(values, index=dates, dtype="float64", name=sid)}
+
+
 # Each source: how to download its files and how to parse their contents, in download order.
 SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[..., Parsed]]] = {
     "iacoviello": (fetch_iacoviello, parse_iacoviello),
@@ -817,4 +867,5 @@ SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[
     "dol": (fetch_dol, parse_ar539),
     "bls": (fetch_bls, parse_bls),
     "oecd": (fetch_oecd, parse_oecd_cli),
+    "sports": (fetch_super_bowl, parse_super_bowl),
 }

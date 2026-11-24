@@ -1,0 +1,61 @@
+game,date,winner,loser
+I,1967-01-15,Green Bay Packers,Kansas City Chiefs
+II,1968-01-14,Green Bay Packers,Oakland Raiders
+III,1969-01-12,New York Jets,Baltimore Colts
+IV,1970-01-11,Kansas City Chiefs,Minnesota Vikings
+V,1971-01-17,Baltimore Colts,Dallas Cowboys
+VI,1972-01-16,Dallas Cowboys,Miami Dolphins
+VII,1973-01-14,Miami Dolphins,Washington Redskins
+VIII,1974-01-13,Miami Dolphins,Minnesota Vikings
+IX,1975-01-12,Pittsburgh Steelers,Minnesota Vikings
+X,1976-01-18,Pittsburgh Steelers,Dallas Cowboys
+XI,1977-01-09,Oakland Raiders,Minnesota Vikings
+XII,1978-01-15,Dallas Cowboys,Denver Broncos
+XIII,1979-01-21,Pittsburgh Steelers,Dallas Cowboys
+XIV,1980-01-20,Pittsburgh Steelers,Los Angeles Rams
+XV,1981-01-25,Oakland Raiders,Philadelphia Eagles
+XVI,1982-01-24,San Francisco 49ers,Cincinnati Bengals
+XVII,1983-01-30,Washington Redskins,Miami Dolphins
+XVIII,1984-01-22,Los Angeles Raiders,Washington Redskins
+XIX,1985-01-20,San Francisco 49ers,Miami Dolphins
+XX,1986-01-26,Chicago Bears,New England Patriots
+XXI,1987-01-25,New York Giants,Denver Broncos
+XXII,1988-01-31,Washington Redskins,Denver Broncos
+XXIII,1989-01-22,San Francisco 49ers,Cincinnati Bengals
+XXIV,1990-01-28,San Francisco 49ers,Denver Broncos
+XXV,1991-01-27,New York Giants,Buffalo Bills
+XXVI,1992-01-26,Washington Redskins,Buffalo Bills
+XXVII,1993-01-31,Dallas Cowboys,Buffalo Bills
+XXVIII,1994-01-30,Dallas Cowboys,Buffalo Bills
+XXIX,1995-01-29,San Francisco 49ers,San Diego Chargers
+XXX,1996-01-28,Dallas Cowboys,Pittsburgh Steelers
+XXXI,1997-01-26,Green Bay Packers,New England Patriots
+XXXII,1998-01-25,Denver Broncos,Green Bay Packers
+XXXIII,1999-01-31,Denver Broncos,Atlanta Falcons
+XXXIV,2000-01-30,St. Louis Rams,Tennessee Titans
+XXXV,2001-01-28,Baltimore Ravens,New York Giants
+XXXVI,2002-02-03,New England Patriots,St. Louis Rams
+XXXVII,2003-01-26,Tampa Bay Buccaneers,Oakland Raiders
+XXXVIII,2004-02-01,New England Patriots,Carolina Panthers
+XXXIX,2005-02-06,New England Patriots,Philadelphia Eagles
+XL,2006-02-05,Pittsburgh Steelers,Seattle Seahawks
+XLI,2007-02-04,Indianapolis Colts,Chicago Bears
+XLII,2008-02-03,New York Giants,New England Patriots
+XLIII,2009-02-01,Pittsburgh Steelers,Arizona Cardinals
+XLIV,2010-02-07,New Orleans Saints,Indianapolis Colts
+XLV,2011-02-06,Green Bay Packers,Pittsburgh Steelers
+XLVI,2012-02-05,New York Giants,New England Patriots
+XLVII,2013-02-03,Baltimore Ravens,San Francisco 49ers
+XLVIII,2014-02-02,Seattle Seahawks,Denver Broncos
+XLIX,2015-02-01,New England Patriots,Seattle Seahawks
+50,2016-02-07,Denver Broncos,Carolina Panthers
+LI,2017-02-05,New England Patriots,Atlanta Falcons
+LII,2018-02-04,Philadelphia Eagles,New England Patriots
+LIII,2019-02-03,New England Patriots,Los Angeles Rams
+LIV,2020-02-02,Kansas City Chiefs,San Francisco 49ers
+LV,2021-02-07,Tampa Bay Buccaneers,Kansas City Chiefs
+LVI,2022-02-13,Los Angeles Rams,Cincinnati Bengals
+LVII,2023-02-12,Kansas City Chiefs,Philadelphia Eagles
+LVIII,2024-02-11,Kansas City Chiefs,San Francisco 49ers
+LIX,2025-02-09,Philadelphia Eagles,Kansas City Chiefs
+LX,2026-02-08,Seattle Seahawks,New England Patriots

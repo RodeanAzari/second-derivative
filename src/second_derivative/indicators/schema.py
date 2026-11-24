@@ -42,7 +42,7 @@ Provider = Literal[
     "fred", "alfred", "fed_ebp", "shiller", "finra", "cftc", "aaii", "naaim", "ici", "french",
     "prices", "cboe", "sec", "manual", "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw",
     "gfz", "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
-    "bls", "oecd",
+    "bls", "oecd", "sports",
 ]  # fmt: skip
 Sign = Literal[1, -1]
 
@@ -222,8 +222,8 @@ class IndicatorSpec(_Strict):
     evidence: str = Field(min_length=1)
     citation: str = Field(min_length=1)
     license_note: str = ""
-    status: Literal["mvp", "phase2", "experimental", "paid"]
-    tier: Literal["A", "B", "C", "P", "M"]
+    status: Literal["mvp", "phase2", "experimental", "paid", "control"]
+    tier: Literal["A", "B", "C", "P", "M", "N"]  # N: negative control, never weighted
     family: str = Field(min_length=1)
     hypothesis: str = Field(min_length=1)
     combination: Combination | None = None
@@ -241,6 +241,8 @@ class IndicatorSpec(_Strict):
             raise ValueError("only sector_specific indicators list sectors")
         if (self.tier == "P") != (self.combination is not None):
             raise ValueError("tier P indicators, and only they, need a combination")
+        if (self.tier == "N") != (self.status == "control"):
+            raise ValueError("tier N (negative controls), and only it, has status control")
         if self.source.series.endswith(PANEL_SUFFIX) and (
             self.transform.type != "custom" or self.source.minus is not None
         ):

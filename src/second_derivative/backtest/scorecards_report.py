@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime
 
 import pandas as pd
+from scipy import stats
 
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.validation import scorecard as sc
@@ -63,8 +64,11 @@ def build_report(
     surrogates_by_tier: Mapping[str, int] | None = None,
 ) -> str:
     """Return the report text; `frame` is `scorecard.finish` output, `paths` how each
-    indicator's weekly feature was computed."""
+    indicator's weekly feature was computed. Controls (`control` set) get their own section
+    and are left out of every other table."""
     libs = ", ".join(f"{k} {v}" for k, v in library_versions().items())
+    controls = frame[frame.control != ""]
+    frame = frame[frame.control == ""]
     tested = frame[frame.status == "tested"]
     lines = [
         "# Training scorecards v1 (phase 1 step 10)",
@@ -177,6 +181,7 @@ def build_report(
               "| Tier | Indicator | Score | Why |", "|---|---|---|---|"]  # fmt: skip
     for _, r in tested[tested.grade == "U"].sort_values(["tier", "indicator"]).iterrows():
         lines.append(f"| {r.tier} | {r.indicator} | {r.score} | {r.gates or 'score below 25'} |")
+    lines += controls_section(controls)
     lines += ["", "## How each feature was computed", "",
               "Computed once and read week by week (checked against the live path on sampled "
               "weeks every run) where no input is revised and all share one publication delay; "
@@ -203,6 +208,77 @@ def build_report(
         "separate episodes.",
     ]
     return "\n".join(lines) + "\n"
+
+
+CONTROL_KINDS = (
+    ("placebo_random_walk", "random walk"),
+    ("placebo_shuffled_dates", "real indicator, weeks shuffled in 2-year blocks"),
+    ("placebo_lagged_24m", "real indicator lagged 24 months"),
+)
+NOMINAL = 0.05  # the share of negative controls expected below p 0.05 by chance
+
+
+def control_kind(name: str) -> str:
+    """Return a control's kind from its name; tier N indicators with a YAML are folklore."""
+    for prefix, kind in CONTROL_KINDS:
+        if name.startswith(prefix):
+            return kind
+    return "folklore indicator (tier N)" if not name.startswith("control_") else name
+
+
+def controls_section(controls: pd.DataFrame) -> list[str]:
+    """Return the controls section (spec/10 §10c.5 M6): negative controls must not pass the
+    hurdle and their share below p 0.05 should be near 5% (flagged above the binomial 99%
+    bound); positive controls must pass."""
+    if controls.empty:
+        return []
+    neg = controls[(controls.control == "negative") & (controls.status == "tested")]
+    pos = controls[controls.control == "positive"]
+    lines = ["", "## Controls (spec/10 §10c.5 M6)", "",
+             "Scored exactly like the indicators, as tier N, with tier A's hurdle (the loosest) "
+             "and Benjamini-Hochberg within the negative and the positive family separately. "
+             "Never used in a score.", ""]  # fmt: skip
+    if not neg.empty:
+        n = len(neg)
+        low = int((neg.p_hurdle < NOMINAL).sum())
+        bound = int(stats.binom.ppf(0.99, n, NOMINAL))
+        passed = int(neg.hurdle.sum())
+        verdict = "as required" if passed == 0 else "**a negative control passed: check the run**"
+        loose = "within" if low <= bound else "**above**"
+        lines += [
+            f"**Negative controls (must fail):** {passed} of {n} passed the hurdle ({verdict}); "
+            f"{low} ({low / n:.0%}) had discovery p below 0.05 against about {NOMINAL:.0%} "
+            f"expected by chance, {loose} the binomial 99% bound of {bound}.",
+            "",
+            "| Kind | Score | Tests | Passed the hurdle | p < 0.05 | Median AUC train |",
+            "|---|---|---|---|---|---|",
+        ]
+        kinds = neg.assign(kind=neg.indicator.map(control_kind))
+        for (kind, score), t in kinds.groupby(["kind", "score"], sort=True):
+            lines.append(
+                f"| {kind} | {SCORE_NAMES[str(score)]} | {len(t)} | {int(t.hurdle.sum())} | "
+                f"{int((t.p_hurdle < NOMINAL).sum())} | {_f(float(t.auc_train.median()))} |"
+            )
+        lines += [
+            "",
+            "Lagged real indicators keep part of their information when they are "
+            "very persistent (a valuation ratio two years ago is close to today's), so "
+            "one of them passing is read against the unlagged indicator's own result.",
+            "",
+        ]
+    if not pos.empty:
+        lines += ["**Positive controls (must pass):**", "",
+                  "| Control | Score | AUC train | Discovery p | Passed the hurdle |",
+                  "|---|---|---|---|---|"]  # fmt: skip
+        for _, r in pos.sort_values(["indicator", "score"]).iterrows():
+            ok = "yes" if r.hurdle else ("**no**" if r.status == "tested" else str(r.status))
+            lines.append(f"| {r.indicator} | {SCORE_NAMES[r.score]} | {_f(r.auc_train)} | "
+                         f"{_p(r.p_hurdle)} | {ok} |")  # fmt: skip
+    nt = controls[(controls.control == "negative") & (controls.status != "tested")]
+    if not nt.empty:
+        lines += ["", "Controls not tested: " + "; ".join(
+            f"{r.indicator} x {r.score} ({r.status})" for _, r in nt.iterrows())]  # fmt: skip
+    return lines
 
 
 def to_csv_frame(frame: pd.DataFrame) -> pd.DataFrame:

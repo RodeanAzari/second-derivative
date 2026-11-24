@@ -20,6 +20,7 @@ import yaml
 
 from second_derivative.analog.events import declines_from_highs
 from second_derivative.backtest import baselines as bl
+from second_derivative.backtest import controls as ctl
 from second_derivative.backtest.features import weekly_feature
 from second_derivative.backtest.labels import (
     bottoming_label,
@@ -43,6 +44,8 @@ NOT_INGESTED = {
     "aaii": "AAII survey not ingested: aaii.com blocks automated downloads",
 }
 MARKET_LABELS = Path("config/market_labels.yaml")
+CONTROL_SURROGATES_FROM = "A"  # tier N controls use tier A's surrogate count and hurdle
+CONTROL_STREAM = 6  # SeedSequence entropy word for the controls (M6)
 # LOEO windows: S&P 500 episodes (10%+ from the high) whose 104-week run-up reaches the
 # discovery sample (1970-1989) and those inside the training era.
 WINDOW_FIRST = pd.Timestamp("1966-01-01")
@@ -234,10 +237,11 @@ def prepare_all(
 
 @dataclass(frozen=True)
 class Job:
-    """One test: an indicator x score."""
+    """One test: an indicator (or control) x score, with its sample and pool."""
 
-    prepared: Prepared
-    score: str
+    card: sc.Card
+    sample: sc.UsSample
+    pool: sc.Pool | None
     windows: tuple[sc.Window, ...]
     settings: sc.Settings
     seed: int
@@ -245,15 +249,8 @@ class Job:
 
 def _run_one(job: Job) -> sc.Card:
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    spec = job.prepared.spec
-    card = sc.Card(
-        indicator=spec.id, score=job.score, tier=spec.tier,
-        primary=spec.primary_target.score == job.score, timing=spec.timing,
-        lookahead_risk=spec.lookahead_risk,
-    )  # fmt: skip
-    pool = job.prepared.pool if job.score == "correction_risk" else None
     rng = np.random.default_rng(job.seed)
-    return sc.run_card(card, job.prepared.samples[job.score], pool, job.windows, job.settings, rng)
+    return sc.run_card(job.card, job.sample, job.pool, job.windows, job.settings, rng)
 
 
 def frozen_settings(path: Path = HURDLES) -> tuple[sc.Settings, dict[str, int]]:
@@ -272,6 +269,47 @@ def frozen_settings(path: Path = HURDLES) -> tuple[sc.Settings, dict[str, int]]:
     return replace(sc.Settings(), boot_reps=boot), by_tier
 
 
+def _own_settings(
+    settings: sc.Settings, tier: str, ind: str, surrogates_by_tier: Mapping[str, int] | None
+) -> sc.Settings:
+    if surrogates_by_tier is None:
+        return settings
+    tier = CONTROL_SURROGATES_FROM if tier == "N" else tier
+    if tier not in surrogates_by_tier:
+        raise ConfigError(f"{ind}: no frozen surrogate count for tier {tier}")
+    return replace(settings, surrogates=surrogates_by_tier[tier])
+
+
+def control_jobs(
+    prepared: Mapping[str, Prepared | str],
+    common: Common,
+    drawdown: np.ndarray,
+    settings: sc.Settings,
+    seed: int,
+    surrogates_by_tier: Mapping[str, int] | None = None,
+) -> list[Job]:
+    """Return the generated controls (`backtest.controls`) as tier N jobs: the shuffled and
+    lagged ones are drawn from the tested real indicators (not themselves controls). Their seeds
+    come from their own SeedSequence, so adding an indicator does not change them."""
+    real: dict[str, dict[str, np.ndarray]] = {}
+    templates: dict[str, sc.UsSample] = {}
+    for ind, p in sorted(prepared.items()):
+        if not isinstance(p, Prepared) or p.spec.tier == "N":
+            continue
+        for score, sample in p.samples.items():
+            real.setdefault(score, {})[ind] = sample.x
+            templates.setdefault(score, sample)
+    build_seed, run_seed = np.random.SeedSequence([seed, CONTROL_STREAM]).spawn(2)
+    made = ctl.build(templates, real, drawdown, np.random.default_rng(build_seed))
+    seeds = run_seed.generate_state(len(made), dtype=np.uint32)
+    own = _own_settings(settings, "N", "controls", surrogates_by_tier)
+    return [
+        Job(sc.Card(c.name, c.score, "N", True, "leading", False, control=c.kind), c.sample,
+            None, common.windows, own, int(sd))
+        for c, sd in zip(made, seeds, strict=True)
+    ]  # fmt: skip
+
+
 def run_all(
     prepared: Mapping[str, Prepared | str],
     specs: Mapping[str, IndicatorSpec],
@@ -280,28 +318,30 @@ def run_all(
     seed: int,
     workers: int,
     surrogates_by_tier: Mapping[str, int] | None = None,
+    extra: Sequence[Job] = (),
 ) -> list[sc.Card]:
-    """Return one card per indicator x score fed: measured, or marked with why not. Seeds come
-    from one SeedSequence over the sorted tests, so results do not depend on `workers`. With
-    `surrogates_by_tier`, each test's M3 surrogate count is its tier's (a missing tier is an
-    error)."""
+    """Return one card per indicator x score fed: measured, or marked with why not, plus one per
+    `extra` job (the controls). Seeds come from one SeedSequence over the sorted tests, so
+    results do not depend on `workers`. With `surrogates_by_tier`, each test's M3 surrogate
+    count is its tier's (a missing tier is an error; tier N uses tier A's). Indicators of tier
+    N (negative controls with a YAML) are marked `control="negative"`."""
     tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
     seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
-    jobs: list[Job] = []
+    jobs: list[Job] = list(extra)
     cards: list[sc.Card] = []
     for (ind, score), sd in zip(tests, seeds, strict=True):
         p = prepared[ind]
+        spec = specs[ind]
+        control = "negative" if spec.tier == "N" else ""
+        card = sc.Card(ind, score, spec.tier, spec.primary_target.score == score, spec.timing,
+                       spec.lookahead_risk, control=control)  # fmt: skip
         if isinstance(p, Prepared):
-            own = settings
-            if surrogates_by_tier is not None:
-                if p.spec.tier not in surrogates_by_tier:
-                    raise ConfigError(f"{ind}: no frozen surrogate count for tier {p.spec.tier}")
-                own = replace(settings, surrogates=surrogates_by_tier[p.spec.tier])
-            jobs.append(Job(p, score, common.windows, own, int(sd)))
+            own = _own_settings(settings, spec.tier, ind, surrogates_by_tier)
+            pooled = p.pool if score == "correction_risk" else None
+            jobs.append(Job(card, p.samples[score], pooled, common.windows, own, int(sd)))
         else:
-            spec = specs[ind]
-            cards.append(sc.Card(ind, score, spec.tier, spec.primary_target.score == score,
-                                 spec.timing, spec.lookahead_risk, status=p))  # fmt: skip
+            card.status = p
+            cards.append(card)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         cards.extend(pool.map(_run_one, jobs, chunksize=1))
-    return sorted(cards, key=lambda c: (c.indicator, c.score))
+    return sorted(cards, key=lambda c: (c.control, c.indicator, c.score))

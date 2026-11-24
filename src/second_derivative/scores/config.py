@@ -101,6 +101,8 @@ def load_scores(
         spec = specs.get(m)
         if spec is None or "correction_risk" not in spec.feeds:
             raise ConfigError(f"{path}: {m} is not an indicator that feeds correction_risk")
+        if spec.tier == "N":
+            raise ConfigError(f"{path}: {m} is a negative control and never feeds a score")
         if weights[spec.category] <= 0:
             raise ConfigError(f"{path}: {m}: category {spec.category} has no Correction weight")
     if cfg.bear_risk.rank_from != "correction_risk":
