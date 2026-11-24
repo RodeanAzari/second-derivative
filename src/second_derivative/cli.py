@@ -166,7 +166,7 @@ def _m7(args: argparse.Namespace) -> int:
         "decided": now.date().isoformat(),
         "source": str(M7_REPORT),
         "fdr_q": FDR_Q,
-        "hurdle_t": dict(HURDLE_T),
+        "hurdle_t": {k: v for k, v in HURDLE_T.items() if k != "N"},  # N reuses A's
         "surrogates": {"A": 10_000, "B": 10_000, "M": 10_000, "C": 50_000, "P": 50_000},
         "bootstrap_reps": 2000,
         "noise_line": "95th percentile of the raw Accuracy Score of M3 surrogates of the "
@@ -247,10 +247,14 @@ def _scorecards(args: argparse.Namespace) -> int:
 
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(var, "1")
+    import pandas as pd
+
     from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest.controls import drawdown_from_high
     from second_derivative.backtest.scorecards_report import build_report, to_csv_frame
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
     from second_derivative.store.schema import connect
     from second_derivative.validation import scorecard as sc
     from second_derivative.validation.international import load_international
@@ -259,9 +263,11 @@ def _scorecards(args: argparse.Namespace) -> int:
     db = Settings().data_dir / "second_derivative.duckdb"
     con = connect(db)
     common = scs.common_inputs(con)
+    spx = asof(con, "yahoo:^GSPC:close", scs.LABEL_AS_OF)["value"]
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
     con.close()
-    specs = {k: s for k, s in load_indicators().items() if s.status in ("mvp", "paid")}
+    selected = ("mvp", "paid", "control")
+    specs = {k: s for k, s in load_indicators().items() if s.status in selected}
     reasons = {k: r for k, s in specs.items() if (r := scs.not_tested(s)) is not None}
     testable = [s for k, s in specs.items() if k not in reasons]
     prepared: dict[str, scs.Prepared | str] = dict(reasons)
@@ -269,7 +275,11 @@ def _scorecards(args: argparse.Namespace) -> int:
         str(db), common, testable, load_international(), load_markets(), args.workers
     )
     settings, by_tier = scs.frozen_settings()
-    cards = scs.run_all(prepared, specs, common, settings, args.seed, args.workers, by_tier)
+    drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
+    controls = scs.control_jobs(prepared, common, drawdown, settings, args.seed, by_tier)
+    cards = scs.run_all(
+        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls
+    )
     frame = sc.finish(cards)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(

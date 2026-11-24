@@ -112,6 +112,7 @@ class Card:
     timing: str
     lookahead_risk: bool
     status: str = "tested"  # or the reason it could not be tested
+    control: str = ""  # "negative" or "positive" for a control (tier N), else ""
     pooled: bool = False
     n_events: int = 0  # positive spells in the training sample
     n_events_disc: int = 0
@@ -562,12 +563,14 @@ def run_card(
 
 def finish(cards: Sequence[Card]) -> pd.DataFrame:
     """Return one row per test with BH q within each tier (on the hurdle p of every tested
-    card), the hurdle, the Accuracy Score, gates and grade (§10c.7). `lookahead_risk`
-    indicators are capped at grade B (CLAUDE.md §5)."""
+    card; negative and positive controls are separate families), the hurdle, the Accuracy
+    Score, gates and grade (§10c.7). `lookahead_risk` indicators are capped at grade B
+    (CLAUDE.md §5)."""
     rows = [asdict(c) for c in cards]
     frame = pd.DataFrame(rows)
     frame["q"] = np.nan
-    for _, idx in frame[frame.status == "tested"].groupby("tier").groups.items():
+    families = frame[frame.status == "tested"].groupby(["tier", "control"]).groups
+    for _, idx in families.items():
         frame.loc[idx, "q"] = benjamini_hochberg(frame.loc[idx, "p_hurdle"].to_numpy())
     out = []
     for _, r in frame.iterrows():

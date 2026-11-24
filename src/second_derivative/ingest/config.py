@@ -13,14 +13,14 @@ Source = Literal[
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
     "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
-    "bls", "oecd",
+    "bls", "oecd", "sports",
 ]  # fmt: skip
 Frequency = Literal["daily", "weekly", "monthly", "quarterly", "annual"]
 SOURCES: tuple[Source, ...] = (
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
     "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
-    "bls", "oecd",
+    "bls", "oecd", "sports",
 )  # fmt: skip
 
 DEFAULT_PATH = Path("config/publication_lags.yaml")

@@ -16,7 +16,7 @@ from scipy import stats
 from second_derivative.errors import DataError
 
 Floats = NDArray[np.float64]
-Tier = Literal["A", "B", "C", "P", "M"]
+Tier = Literal["A", "B", "C", "P", "M", "N"]
 Grade = Literal["A", "B", "C", "U"]
 Timing = Literal["leading", "coincident"]
 
@@ -25,7 +25,9 @@ FULL_AUC_GAIN = 0.20  # AUC 0.70 earns full discrimination marks
 FULL_BSS = 0.10
 FULL_J = 0.40
 DETECTION_WEEKS = 26.0
-HURDLE_T: dict[Tier, float] = {"A": 2.5, "B": 3.0, "C": 3.5, "P": 3.5, "M": 3.0}
+# N (controls, never weighted) takes tier A's hurdle, the loosest, so a negative control that
+# fails it fails the easiest test there is (spec/decisions.md 2026-11-24).
+HURDLE_T: dict[Tier, float] = {"A": 2.5, "B": 3.0, "C": 3.5, "P": 3.5, "M": 3.0, "N": 2.5}
 FDR_Q = 0.10
 
 
@@ -35,7 +37,8 @@ def _clip(v: float) -> float:
 
 def hurdle_p(tier: Tier) -> float:
     """Return the largest Monte Carlo p-value that clears a tier's |t| hurdle, through the
-    one-sided normal equivalent p = 1 - Phi(t): 0.0062 (A), 0.00135 (B, M), 0.00023 (C, P)."""
+    one-sided normal equivalent p = 1 - Phi(t): 0.0062 (A, N), 0.00135 (B, M), 0.00023
+    (C, P)."""
     return float(stats.norm.sf(HURDLE_T[tier]))
 
 

@@ -92,7 +92,7 @@ _STORE_PREFIX = {"fred": "fred", "alfred": "fred", "cboe": "cboe", "shiller": "s
                  "goyal": "goyal", "barnichon": "barnichon", "ritter": "ritter",
                  "frbsf": "frbsf", "fed_fci": "fed_fci", "worldbank": "worldbank",
                  "eia": "eia", "noaa": "noaa", "dol": "dol", "bls": "bls",
-                 "oecd": "oecd"}  # fmt: skip
+                 "oecd": "oecd", "sports": "sports"}  # fmt: skip
 
 
 def store_series_id(ref: SeriesRef) -> str | None:

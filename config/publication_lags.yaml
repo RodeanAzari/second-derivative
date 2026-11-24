@@ -178,3 +178,6 @@ datasets:
   - {source: ritter, dataset: negative_eps_share, frequency: annual, lag_days: 395, note: "share of the calendar year's IPOs with negative trailing EPS (IPO-Statistics.pdf Table 9), dated Jan 1; the year is complete at Dec 31, table updated by late January"}
   - {source: bls, dataset: payroll_diffusion_3m, frequency: monthly, lag_days: 40, note: "CES diffusion index, total private, 3-month span (CES0500000022), 1991-; Employment Situation, first Friday after the month"}
   - {source: oecd, dataset: cli, frequency: monthly, lag_days: 50, note: "OECD composite leading indicators (amplitude adjusted) for 17 countries; released around mid-month for the previous month"}
+
+  # --- Negative controls (tier N) ---------------------------------------------------------------
+  - {source: sports, dataset: super_bowl, frequency: annual, lag_days: 1, note: "Super Bowl winner (1 = original-AFL franchise), dated the game day; the result is known that night. From config/super_bowl.csv (Wikipedia list), one row added after each game"}
