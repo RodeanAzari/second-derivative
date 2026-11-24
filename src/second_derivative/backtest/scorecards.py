@@ -248,9 +248,16 @@ class Job:
 
 
 def _run_one(job: Job) -> sc.Card:
+    """Run one test; a `DataError` (the sample cannot support a test) becomes that card's
+    not-tested reason, listed in the report, instead of stopping every other test."""
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     rng = np.random.default_rng(job.seed)
-    return sc.run_card(job.card, job.sample, job.pool, job.windows, job.settings, rng)
+    try:
+        return sc.run_card(job.card, job.sample, job.pool, job.windows, job.settings, rng)
+    except DataError as exc:
+        c = job.card  # a fresh card: nothing half-measured is kept
+        return sc.Card(c.indicator, c.score, c.tier, c.primary, c.timing, c.lookahead_risk,
+                       status=f"could not be scored: {exc}", control=c.control)  # fmt: skip
 
 
 def frozen_settings(path: Path = HURDLES) -> tuple[sc.Settings, dict[str, int]]:

@@ -9,7 +9,14 @@ import pandas as pd
 import pytest
 import yaml
 
-from second_derivative.backtest.scorecards import Prepared, flag_from, frozen_settings, run_all
+from second_derivative.backtest.scorecards import (
+    Job,
+    Prepared,
+    _run_one,
+    flag_from,
+    frozen_settings,
+    run_all,
+)
 from second_derivative.errors import ConfigError
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.validation import scorecard as sc
@@ -276,3 +283,28 @@ def test_run_all_needs_a_frozen_count_for_every_tier() -> None:
     common = SimpleNamespace(windows=())
     with pytest.raises(ConfigError, match="tier A"):
         run_all({"cape": prepared}, {"cape": spec}, common, FAST, 1, 1, {"B": 10})  # type: ignore[arg-type]
+
+
+def test_a_short_discovery_sample_skips_m2_instead_of_failing() -> None:
+    # An indicator starting in 1986 has about 200 discovery weeks: fewer than M2's two
+    # 104-week minimum shifts, so M2 is not run (p_m2 n/a) and the card is still measured.
+    s = _sample(True, 3)
+    x = s.x.copy()
+    x[pd.Timestamp("1986-02-01") > DATES] = np.nan
+    short = sc.UsSample(DATES, x, s.y, s.calm, np.where(np.isnan(x), np.nan, s.flag), 12)
+    card = sc.run_card(_card(), short, None, WINDOWS, FAST, np.random.default_rng(1))
+    assert card.status == "tested"
+    assert np.isnan(card.p_m2)
+    assert not np.isnan(card.p_hurdle)
+    full = sc.run_card(_card(), s, None, WINDOWS, FAST, np.random.default_rng(1))
+    assert not np.isnan(full.p_m2)  # a full sample still gets M2
+
+
+def test_a_card_that_cannot_be_scored_is_listed_not_fatal() -> None:
+    s = _sample(True, 4)
+    bad = sc.UsSample(DATES, s.x, s.y, s.calm, s.flag, 12, timing="coincident")  # no events
+    job = Job(_card(control="negative"), bad, None, WINDOWS, FAST, 1)
+    out = _run_one(job)
+    assert out.status.startswith("could not be scored:")
+    assert out.control == "negative"
+    assert np.isnan(out.auc_train)  # nothing half-measured is kept
