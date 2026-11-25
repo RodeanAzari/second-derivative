@@ -19,7 +19,7 @@ datasets:
   - {source: fred, dataset: T10Y2Y, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
   - {source: fred, dataset: DGS10, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
   - {source: fred, dataset: DFII10, frequency: daily, lag_days: 1, note: "H.15 via FRED, posted the next business day"}
-  - {source: fred, dataset: DFF, frequency: daily, lag_days: 1, note: "NY Fed publishes the effective rate the next morning"}
+  - {source: fred, dataset: DFF, frequency: daily, calendar: every_day, lag_days: 1, note: "NY Fed publishes the effective rate the next morning"}
   - {source: fred, dataset: BAA10Y, frequency: daily, lag_days: 1, note: "Moody's Baa minus 10y, posted the next business day"}
   - {source: fred, dataset: BAMLH0A0HYM2, frequency: daily, lag_days: 1, note: "ICE HY OAS; FRED serves a rolling 3 years only (CLAUDE.md §0 decision 2)"}
   - {source: fred, dataset: DCOILWTICO, frequency: daily, lag_days: 1, note: "WTI spot settlement, public at the close"}
@@ -140,7 +140,7 @@ datasets:
   - {source: ludvigson, dataset: macro_h1, frequency: monthly, lag_days: 155, note: "JLN macro uncertainty, 1-month horizon, 1960-07-; full-sample estimate (lookahead_risk); updated a few times a year"}
   - {source: ludvigson, dataset: financial_h1, frequency: monthly, lag_days: 155, note: "LMN financial uncertainty, 1-month horizon; same file and release as macro"}
   - {source: fed_gsw, dataset: feds200628, frequency: daily, lag_days: 10, note: "Gurkaynak-Sack-Wright Svensson parameters, 1961-06-14-; staff research product posted about weekly"}
-  - {source: gfz, dataset: Ap, frequency: daily, lag_days: 1, note: "daily planetary amplitude Ap from GFZ's three-hourly ap (UT days), 1932-; every calendar day"}
+  - {source: gfz, dataset: Ap, frequency: daily, calendar: every_day, lag_days: 1, note: "daily planetary amplitude Ap from GFZ's three-hourly ap (UT days), 1932-; every calendar day"}
 
   # --- Wave 1, batch 5 ------------------------------------------------------------------------
   - {source: fred, dataset: UNRATE, frequency: monthly, lag_days: 40, note: "BLS Employment Situation, first Friday of the next month"}
@@ -158,7 +158,7 @@ datasets:
   - {source: barnichon, dataset: vacancy_rate, frequency: monthly, lag_days: 40, note: "composite help-wanted index, vacancies per 100 in the labour force, 1951-2021 (JOLTS-based after 2000)"}
   - {source: ritter, dataset: first_day_return, frequency: monthly, lag_days: 10, note: "average first-day IPO return, % (Ritter, IPOALL.xlsx)"}
   - {source: ritter, dataset: ipo_count, frequency: monthly, lag_days: 10, note: "IPOs in the month: net count (gross before 1975)"}
-  - {source: frbsf, dataset: news_sentiment, frequency: daily, lag_days: 7, note: "SF Fed daily news sentiment (trailing weighted average), posted about weekly"}
+  - {source: frbsf, dataset: news_sentiment, frequency: daily, calendar: every_day, lag_days: 7, note: "SF Fed daily news sentiment (trailing weighted average), posted about weekly"}
   - {source: fed_fci, dataset: fci_g_1yr, frequency: monthly, lag_days: 30, note: "Fed FCI-G, one-year lookback; dated month-end, posted the next month"}
 
   # --- Wave 1, batch 6 ------------------------------------------------------------------------
@@ -170,7 +170,7 @@ datasets:
   - {source: frbsf, dataset: mps, frequency: monthly, lag_days: 5, note: "Bauer-Swanson monetary policy surprise summed by month, 1988-2023 (the authors' 2023 update; not maintained live)"}
   - {source: worldbank, dataset: gold, frequency: monthly, lag_days: 10, note: "Pink Sheet gold, monthly average $/oz, 1960-; posted early the next month"}
   - {source: eia, dataset: distillate_supplied, frequency: monthly, lag_days: 60, note: "EIA Petroleum Supply Monthly: distillate product supplied, 1945-; about 2 months after the month"}
-  - {source: noaa, dataset: central_park_tmean, frequency: daily, lag_days: 2, note: "GHCN-Daily Central Park, mean of TMAX and TMIN (deg C), 1869-"}
+  - {source: noaa, dataset: central_park_tmean, frequency: daily, calendar: every_day, lag_days: 2, note: "GHCN-Daily Central Park, mean of TMAX and TMIN (deg C), 1869-"}
   - {source: dol, dataset: ar539, frequency: weekly, lag_days: 14, note: "ETA 539 state initial claims by reflected week (Saturday), 50 states and DC, 1986-"}
 
   # --- Wave 1, batch 7 ------------------------------------------------------------------------

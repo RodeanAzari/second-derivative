@@ -190,3 +190,32 @@ def test_cli_report_writes_the_file(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     monkeypatch.setattr(cli, "READINESS_REPORT", target)
     assert cli.main(["report", "data-readiness"]) == 0
     assert "## The spec §11 readiness table, measured" in target.read_text(encoding="utf-8")
+
+
+def test_an_every_day_series_counts_calendar_gaps_back_to_before_the_nyse_calendar(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # Weather is recorded every day from 1869, before the NYSE calendar (1885) begins:
+    # weekends are expected values, not extra ones, and only skipped days are missing.
+    days = [d.date() for d in pd.date_range("1869-01-01", "1869-01-31", freq="D")]
+    kept = [d for d in days if d not in (date(1869, 1, 9), date(1869, 1, 20))]
+    put(con, "noaa:T", kept, lag=2)
+    every = DatasetConfig.model_validate(
+        {"source": "noaa", "dataset": "T", "frequency": "daily", "lag_days": 2, "note": "t",
+         "calendar": "every_day"}
+    )  # fmt: skip
+    h = check_series(con, "noaa:T", every, date(1869, 2, 5))
+    assert (h.missing_periods, h.extra_periods) == (2, 0)
+    # The NYSE rule refuses dates the trading calendar does not cover, loudly.
+    with pytest.raises(ValueError, match="dates must lie within"):
+        check_series(con, "noaa:T", cfg("noaa", "T", "daily", 2), date(1869, 2, 5))
+
+
+def test_every_day_is_only_for_daily_datasets() -> None:
+    with pytest.raises(ValueError, match="daily datasets only"):
+        DatasetConfig.model_validate(
+            {"source": "fred", "dataset": "M", "frequency": "monthly", "lag_days": 1,
+             "note": "t", "calendar": "every_day"}
+        )  # fmt: skip
+    every = {f"{d.source}:{d.dataset}" for d in load_datasets() if d.calendar == "every_day"}
+    assert every == {"fred:DFF", "gfz:Ap", "frbsf:news_sentiment", "noaa:central_park_tmean"}

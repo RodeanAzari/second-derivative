@@ -55,9 +55,14 @@ class SeriesHealth:
         return found
 
 
-def _missing_and_extra(periods: pd.DatetimeIndex, frequency: Frequency) -> tuple[int, int]:
+def _missing_and_extra(
+    periods: pd.DatetimeIndex, frequency: Frequency, calendar: str = "nyse"
+) -> tuple[int, int]:
     if len(periods) < 2:
         return 0, 0
+    if frequency == "daily" and calendar == "every_day":
+        expected = pd.date_range(periods[0], periods[-1], freq="D")
+        return int((~expected.isin(periods)).sum()), 0
     if frequency == "daily":
         expected = pd.DatetimeIndex(trading_days(periods[0].date(), periods[-1].date()))
         missing = int((~expected.isin(periods)).sum())
@@ -87,7 +92,7 @@ def check_series(
     newest_first_pub = firsts["available_at"].iloc[-1].astimezone(NEW_YORK).date()
     has_vintage = firsts["vintage"].notna()
     delays = (firsts.loc[has_vintage, "vintage"] - periods[has_vintage.to_numpy()]).dt.days
-    missing, extra = _missing_and_extra(periods, cfg.frequency)
+    missing, extra = _missing_and_extra(periods, cfg.frequency, cfg.calendar)
     gaps = np.diff(periods.to_numpy()).astype("timedelta64[D]").astype(int)
     return SeriesHealth(
         series_id=series_id,
