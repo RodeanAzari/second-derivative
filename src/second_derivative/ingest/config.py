@@ -39,9 +39,14 @@ class DatasetConfig(BaseModel):
     # FRED only: a panel of series stored as `fred:<dataset>:<member>` (e.g. the 50 states'
     # coincident indexes), read together by an indicator's `<dataset>:*` input.
     members: tuple[str, ...] = ()
+    # Daily only: "nyse" = one value per NYSE trading day; "every_day" = one per calendar day
+    # (weather, the fed funds rate, geomagnetic activity), so weekends are not extra values.
+    calendar: Literal["nyse", "every_day"] = "nyse"
 
     @pydantic.model_validator(mode="after")
     def _members(self) -> "DatasetConfig":
+        if self.calendar == "every_day" and self.frequency != "daily":
+            raise ValueError("calendar every_day is for daily datasets only")
         if self.members and self.source != "fred":
             raise ValueError("members are for FRED datasets only")
         if len(set(self.members)) != len(self.members):

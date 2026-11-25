@@ -199,7 +199,9 @@ def build_report(
         "",
         "Vintages: for FRED, periods dated by a real ALFRED vintage vs by the configured lag "
         "(history from before the series' first vintage holds the earliest value ALFRED has, "
-        "which may be revised). Gaps for daily series are counted against the NYSE calendar.",
+        "which may be revised). Gaps for daily series are counted against the NYSE calendar, "
+        "or against every calendar day for series recorded daily (`calendar: every_day`: "
+        "weather, the fed funds rate, Ap, news sentiment).",
         "",
         "| Dataset | Freq | Lag (d) | Series | History | Periods | Vintages | Gaps | Age (d) "
         "| Status |",
