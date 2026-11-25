@@ -279,8 +279,13 @@ def _scorecards(args: argparse.Namespace) -> int:
     settings, by_tier = scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, args.seed, by_tier)
+    code = git_hash()
+    # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
+    checkpoint = None if "-dirty" in code or " " in code else (
+        Settings().data_dir / "checkpoints" / "scorecards" / code
+    )  # fmt: skip
     cards = scs.run_all(
-        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls
+        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint
     )
     frame = sc.finish(cards)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}

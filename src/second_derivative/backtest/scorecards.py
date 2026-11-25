@@ -6,9 +6,11 @@ discovery samples; then runs `validation.scorecard.run_card` on each test in par
 after 1999 is scored; labels may look ahead to 2003-01-31 (as for the baselines).
 """
 
+import hashlib
 import os
+import pickle
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -260,6 +262,55 @@ def _run_one(job: Job) -> sc.Card:
                        status=f"could not be scored: {exc}", control=c.control)  # fmt: skip
 
 
+def job_key(job: Job) -> str:
+    """Return a hash of everything a test's result depends on besides the code: the card,
+    sample, pool, windows, Monte Carlo settings and seed. Equal bytes mean equal inputs."""
+    return hashlib.sha256(pickle.dumps(job, protocol=5)).hexdigest()
+
+
+def _load_saved(checkpoint: Path, job: Job) -> sc.Card | None:
+    path = checkpoint / f"{job_key(job)}.pkl"
+    if not path.exists():
+        return None
+    # Our own file, written by `_save` below from this run's code (the folder is per commit).
+    card = pickle.loads(path.read_bytes())  # noqa: S301
+    if not isinstance(card, sc.Card):
+        raise DataError(f"{path}: not a saved scorecard")
+    return card
+
+
+def _save(checkpoint: Path, job: Job, card: sc.Card) -> None:
+    path = checkpoint / f"{job_key(job)}.pkl"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(pickle.dumps(card, protocol=5))
+    os.replace(tmp, path)  # a crash mid-write never leaves a half card
+
+
+def run_jobs(jobs: Sequence[Job], workers: int, checkpoint: Path | None = None) -> list[sc.Card]:
+    """Return each job's card, in job order. With `checkpoint` (a folder for one code version),
+    each card is saved as soon as it is measured and a job whose inputs match a saved card is
+    not run again, so an interrupted run resumes where it stopped with identical results."""
+    out: list[sc.Card | None] = [None] * len(jobs)
+    todo = list(range(len(jobs)))
+    if checkpoint is not None:
+        checkpoint.mkdir(parents=True, exist_ok=True)
+        out = [_load_saved(checkpoint, j) for j in jobs]
+        todo = [i for i, c in enumerate(out) if c is None]
+    if todo:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_run_one, jobs[i]): i for i in todo}
+            for fut in as_completed(futures):
+                i = futures[fut]
+                card = fut.result()
+                out[i] = card
+                if checkpoint is not None:
+                    _save(checkpoint, jobs[i], card)
+    done = [c for c in out if c is not None]
+    if len(done) != len(jobs):
+        raise DataError(f"{len(jobs) - len(done)} tests returned no card")
+    return done
+
+
 def frozen_settings(path: Path = HURDLES) -> tuple[sc.Settings, dict[str, int]]:
     """Return the Monte Carlo settings with the frozen bootstrap draws, and the frozen M3
     surrogate count per tier, from `config/hurdles.yaml` (set by the M7 study, §10c.5)."""
@@ -326,12 +377,14 @@ def run_all(
     workers: int,
     surrogates_by_tier: Mapping[str, int] | None = None,
     extra: Sequence[Job] = (),
+    checkpoint: Path | None = None,
 ) -> list[sc.Card]:
     """Return one card per indicator x score fed: measured, or marked with why not, plus one per
     `extra` job (the controls). Seeds come from one SeedSequence over the sorted tests, so
     results do not depend on `workers`. With `surrogates_by_tier`, each test's M3 surrogate
     count is its tier's (a missing tier is an error; tier N uses tier A's). Indicators of tier
-    N (negative controls with a YAML) are marked `control="negative"`."""
+    N (negative controls with a YAML) are marked `control="negative"`. `checkpoint`: see
+    `run_jobs`."""
     tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
     seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
     jobs: list[Job] = list(extra)
@@ -349,6 +402,5 @@ def run_all(
         else:
             card.status = p
             cards.append(card)
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        cards.extend(pool.map(_run_one, jobs, chunksize=1))
+    cards.extend(run_jobs(jobs, workers, checkpoint))
     return sorted(cards, key=lambda c: (c.control, c.indicator, c.score))
