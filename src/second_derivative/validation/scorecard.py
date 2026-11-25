@@ -48,6 +48,7 @@ LOEO_P = 0.10  # dropping one episode must not push p to this or above (§10c.7 
 LOEO_CHECK_BELOW = 0.10  # LOEO is run only when the discovery p is below this (else moot)
 REPLICATION_P = 0.05
 MIN_EVENTS = 3
+M2_MIN_SHIFT = 104  # M2 rotates by at least two years each way (§10c.5)
 
 
 @dataclass(frozen=True)
@@ -500,8 +501,8 @@ def run_card(
     # Discovery.
     card.auc_disc, card.p_disc_us = m3_on(s, disc, settings, rng)
     xs, ys = _run(s.x, s.y, disc)
-    if not np.isnan(ys).any():
-        card.p_m2 = rotation_test(xs, ys).p
+    if not np.isnan(ys).any() and len(ys) > 2 * M2_MIN_SHIFT:  # else no allowed shift: M2 n/a
+        card.p_m2 = rotation_test(xs, ys, M2_MIN_SHIFT).p
     card.p_hurdle = card.p_disc_us
     if pool is not None:
         card.pooled = True

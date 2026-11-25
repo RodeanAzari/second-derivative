@@ -1,6 +1,8 @@
 """Training scorecards (phase 1 step 10): the scorecard machinery on synthetic data with known
 answers, the gates and grades across tests, and the frozen-flag rule."""
 
+import pickle
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,8 +11,17 @@ import pandas as pd
 import pytest
 import yaml
 
-from second_derivative.backtest.scorecards import Prepared, flag_from, frozen_settings, run_all
-from second_derivative.errors import ConfigError
+from second_derivative.backtest.scorecards import (
+    Job,
+    Prepared,
+    _run_one,
+    flag_from,
+    frozen_settings,
+    job_key,
+    run_all,
+    run_jobs,
+)
+from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.score import hurdle_p
@@ -276,3 +287,83 @@ def test_run_all_needs_a_frozen_count_for_every_tier() -> None:
     common = SimpleNamespace(windows=())
     with pytest.raises(ConfigError, match="tier A"):
         run_all({"cape": prepared}, {"cape": spec}, common, FAST, 1, 1, {"B": 10})  # type: ignore[arg-type]
+
+
+def test_a_short_discovery_sample_skips_m2_instead_of_failing() -> None:
+    # An indicator starting in 1986 has about 200 discovery weeks: fewer than M2's two
+    # 104-week minimum shifts, so M2 is not run (p_m2 n/a) and the card is still measured.
+    s = _sample(True, 3)
+    x = s.x.copy()
+    x[pd.Timestamp("1986-02-01") > DATES] = np.nan
+    short = sc.UsSample(DATES, x, s.y, s.calm, np.where(np.isnan(x), np.nan, s.flag), 12)
+    card = sc.run_card(_card(), short, None, WINDOWS, FAST, np.random.default_rng(1))
+    assert card.status == "tested"
+    assert np.isnan(card.p_m2)
+    assert not np.isnan(card.p_hurdle)
+    full = sc.run_card(_card(), s, None, WINDOWS, FAST, np.random.default_rng(1))
+    assert not np.isnan(full.p_m2)  # a full sample still gets M2
+
+
+def test_a_card_that_cannot_be_scored_is_listed_not_fatal() -> None:
+    s = _sample(True, 4)
+    bad = sc.UsSample(DATES, s.x, s.y, s.calm, s.flag, 12, timing="coincident")  # no events
+    job = Job(_card(control="negative"), bad, None, WINDOWS, FAST, 1)
+    out = _run_one(job)
+    assert out.status.startswith("could not be scored:")
+    assert out.control == "negative"
+    assert np.isnan(out.auc_train)  # nothing half-measured is kept
+
+
+def _jobs() -> list[Job]:
+    return [Job(_card(indicator=f"x{i}"), _sample(i % 2 == 0, 10 + i), None, WINDOWS, FAST, i)
+            for i in range(3)]  # fmt: skip
+
+
+def test_an_interrupted_run_resumes_with_identical_cards(tmp_path: Path) -> None:
+    # A run that stops part way (memory, power) must not lose finished tests, and a resumed
+    # run must give exactly the cards a clean run gives.
+    jobs = _jobs()
+    clean = run_jobs(jobs, 2)
+    ckpt = tmp_path / "ckpt"
+    run_jobs(jobs[:2], 2, ckpt)  # "interrupted" after two tests
+    assert len(list(ckpt.glob("*.pkl"))) == 2
+    assert not list(ckpt.glob("*.tmp"))
+    resumed = run_jobs(jobs, 2, ckpt)
+    assert [c.indicator for c in resumed] == ["x0", "x1", "x2"]  # job order kept
+    for a, b in zip(clean, resumed, strict=True):
+        assert a.auc_train == b.auc_train
+        assert a.p_hurdle == b.p_hurdle
+        assert a.status == b.status
+
+
+def test_a_saved_card_is_used_only_for_identical_inputs(tmp_path: Path) -> None:
+    jobs = _jobs()
+    run_jobs(jobs[:1], 1, tmp_path)
+    # Reused: a marker written into the saved card comes back without re-running.
+    (saved,) = tmp_path.glob("*.pkl")
+    card = pickle.loads(saved.read_bytes())  # noqa: S301  # test reads its own file
+    card.status = "from disk"
+    saved.write_bytes(pickle.dumps(card))
+    assert run_jobs(jobs[:1], 1, tmp_path)[0].status == "from disk"
+    # Not reused when anything the result depends on changes: seed, settings, data, card.
+    j = jobs[0]
+    x = j.sample.x.copy()
+    x[100] += 1.0
+    changed = [
+        replace(j, seed=j.seed + 1),
+        replace(j, settings=replace(FAST, boot_reps=FAST.boot_reps + 1)),
+        replace(j, sample=replace(j.sample, x=x)),
+        replace(j, card=_card(indicator="x0", score="bear_risk")),
+    ]
+    for c in changed:
+        assert job_key(c) != job_key(j)
+        assert run_jobs([c], 1, tmp_path)[0].status != "from disk"
+    # Equal inputs built separately share a key.
+    assert job_key(_jobs()[0]) == job_key(j)
+
+
+def test_a_corrupt_saved_file_fails_loudly(tmp_path: Path) -> None:
+    j = _jobs()[0]
+    (tmp_path / f"{job_key(j)}.pkl").write_bytes(pickle.dumps({"not": "a card"}))
+    with pytest.raises(DataError, match="not a saved scorecard"):
+        run_jobs([j], 1, tmp_path)

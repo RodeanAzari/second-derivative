@@ -18,8 +18,8 @@ EVENTS_REPORT = Path("reports/events_v0.md")
 MARKETS_REPORT = Path("reports/markets_v1.md")
 BASELINES_REPORT = Path("reports/baselines_v1.md")
 BASELINES_SEED = 20261120
-SCORECARDS_REPORT = Path("reports/scorecards_v1.md")
-SCORECARDS_CSV = Path("reports/scorecards_v1.csv")
+SCORECARDS_REPORT = Path("reports/scorecards_v2.md")
+SCORECARDS_CSV = Path("reports/scorecards_v2.csv")
 COMPOSITE_REPORT = Path("reports/composite_v1.md")
 COMPOSITE_CSV = Path("reports/composite_v1.csv")
 GATE_REPORT = Path("reports/phase1_gate.md")
@@ -54,7 +54,9 @@ def build_parser() -> argparse.ArgumentParser:
     pooled.add_argument("--seed", type=int, default=20261120)
 
     cards = commands.add_parser(
-        "scorecards", help="training scorecards of the MVP indicators (reports/scorecards_v1.md)"
+        "scorecards",
+        help="training scorecards of every pre-registered indicator and the controls "
+        "(reports/scorecards_v2.md)",
     )
     cards.add_argument("--workers", type=int, default=4)
     cards.add_argument("--seed", type=int, default=20261121)
@@ -266,7 +268,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     spx = asof(con, "yahoo:^GSPC:close", scs.LABEL_AS_OF)["value"]
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
     con.close()
-    selected = ("mvp", "paid", "control")
+    selected = ("mvp", "paid", "phase2", "control")  # every pre-registered indicator
     specs = {k: s for k, s in load_indicators().items() if s.status in selected}
     reasons = {k: r for k, s in specs.items() if (r := scs.not_tested(s)) is not None}
     testable = [s for k, s in specs.items() if k not in reasons]
@@ -277,8 +279,13 @@ def _scorecards(args: argparse.Namespace) -> int:
     settings, by_tier = scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, args.seed, by_tier)
+    code = git_hash()
+    # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
+    checkpoint = None if "-dirty" in code or " " in code else (
+        Settings().data_dir / "checkpoints" / "scorecards" / code
+    )  # fmt: skip
     cards = scs.run_all(
-        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls
+        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint
     )
     frame = sc.finish(cards)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
