@@ -23,6 +23,8 @@ SCORECARDS_CSV = Path("reports/scorecards_v2.csv")
 COMPOSITE_REPORT = Path("reports/composite_v1.md")
 COMPOSITE_CSV = Path("reports/composite_v1.csv")
 GATE_REPORT = Path("reports/phase1_gate.md")
+SCORES_REPORT = Path("reports/scores_v1.md")
+SCORES_CSV = Path("reports/scores_v1.csv")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,6 +70,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     gate = commands.add_parser("gate", help="phase-1 gate report (reports/phase1_gate.md)")
     gate.add_argument("--workers", type=int, default=4)
+
+    scores = commands.add_parser(
+        "scores",
+        help="Recession Risk, Bottoming and Rebound: composites and walk-forward "
+        "(reports/scores_v1.md)",
+    )
+    scores.add_argument("--workers", type=int, default=4)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -359,6 +368,49 @@ def _gate(args: argparse.Namespace) -> int:
     return _write(GATE_REPORT, text)
 
 
+def _scores(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import composite_report as cr
+    from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest import scores_report as sr
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    features = bl.weekly_features(con, specs)
+    labels = scs.common_inputs(con).labels
+    con.close()
+    cards = pd.read_csv(SCORECARDS_CSV)
+    grades = {(i, s): str(g) for i, s, g in zip(cards.indicator, cards.score, cards.grade,
+                                                 strict=True)}  # fmt: skip
+    results = []
+    frames = {}
+    for score in sr.SCORES:
+        r = cr.run(str(db), specs, cfg, table, bl.grid(), args.workers, score)
+        results.append(sr.study(score, r, cfg.display(score).graded, table.weights(score),
+                                features, labels))  # fmt: skip
+        frames[f"{score}:coverage"] = r.comp.coverage
+        frames[f"{score}:composite"] = r.comp.raw
+        frames[f"{score}:score"] = r.score
+    text = sr.build_report(
+        results, specs, grades, table, cfg, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-",
+    )  # fmt: skip
+    frame = pd.DataFrame(frames)
+    frame.index.name = "week"
+    frame.to_csv(SCORES_CSV, float_format="%.6g")
+    return _write(SCORES_REPORT, text)
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -427,6 +479,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _scorecards(args)
     if args.command == "gate":
         return _gate(args)
+    if args.command == "scores":
+        return _scores(args)
     if args.command == "composite":
         return _composite(args)
     if args.command == "m7-pooled":

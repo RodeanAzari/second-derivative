@@ -14,6 +14,7 @@ from second_derivative.indicators.schema import CATEGORIES, Category, IndicatorS
 CATEGORIES_PATH = Path("config/categories.yaml")
 SCORES_PATH = Path("config/scores.yaml")
 WEIGHTED_SCORES = ("correction_risk", "recession_risk", "bottoming", "rebound")
+PERCENTILE_SCORES = WEIGHTED_SCORES  # each has its own composite; Bear Risk uses Correction's
 M = TypeVar("M", bound=BaseModel)
 
 
@@ -61,6 +62,9 @@ class PercentileDisplay(_Strict):
     display: Literal["percentile"]
     min_rank_weeks: int = Field(gt=0)
     members: tuple[str, ...] = Field(min_length=1)
+    # Members graded A or B in the scorecards: the §7 grade-weighted version the walk-forward
+    # tests for a probability display (owner decision 2026-11-25). Empty: no such version.
+    graded: tuple[str, ...] = ()
 
 
 class BaseRateDisplay(_Strict):
@@ -71,6 +75,16 @@ class BaseRateDisplay(_Strict):
 class ScoresConfig(_Strict):
     correction_risk: PercentileDisplay
     bear_risk: BaseRateDisplay
+    recession_risk: PercentileDisplay
+    bottoming: PercentileDisplay
+    rebound: PercentileDisplay
+
+    def display(self, score: str) -> PercentileDisplay:
+        """Return the percentile display of one of `PERCENTILE_SCORES`."""
+        if score not in PERCENTILE_SCORES:
+            raise ConfigError(f"{score} has no percentile display of its own")
+        out: PercentileDisplay = getattr(self, score)
+        return out
 
 
 def _load(path: Path, model: type[M]) -> M:
@@ -90,21 +104,26 @@ def load_scores(
     table: CategoryTable,
     path: Path = SCORES_PATH,
 ) -> ScoresConfig:
-    """Return the validated display config. Every Correction Risk member must exist, feed
-    Correction Risk and sit in a category with a Correction Risk weight."""
+    """Return the validated display config. Every member of a score must exist, feed that
+    score, not be a control and sit in a category with a weight for it; `graded` members must
+    be members."""
     cfg = _load(path, ScoresConfig)
-    weights = table.weights("correction_risk")
-    members = cfg.correction_risk.members
-    if len(set(members)) != len(members):
-        raise ConfigError(f"{path}: correction_risk.members has duplicates")
-    for m in members:
-        spec = specs.get(m)
-        if spec is None or "correction_risk" not in spec.feeds:
-            raise ConfigError(f"{path}: {m} is not an indicator that feeds correction_risk")
-        if spec.tier == "N":
-            raise ConfigError(f"{path}: {m} is a negative control and never feeds a score")
-        if weights[spec.category] <= 0:
-            raise ConfigError(f"{path}: {m}: category {spec.category} has no Correction weight")
+    for score in PERCENTILE_SCORES:
+        d = cfg.display(score)
+        weights = table.weights(score)
+        if len(set(d.members)) != len(d.members):
+            raise ConfigError(f"{path}: {score}.members has duplicates")
+        for m in d.members:
+            spec = specs.get(m)
+            if spec is None or score not in spec.feeds:
+                raise ConfigError(f"{path}: {m} is not an indicator that feeds {score}")
+            if spec.tier == "N":
+                raise ConfigError(f"{path}: {m} is a negative control and never feeds a score")
+            if weights[spec.category] <= 0:
+                raise ConfigError(f"{path}: {m}: category {spec.category} has no {score} weight")
+        extra = sorted(set(d.graded) - set(d.members))
+        if extra:
+            raise ConfigError(f"{path}: {score}.graded {extra} are not members")
     if cfg.bear_risk.rank_from != "correction_risk":
         raise ConfigError(f"{path}: bear_risk.rank_from must be correction_risk")
     return cfg
