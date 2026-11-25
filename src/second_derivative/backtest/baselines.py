@@ -54,7 +54,7 @@ from second_derivative.validation.metrics import (
 )
 from second_derivative.validation.tests import diebold_mariano
 
-Target = Literal["correction_risk", "bear_risk", "recession_risk"]
+Target = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
 Form = Literal["constant", "level", "logit_prob", "flag_below"]
 
 FIT_START = date(1950, 1, 1)
@@ -285,7 +285,7 @@ def _calibration(y: np.ndarray, p: np.ndarray) -> tuple[float, float]:
     return c.intercept, c.slope
 
 
-def _dm_p(y: np.ndarray, p: np.ndarray, other: np.ndarray | None) -> float:
+def dm_p(y: np.ndarray, p: np.ndarray, other: np.ndarray | None) -> float:
     """One-sided DM p that `p` has lower log loss than `other`; NaN when there is no other
     forecast or the two are the same forecast (nothing to test)."""
     if other is None or np.allclose(p, other, rtol=0.0, atol=1e-12):
@@ -298,14 +298,14 @@ def _losses(y: np.ndarray, p: np.ndarray) -> np.ndarray:
     return np.asarray(-(y * np.log(q) + (1 - y) * np.log(1 - q)), dtype="float64")
 
 
-def _card(
+def score_card(
     name: str, target: Target, sample: str, y: np.ndarray, p: np.ndarray, base: np.ndarray,
     vol: np.ndarray | None, flag: np.ndarray | None, slope_years: str,
     rng: np.random.Generator, reps: int,
 ) -> Card:  # fmt: skip
     ci, cs = _calibration(y, p)
-    dm_base = float("nan") if name == "base_rate" else _dm_p(y, p, base)
-    dm_vol = float("nan") if name == "vol_only" else _dm_p(y, p, vol)
+    dm_base = float("nan") if name == "base_rate" else dm_p(y, p, base)
+    dm_vol = float("nan") if name == "vol_only" else dm_p(y, p, vol)
     hit = fa = float("nan")
     if flag is not None:
         wq = warning_quality(y, flag)
@@ -326,15 +326,17 @@ def run_study(
     rng: np.random.Generator,
     boot_reps: int = BOOT_REPS,
     baselines: Sequence[Baseline] = BASELINES,
+    targets: Sequence[Target] = TARGETS,
 ) -> Study:
     """Return every baseline's walk-forward probabilities and scorecards on each sample
-    (`baselines` may add forecasts scored the same way, such as a composite score)."""
+    (`baselines` may add forecasts scored the same way, such as a composite score; `targets`
+    names the label columns scored)."""
     dates = pd.DatetimeIndex(labels.index)
     n = len(dates)
     probs: dict[str, np.ndarray] = {}
     slope_years: dict[str, str] = {}
     flags: dict[str, pd.Series] = {}
-    for target in TARGETS:
+    for target in targets:
         y = labels[target].to_numpy(dtype="float64")
         for b in baselines:
             if target not in b.features:
@@ -352,7 +354,7 @@ def run_study(
                 flags[f"{b.id}:{target}"] = pd.Series(b.sign * x, index=dates)
     p = pd.DataFrame(probs, index=dates)
     cards: list[Card] = []
-    for target in TARGETS:
+    for target in targets:
         cols = [c for c in p.columns if c.endswith(f":{target}")]
         y_all = labels[target].to_numpy(dtype="float64")
         for sample, (a, b_end) in SAMPLES.items():
@@ -370,7 +372,7 @@ def run_study(
                 flag = flags.get(c)
                 f = None if flag is None else flag[ok].to_numpy()
                 prob = p.loc[ok, c].to_numpy()
-                card = _card(
+                card = score_card(
                     name,
                     target,
                     sample,

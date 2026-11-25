@@ -12,7 +12,7 @@ import pandas as pd
 
 from second_derivative.backtest.features import weekly_feature
 from second_derivative.conventions.freshness import REDUCED_INPUTS_BELOW
-from second_derivative.indicators.schema import IndicatorSpec
+from second_derivative.indicators.schema import IndicatorSpec, Score
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.scores.composite import Composite, Member, build, rank
 from second_derivative.scores.config import CategoryTable, ScoresConfig
@@ -44,17 +44,16 @@ def run(
     table: CategoryTable,
     grid: list[date],
     workers: int,
+    score: Score = "correction_risk",
 ) -> Run:
-    """Return the Correction Risk composite on `grid` (each member read as known each week)."""
-    ids = cfg.correction_risk.members
-    members = tuple(
-        Member(i, specs[i].category, int(specs[i].feeds["correction_risk"])) for i in ids
-    )
+    """Return `score`'s composite on `grid` (each member read as known each week)."""
+    ids = cfg.display(score).members
+    members = tuple(Member(i, specs[i].category, int(specs[i].feeds[score])) for i in ids)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         cols = list(pool.map(_feature, [(db, specs[i], grid) for i in ids]))
     pct = pd.DataFrame(dict(zip(ids, cols, strict=True)))
-    comp = build(pct, members, table.weights("correction_risk"))
-    return Run(members, pct, comp, rank(comp.raw, cfg.correction_risk.min_rank_weeks))
+    comp = build(pct, members, table.weights(score))
+    return Run(members, pct, comp, rank(comp.raw, cfg.display(score).min_rank_weeks))
 
 
 def _first(s: pd.Series) -> str:

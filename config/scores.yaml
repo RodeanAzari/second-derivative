@@ -34,3 +34,74 @@ correction_risk:
 bear_risk:
   display: base_rate
   rank_from: correction_risk
+
+# Recession Risk, Bottoming and Rebound (owner decision 2026-11-25, spec/decisions.md): the same
+# percentile composite as Correction Risk, its members every indicator tested for the score in
+# reports/scorecards_v2.csv whose category has a weight for it, grade ignored. `graded` lists the
+# members graded A or B there: the §7 grade-weighted version, scored in the pre-2000 walk-forward;
+# a score is shown as a probability only if that version beats its baselines.
+recession_risk:
+  display: percentile
+  min_rank_weeks: 260
+  members:
+    - anxious_index
+    - baa_spread
+    - baa_spread_off_low
+    - bank_equity_crash
+    - cfnai_ma3
+    - chauvet_piger
+    - claims_off_low
+    - cont_claims
+    - corrugated_boxes
+    - cpi_reaccel
+    - cpi_yoy
+    - curve_10y3m
+    - curve_10y3m_uninvert
+    - distillate_demand
+    - earnings_recession_flag
+    - ebp
+    - ebp_chg6m
+    - heavy_truck_sales
+    - mfg_overtime
+    - near_term_forward_spread
+    - nfci
+    - nfci_chg13w
+    - nipa_vs_sp_profits
+    - oecd_cli_breadth
+    - oil_shock
+    - paper_bill_spread
+    - part_time_econ
+    - permits
+    - philly_future_activity
+    - resi_investment_share
+    - sahm
+    - short_term_unemployed
+    - sos_indicator
+    - tpu_index
+    - uncertainty_jln_lmn
+    - uv_recession_classifier
+    - vu_ratio_off_peak
+  graded: []
+bottoming:
+  display: percentile
+  min_rank_weeks: 260
+  members:
+    - avg_correlation
+    - baa_spread_peak_turn
+    - coppock_curve
+    - housing_collateral
+    - industry_drawdown_breadth
+    - mood_momentum
+    - mood_safe_haven
+    - spx_drawdown
+  graded: [mood_safe_haven]
+rebound:
+  display: percentile
+  min_rank_weeks: 260
+  members:
+    - baa_spread_peak_turn
+    - coppock_curve
+    - follow_through_day
+    - retrace_half
+    - spx_trend
+  graded: [coppock_curve]
