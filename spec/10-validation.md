@@ -143,7 +143,7 @@ The owner wants the largest possible candidate basket, including unconventional 
 
 **f) Publish the graveyard.** The indicators page lists every candidate tested, by tier, with its result, including failures, plus per tier: number tested, number that survived, and the expected number of false discoveries among survivors. This is part of the product's honesty, not a back-office file.
 
-Implementation: `src/second_derivative/indicators/combos.py` (the fixed combination forms), `validation/discovery.py` (tiered families, replication, graveyard report). Candidate list: `research/candidate_indicators.md` (§8.4).
+Implementation: `src/second_derivative/indicators/combos.py` (the fixed combination forms), `validation/score.py` and `validation/scorecard.py` (tiered families, hurdles, replication), `backtest/graveyard_report.py` (graveyard report, since 2026-11-26). Candidate list: `research/candidate_indicators.md` (§8.4).
 
 ---
 
