@@ -26,6 +26,8 @@ GATE_REPORT = Path("reports/phase1_gate.md")
 SCORES_REPORT = Path("reports/scores_v1.md")
 SCORES_CSV = Path("reports/scores_v1.csv")
 READOUTS_REPORT = Path("reports/readouts_v1.md")
+REGIME_REPORT = Path("reports/regime_v1.md")
+REGIME_CSV = Path("reports/regime_v1.csv")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -83,6 +85,11 @@ def build_parser() -> argparse.ArgumentParser:
         "readouts", help="trend metrics and score read-outs (reports/readouts_v1.md)"
     )
     readouts.add_argument("--workers", type=int, default=4)
+
+    regime = commands.add_parser(
+        "regime", help="regime state machine on the training weeks (reports/regime_v1.md)"
+    )
+    regime.add_argument("--workers", type=int, default=4)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -488,6 +495,72 @@ def _readouts(args: argparse.Namespace) -> int:
     return _write(READOUTS_REPORT, text)
 
 
+def _regime(args: argparse.Namespace) -> int:
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import composite_report as cr
+    from second_derivative.backtest import readouts_report as ror
+    from second_derivative.backtest import regime_report as rgr
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores import regime as rg
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    rcfg = rg.load_regime()
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    feats = bl.weekly_features(con, specs)
+    closes = asof(con, "yahoo:^GSPC:close", bl.LABEL_AS_OF)["value"]
+    con.close()
+    closes.index = pd.DatetimeIndex(closes.index)
+    spx_vs_ma = feats["spx_trend"].set_axis(pd.DatetimeIndex(feats.index))
+    runs = {
+        own: cr.run(str(db), specs, cfg, table, bl.grid(), args.workers, own)
+        for own in ("correction_risk", "bottoming", "rebound")
+    }
+    min_weeks = cfg.display("correction_risk").min_rank_weeks
+
+    def machine(n: int | None) -> tuple[pd.DataFrame, pd.Series]:
+        r = {
+            k: v
+            if n is None
+            else ror.truncated(v, n, table.weights(k), cfg.display(k).min_rank_weeks)
+            for k, v in runs.items()
+        }
+        inputs = rgr.regime_inputs(
+            r["correction_risk"], r["bottoming"], r["rebound"], spx_vs_ma, min_weeks
+        )
+        return inputs, rg.states(inputs, rcfg)
+
+    inputs, states = machine(None)
+    # No look-ahead on the real data: the inputs cut at three dates and recomputed from scratch
+    # give the same states up to the cut (CLAUDE.md §2 rule 1).
+    for share in ror.TRUNCATION_CHECKS:
+        n = int(len(states) * share)
+        pd.testing.assert_series_equal(machine(n)[1], states.iloc[:n])
+    weeks = pd.DatetimeIndex(states.index)
+    outcomes = rgr.forward_outcomes(closes, weeks)
+    eps = rgr.episodes(states, closes, weeks[-1])
+    conc = rgr.concordance_by_sample(states, outcomes["dd_12m"], np.random.default_rng(rgr.SEED))
+    text = rgr.build_report(
+        rcfg, states, outcomes, eps, conc, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-",
+    )  # fmt: skip
+    frame = inputs.assign(state=states).join(outcomes)
+    frame.index.name = "week"
+    REGIME_CSV.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(REGIME_CSV, float_format="%.6g")
+    return _write(REGIME_REPORT, text)
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -562,6 +635,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _composite(args)
     if args.command == "readouts":
         return _readouts(args)
+    if args.command == "regime":
+        return _regime(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":
