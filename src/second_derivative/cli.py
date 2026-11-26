@@ -4,7 +4,7 @@ import argparse
 import logging
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import structlog
@@ -41,6 +41,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--source", action="append", help="only this source (repeatable): fred, yahoo, ..."
     )
     ingest.add_argument("--dataset", action="append", help="only this dataset (repeatable)")
+
+    jobs_ = commands.add_parser("jobs", help="scheduled ingestion jobs and their run records")
+    jobs_cmd = jobs_.add_subparsers(dest="jobs_command", required=True)
+    jobs_run = jobs_cmd.add_parser("run", help="run one scheduled job (exit 1 if red)")
+    jobs_run.add_argument("job", choices=["daily", "weekly"])
+    jobs_status = jobs_cmd.add_parser(
+        "status", help="recent runs and whether the last 14 days were green (exit 1 if not)"
+    )
+    jobs_status.add_argument(
+        "--end", type=date.fromisoformat, help="last day of the window (default: last run day)"
+    )
 
     m7 = commands.add_parser("m7", help="run the M7 simulation study (reports/m7_v1.md)")
     m7.add_argument("--null", type=int, default=2400, help="Gaussian AR(1) null runs")
@@ -107,6 +118,86 @@ def _configure_logging(run_id: str) -> None:
         wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
     )
     structlog.contextvars.bind_contextvars(run_id=run_id, code=git_hash())
+
+
+def _jobs_run(job: str) -> int:
+    import dataclasses
+
+    import duckdb
+
+    from second_derivative.alerts import email
+    from second_derivative.errors import ConfigError
+    from second_derivative.ingest import jobs
+    from second_derivative.ingest import schedule as sch
+    from second_derivative.ingest.config import load_datasets
+    from second_derivative.ingest.http import make_session
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    run_id = str(structlog.contextvars.get_contextvars()["run_id"])
+    started = datetime.now(UTC)
+    code = git_hash()
+    settings = Settings()
+    try:
+        smtp = email.smtp_config(settings)
+    except ConfigError as exc:
+        print(f"error: {exc}")
+        return 2
+    kind: sch.Job = "daily" if job == "daily" else "weekly"
+    try:
+        con = connect(settings.data_dir / "second_derivative.duckdb")
+    except duckdb.Error as exc:
+        # Usually another process holds the store; nothing can be recorded, so only email.
+        rec = sch.RunRecord(
+            run_id, kind, started, datetime.now(UTC), code, 0, 0,
+            [f"store: {type(exc).__name__}: could not open the store"], [], "none",
+        )  # fmt: skip
+        alert = sch.notify(rec, 0, smtp)
+        print(f"red: could not open the store ({type(exc).__name__}); alert {alert}")
+        return 1
+    try:
+        datasets = load_datasets()
+        key = settings.fred_api_key.get_secret_value() if settings.fred_api_key else ""
+        ctx = jobs.Context(con, settings.data_dir, make_session(), started, key)
+        results = jobs.run(ctx, sch.datasets_for(kind, datasets))
+        health = sch.check_health(con, datasets, datetime.now(NEW_YORK).date())
+        rec = sch.make_record(run_id, kind, started, datetime.now(UTC), code, results, health)
+        rec = dataclasses.replace(rec, alert=sch.notify(rec, health.lag_reviews, smtp))
+        sch.write_record(con, rec)
+    finally:
+        con.close()
+    print(
+        f"{rec.status}: {rec.job} run {rec.run_id}: {rec.datasets} datasets, "
+        f"{rec.rows_written} rows written, {len(rec.failed)} failed, {len(rec.stale)} stale "
+        f"or empty, {health.lag_reviews} lags to review; alert {rec.alert}"
+    )
+    for line in rec.failed + rec.stale:
+        print(f"  - {line}")
+    return 0 if rec.status == "green" else 1
+
+
+def _jobs_status(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from second_derivative.ingest import schedule as sch
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    runs = sch.read_runs(con)
+    con.close()
+    if runs.empty:
+        print("no job runs recorded yet")
+        return 1
+    end = args.end or runs["day"].iloc[-1]
+    recent = runs[runs["day"] >= end - timedelta(days=sch.GATE_DAYS - 1)]
+    cols = ["day", "job", "status", "datasets", "rows_written", "alert", "run_id"]
+    print(recent[cols].to_string(index=False))
+    v = sch.green_verdict(runs, end)
+    print(f"\n{v.start} to {v.end}: {'GREEN' if v.green else 'NOT GREEN'}")
+    for r in v.reasons:
+        print(f"  - {r}")
+    return 0 if v.green else 1
 
 
 def _ingest(args: argparse.Namespace) -> int:
@@ -625,6 +716,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     _configure_logging(uuid.uuid4().hex[:12])
     if args.command == "ingest":
         return _ingest(args)
+    if args.command == "jobs":
+        return _jobs_run(args.job) if args.jobs_command == "run" else _jobs_status(args)
     if args.command == "scorecards":
         return _scorecards(args)
     if args.command == "gate":

@@ -100,6 +100,45 @@ def test_staleness_is_counted_from_first_publication(con: duckdb.DuckDBPyConnect
     assert stale == ["stale (8 days)"]
 
 
+def test_age_limit_follows_how_often_the_source_publishes(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # Ken French's daily returns come out once a month: 40 days old is normal, 94 is not.
+    put(con, "french:D", [date(2026, 9, 30)])
+    monthly = DatasetConfig.model_validate(
+        {"source": "french", "dataset": "D", "frequency": "daily", "lag_days": 0,
+         "note": "t", "releases": "monthly"}
+    )  # fmt: skip
+    assert monthly.release == "monthly"
+    assert cfg("french", "D", "daily").release == "daily"
+    assert check_series(con, "french:D", monthly, date(2026, 11, 9)).problems == []
+    assert check_series(con, "french:D", monthly, date(2027, 1, 2)).problems == ["stale (94 days)"]
+    assert check_series(con, "french:D", cfg("french", "D", "daily"), date(2026, 11, 9)).problems
+
+
+def test_an_ended_series_is_never_stale_but_still_needs_data(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    ended = DatasetConfig.model_validate(
+        {"source": "fred", "dataset": "CP3M", "frequency": "monthly", "lag_days": 35,
+         "note": "t", "releases": "ended"}
+    )  # fmt: skip
+    assert check_series(con, "fred:CP3M", ended, date(2026, 1, 1)).problems == ["no data"]
+    put(con, "fred:CP3M", [date(1997, 8, 1)], lag=35)
+    assert check_series(con, "fred:CP3M", ended, date(2026, 11, 26)).problems == []
+
+
+def test_configured_release_cadences_are_valid() -> None:
+    with pytest.raises(ValueError, match="releases"):
+        DatasetConfig.model_validate(
+            {"source": "fred", "dataset": "X", "frequency": "daily", "lag_days": 0, "note": "t",
+             "releases": "hourly"}
+        )  # fmt: skip
+    ended = {d.dataset for d in load_datasets() if d.release == "ended"}
+    assert {"CP3M", "margin_debt_nyse"} <= ended
+    assert "BAA10Y" not in ended
+
+
 def test_lag_shorter_than_real_vintage_delays_is_flagged(con: duckdb.DuckDBPyConnection) -> None:
     periods = [date(2025, m, 1) for m in range(1, 13)]
     vintages = [p + pd.Timedelta(days=45) for p in periods]
