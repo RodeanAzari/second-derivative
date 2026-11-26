@@ -198,7 +198,10 @@ def readouts(
         parts.append(fragile.reindex(idx))
     if volatility_only is not None:
         parts.append(pd.DataFrame({"volatility_only_prob": volatility_only.reindex(idx)}))
-    return pd.concat(parts, axis=1)
+    table = pd.concat(parts, axis=1)
+    # Weeks are dates: one index unit whether they came from the grid ("s") or a cache ("us").
+    table.index = pd.DatetimeIndex(table.index).as_unit("s")
+    return table
 
 
 # ---- the cache of weekly outputs (CLAUDE.md §5: derived tables cached with the code version)

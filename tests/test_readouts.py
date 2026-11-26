@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -241,7 +242,9 @@ def test_fragile_or_triggered_states() -> None:
     # The vulnerability sub-score is the rank of the composite of the vulnerability members.
     pct = _pct(3)
     sub = build(pct[["v1", "v2"]], MEMBERS[:2], {"valuation": 12.0, "leverage": 15.0})
-    pd.testing.assert_series_equal(v, rank(sub.raw, 20), check_names=False)
+    want = rank(sub.raw, 20)
+    want.index = pd.DatetimeIndex(want.index).as_unit("s")  # read-outs index weeks in "s"
+    pd.testing.assert_series_equal(v, want, check_names=False)
 
 
 def test_fragile_state_cut_off_is_at_or_above() -> None:
@@ -261,8 +264,14 @@ def test_coverage_status_and_normal_level_are_carried() -> None:
     assert (out["normal_level"] == 30.0).all()
 
 
-def test_read_outs_reproduce_from_the_cached_outputs(tmp_path: Path) -> None:
-    r = _run(_pct(5))
+@pytest.mark.parametrize("unit", ["s", "us", "ns"])
+def test_read_outs_reproduce_from_the_cached_outputs(
+    tmp_path: Path, unit: Literal["s", "us", "ns"]
+) -> None:
+    # The live grid is built from `date`s (unit "s"); Parquet stores microseconds. The read-outs
+    # must not depend on which one the weeks came in.
+    pct = _pct(5)
+    r = _run(pct.set_axis(pd.DatetimeIndex(pct.index).as_unit(unit)))
     path = tmp_path / "x" / "correction_risk.parquet"
     ro.save_outputs(r, path)
     back = ro.load_outputs(path, MEMBERS)
