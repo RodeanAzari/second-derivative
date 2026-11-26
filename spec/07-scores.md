@@ -46,6 +46,7 @@ Twelve categories (changed 2026-11-10: liquidity and earnings were folded into c
 - **Market drawdown outlook:** the §9c scenario engine run on the S&P 500 itself (and on each sector): median, 1-in-4 and 1-in-10 worst drop over 12 months, next to the same figures in normal conditions. Built with the engine in phase 3c; graded as a distribution forecast (§10c.8).
 - **Model versus volatility:** the score next to the volatility-only estimate (`vol_touch_prob`), so a user sees what the model adds.
 - **Decline type:** from the analog engine (§9).
+- **Under percentile display (2026-11-26):** the uncertainty band, risk by horizon and model versus volatility need a calibrated probability and are not built; the volatility-only estimate is shown on its own. Built in `scores/trend.py` and `scores/readout.py`; `uv run sd readouts`; `reports/readouts_v1.md`.
 
 ### Regime state machine (`regime.yaml`; thresholds are placeholders until frozen; use hysteresis)
 Correction Risk's normal level is near 50, so when the thresholds are frozen express them relative to each score's normal level (for example "CRS at least 10 points above normal and rising"), not as the absolute numbers in this placeholder table.

@@ -25,6 +25,7 @@ COMPOSITE_CSV = Path("reports/composite_v1.csv")
 GATE_REPORT = Path("reports/phase1_gate.md")
 SCORES_REPORT = Path("reports/scores_v1.md")
 SCORES_CSV = Path("reports/scores_v1.csv")
+READOUTS_REPORT = Path("reports/readouts_v1.md")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -77,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
         "(reports/scores_v1.md)",
     )
     scores.add_argument("--workers", type=int, default=4)
+
+    readouts = commands.add_parser(
+        "readouts", help="trend metrics and score read-outs (reports/readouts_v1.md)"
+    )
+    readouts.add_argument("--workers", type=int, default=4)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -411,6 +417,77 @@ def _scores(args: argparse.Namespace) -> int:
     return _write(SCORES_REPORT, text)
 
 
+def _readouts(args: argparse.Namespace) -> int:
+    import tempfile
+
+    import pandas as pd
+
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import composite_report as cr
+    from second_derivative.backtest import readouts_report as rr
+    from second_derivative.backtest import scorecards as scs
+    from second_derivative.errors import DataError
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores import readout as ro
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    vol = bl.weekly_features(con, specs)[list(rr.VOLATILITY.values())]
+    labels = scs.common_inputs(con).labels
+    closes = asof(con, "yahoo:^GSPC:close", bl.LABEL_AS_OF)["value"]
+    con.close()
+    closes.index = pd.DatetimeIndex(closes.index)
+    inp = rr.Inputs(labels, closes, vol.set_axis(pd.DatetimeIndex(vol.index)))
+    tops = ro.market_tops(closes)
+    code = git_hash()
+    # Derived outputs are cached by commit (§15.6); a dirty tree caches in a temporary folder.
+    tmp = tempfile.TemporaryDirectory()
+    clean = "-dirty" not in code and " " not in code
+    cache = Settings().data_dir / "derived" / "scores" / code if clean else Path(tmp.name)
+    tables: dict[str, pd.DataFrame] = {}
+    checks: list[tuple[str, str]] = []
+    runs = {}
+    for own in ("correction_risk", "recession_risk", "bottoming", "rebound"):
+        r = cr.run(str(db), specs, cfg, table, bl.grid(), args.workers, own)
+        ro.save_outputs(r, cache / f"{own}.parquet")
+        runs[own] = (r, ro.load_outputs(cache / f"{own}.parquet", r.members))
+    for score in rr.SCORES:
+        own = rr.OWN_RUN.get(score, score)
+        live, cached = runs[own]
+        out = rr.score_readouts(score, cached, inp, tops, specs, table, cfg)
+        direct = rr.score_readouts(score, live, inp, tops, specs, table, cfg)
+        pd.testing.assert_frame_equal(out, direct, check_freq=False)
+        moved = out.filter(like="moved_").sum(axis=1, min_count=1)
+        ok = out["change_1w"].notna()
+        err = float((moved[ok] - out.loc[ok, "change_1w"]).abs().max())
+        if err > 1e-9 or moved[~ok].notna().any():
+            raise DataError(f"{score}: contributions do not sum to the change ({err})")
+        for share in rr.TRUNCATION_CHECKS:
+            n = int(len(out) * share)
+            short = rr.truncated(cached, n, table.weights(own), cfg.display(own).min_rank_weeks)
+            again = rr.score_readouts(score, short, inp, tops, specs, table, cfg)
+            pd.testing.assert_frame_equal(again, out.iloc[:n], check_freq=False)
+        checks.append((f"{rr.NAMES[score]}: read-outs from the cached outputs equal the live "
+                       f"run; contributions sum to each weekly change (max error {err:.1e}); "
+                       f"inputs cut at {len(rr.TRUNCATION_CHECKS)} dates give the same "
+                       "read-outs up to the cut", "pass"))  # fmt: skip
+        tables[score] = out
+    tmp.cleanup()
+    text = rr.build_report(
+        tables, checks, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-",
+        cfg.readouts.fragile_cutoff_pct,
+    )  # fmt: skip
+    return _write(READOUTS_REPORT, text)
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -483,6 +560,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _scores(args)
     if args.command == "composite":
         return _composite(args)
+    if args.command == "readouts":
+        return _readouts(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":

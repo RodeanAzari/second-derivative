@@ -105,3 +105,7 @@ rebound:
     - retrace_half
     - spx_trend
   graded: [coppock_curve]
+# Read-outs (spec/07 §7). The fragile-or-triggered cut-off (percentile of each sub-score's own
+# history) is a placeholder, frozen with the regime thresholds (phase 2 step 4). Display only.
+readouts:
+  fragile_cutoff_pct: 70

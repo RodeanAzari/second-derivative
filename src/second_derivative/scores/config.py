@@ -72,12 +72,17 @@ class BaseRateDisplay(_Strict):
     rank_from: str
 
 
+class Readouts(_Strict):
+    fragile_cutoff_pct: float = Field(gt=0, lt=100)
+
+
 class ScoresConfig(_Strict):
     correction_risk: PercentileDisplay
     bear_risk: BaseRateDisplay
     recession_risk: PercentileDisplay
     bottoming: PercentileDisplay
     rebound: PercentileDisplay
+    readouts: Readouts
 
     def display(self, score: str) -> PercentileDisplay:
         """Return the percentile display of one of `PERCENTILE_SCORES`."""
