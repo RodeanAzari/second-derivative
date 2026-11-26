@@ -59,4 +59,6 @@ Survivorship-free constituent prices (e.g., Norgate) for breadth; NYSE up/down v
 
 Every job: idempotent, retries, source health check, alert on stale data beyond normal lag.
 
+Built 2026-11-26 (`ingest/schedule.py`, `docs/operations.md`): `sd jobs run daily` (weekdays 18:30 ET) and `sd jobs run weekly` (Saturdays 10:00 ET) on the owner's machine. Monthly and quarterly sources are picked up by the weekly job. The health age limit follows each dataset's `releases` (how often the source publishes).
+
 **Note for sandboxed Claude sessions:** some cloud sandboxes block outbound requests to FRED and other sites. If network access fails, write the ingestion code and have it run on the owner's machine or in GitHub Actions; do not try to work around a blocked network.

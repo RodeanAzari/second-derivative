@@ -75,7 +75,10 @@ def write_observations(
 
     Idempotent: a row whose key is already stored with the same value, vintage and source is
     skipped. A key stored with a different value, vintage or source raises `DataError`: past
-    publications are never rewritten.
+    publications are never rewritten. One exception, which changes nothing stored: an incoming
+    row without a vintage whose key and value are stored with one is skipped. A rolling ALFRED
+    window (FRED's 3 years of ICE spreads) makes its oldest period look like history from before
+    ALFRED's coverage, while the store already knows its real vintage.
     """
     if rows.empty:
         return 0
@@ -89,7 +92,8 @@ def write_observations(
             SELECT i.series_id, i.period_date, i.available_at
             FROM incoming i JOIN observations o USING (series_id, period_date, available_at)
             WHERE abs(i.value - o.value) > ? * greatest(1.0, abs(o.value))
-               OR i.vintage IS DISTINCT FROM o.vintage
+               OR (i.vintage IS DISTINCT FROM o.vintage
+                   AND NOT (i.vintage IS NULL AND o.vintage IS NOT NULL))
                OR i.source <> o.source
             LIMIT 5
             """,

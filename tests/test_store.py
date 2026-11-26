@@ -55,7 +55,7 @@ def test_migrations_apply_once(tmp_path: Path) -> None:
     con.close()
     con = connect(path)
     versions = con.execute("SELECT version FROM schema_migrations").fetchall()
-    assert versions == [(1,), (2,)]
+    assert versions == [(1,), (2,), (3,)]
 
 
 @pytest.mark.parametrize(
@@ -108,6 +108,19 @@ def test_write_rejects_changed_vintage_or_source(change: dict[str, object]) -> N
     row = obs("2020-01-01", "2020-02-07 08:30", 1.0) | change
     with pytest.raises(DataError, match="rewrite"):
         write_observations(con, frame(row), NOW)
+
+
+def test_a_row_that_only_lacks_the_stored_vintage_is_skipped_not_a_rewrite() -> None:
+    # FRED's rolling 3-year ICE window: the oldest period of a later download comes without the
+    # vintage the store already knows. Same key and value: nothing to write, nothing changed.
+    con = connect(":memory:")
+    known = obs("2023-11-27", "2023-11-27 23:00", 3.89, vintage="2023-11-27")
+    write_observations(con, frame(known), NOW)
+    assert write_observations(con, frame(obs("2023-11-27", "2023-11-27 23:00", 3.89)), NOW) == 0
+    stored = con.execute("SELECT vintage FROM observations").fetchall()
+    assert [r[0] for r in stored] == [date(2023, 11, 27)]
+    with pytest.raises(DataError, match="rewrite"):  # a different value is still refused
+        write_observations(con, frame(obs("2023-11-27", "2023-11-27 23:00", 3.95)), NOW)
 
 
 def test_revision_is_a_new_row() -> None:

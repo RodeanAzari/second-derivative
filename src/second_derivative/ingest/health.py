@@ -8,11 +8,12 @@ import numpy as np
 import pandas as pd
 
 from second_derivative.conventions.calendar import NEW_YORK, trading_days
-from second_derivative.ingest.config import DatasetConfig, Frequency
+from second_derivative.ingest.config import DatasetConfig, Frequency, Release
 from second_derivative.store.asof import stored_rows
 
 # Health-check age limits in calendar days, about 3x the normal release gap (daily allows for a
-# long weekend). An indicator's own `max_staleness_days` (CLAUDE.md §6) is set separately.
+# long weekend), keyed by how often the source publishes (`DatasetConfig.release`). An
+# indicator's own `max_staleness_days` (CLAUDE.md §6) is set separately.
 HEALTH_MAX_AGE_DAYS: dict[Frequency, int] = {
     "daily": 7, "weekly": 21, "monthly": 93, "quarterly": 276, "annual": 730
 }  # fmt: skip
@@ -38,14 +39,15 @@ class SeriesHealth:
     missing_periods: int  # expected by the frequency (NYSE days for daily) but absent
     extra_periods: int  # daily only: dates that are not NYSE trading days
     largest_gap_days: int | None
+    release: Release  # how often the source publishes; "ended" = no longer updated
 
     @property
     def problems(self) -> list[str]:
-        """Return the failed checks, empty when healthy."""
+        """Return the failed checks, empty when healthy. An ended series is never stale."""
         if self.periods == 0 or self.age_days is None:
             return ["no data"]
         found: list[str] = []
-        if self.age_days > HEALTH_MAX_AGE_DAYS[self.frequency]:
+        if self.release != "ended" and self.age_days > HEALTH_MAX_AGE_DAYS[self.release]:
             found.append(f"stale ({self.age_days} days)")
         if self.delay_p90_days is not None and self.lag_days < self.delay_p90_days:
             found.append(
@@ -84,7 +86,7 @@ def check_series(
     if rows.empty:
         return SeriesHealth(
             series_id, cfg.frequency, cfg.lag_days, 0, 0, None, None, None,
-            0, 0, 0, None, None, 0, 0, None,
+            0, 0, 0, None, None, 0, 0, None, cfg.release,
         )  # fmt: skip
     # drop_duplicates, not groupby().first(): the latter skips NaN per column (vintage).
     firsts = rows.drop_duplicates("period_date", keep="first").set_index("period_date")
@@ -111,6 +113,7 @@ def check_series(
         missing_periods=missing,
         extra_periods=extra,
         largest_gap_days=int(gaps.max()) if len(gaps) else None,
+        release=cfg.release,
     )
 
 

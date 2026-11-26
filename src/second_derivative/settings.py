@@ -17,3 +17,10 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     fred_api_key: SecretStr | None = None
+    # Failure emails from the scheduled jobs (alerts/email.py); all five or none.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    alert_email_from: str | None = None
+    alert_email_to: str | None = None

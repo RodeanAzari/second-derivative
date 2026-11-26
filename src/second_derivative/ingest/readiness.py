@@ -46,7 +46,7 @@ READINESS_ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
         "Margin debt",
         ("finra:margin_debt", "finra:margin_debt_nyse", "finra:margin_debt_finra"),
         "NYSE series (Internet Archive copy) to 2017-11, then FINRA scaled at the join; the "
-        "NYSE series stopped in 2017, so it shows as stale",
+        "NYSE series stopped in 2017 (`releases: ended`: not scheduled or checked for staleness)",
     ),
     ("VIX, VIX3M", ("cboe:VIX", "cboe:VIX3M", "fred:VIXCLS"), ""),
     (

@@ -16,6 +16,8 @@ Source = Literal[
     "bls", "oecd", "sports",
 ]  # fmt: skip
 Frequency = Literal["daily", "weekly", "monthly", "quarterly", "annual"]
+# How often the source publishes new values; "ended" = no longer updated (kept for history).
+Release = Literal["daily", "weekly", "monthly", "quarterly", "annual", "ended"]
 SOURCES: tuple[Source, ...] = (
     "fred", "yahoo", "cboe", "shiller", "fed_ebp", "french", "finra",
     "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw", "gfz",
@@ -42,6 +44,15 @@ class DatasetConfig(BaseModel):
     # Daily only: "nyse" = one value per NYSE trading day; "every_day" = one per calendar day
     # (weather, the fed funds rate, geomagnetic activity), so weekends are not extra values.
     calendar: Literal["nyse", "every_day"] = "nyse"
+    # How often the source publishes, when it differs from the data's frequency (Ken French's
+    # daily files come out monthly) or the series has stopped ("ended"). Sets the health check's
+    # age limit and which scheduled job downloads it; ended datasets are not scheduled.
+    releases: Release | None = None
+
+    @property
+    def release(self) -> Release:
+        """Return how often the source publishes (the data's frequency unless stated)."""
+        return self.releases or self.frequency
 
     @pydantic.model_validator(mode="after")
     def _members(self) -> "DatasetConfig":
