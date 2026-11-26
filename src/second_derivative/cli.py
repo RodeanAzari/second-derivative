@@ -28,6 +28,9 @@ SCORES_CSV = Path("reports/scores_v1.csv")
 READOUTS_REPORT = Path("reports/readouts_v1.md")
 REGIME_REPORT = Path("reports/regime_v1.md")
 REGIME_CSV = Path("reports/regime_v1.csv")
+GRAVEYARD_REPORT = Path("reports/graveyard_v1.md")
+PHASE2_GATE_REPORT = Path("reports/phase2_gate.md")
+REGISTRY_CSV = Path("research/indicator_registry.csv")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -101,6 +104,12 @@ def build_parser() -> argparse.ArgumentParser:
         "regime", help="regime state machine on the training weeks (reports/regime_v1.md)"
     )
     regime.add_argument("--workers", type=int, default=4)
+
+    gate2 = commands.add_parser(
+        "phase2-gate",
+        help="graveyard and phase-2 gate reports (reports/graveyard_v1.md, phase2_gate.md)",
+    )
+    gate2.add_argument("--end", type=date.fromisoformat, help="last day of the data-health window")
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
@@ -652,6 +661,45 @@ def _regime(args: argparse.Namespace) -> int:
     return _write(REGIME_REPORT, text)
 
 
+def _phase2_gate(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from second_derivative.backtest import graveyard_report as gy
+    from second_derivative.backtest import phase2_gate_report as p2
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.ingest import schedule as sch
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    now = datetime.now(NEW_YORK)
+    specs = load_indicators()
+    frame = gy.read_scorecards(SCORECARDS_CSV)
+    header = SCORECARDS_REPORT.read_text(encoding="utf-8").splitlines()
+    run = next((h for h in header if h.startswith("- Generated:")), "- Generated: unknown")
+    source = f"`{SCORECARDS_CSV}` ({run.removeprefix('- Generated: ')})"
+    lines = gy.lines(frame, specs)
+    ctl = frame[frame.control != ""]
+    text = gy.build_report(
+        lines, gy.tier_counts(lines, frame), gy.control_lines(frame),
+        int((ctl.status != "tested").sum()),
+        gy.waiting(pd.read_csv(REGISTRY_CSV, dtype=str), specs), source, now,
+    )  # fmt: skip
+    _write(GRAVEYARD_REPORT, text)
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    runs = sch.read_runs(con)
+    con.close()
+    health, verdict = p2.health_check(runs, args.end)
+    checks = [
+        health,
+        *p2.score_checks(load_scores(specs, load_categories())),
+        p2.Check("Graveyard report produced", GRAVEYARD_REPORT.exists(), f"`{GRAVEYARD_REPORT}`"),
+    ]
+    _write(PHASE2_GATE_REPORT, p2.build_report(checks, verdict, runs, now))
+    return 0 if all(c.met for c in checks) else 1
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -730,6 +778,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _readouts(args)
     if args.command == "regime":
         return _regime(args)
+    if args.command == "phase2-gate":
+        return _phase2_gate(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":
