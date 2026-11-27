@@ -12,7 +12,8 @@ is stale or empty. A publication lag shorter than the delays seen in ALFRED is a
 (CLAUDE.md §0 status), counted in the run's summary but not a failure.
 
 The data-health gate (CLAUDE.md §13 phase 2) is `green_verdict`: over 14 consecutive days,
-every weekday has a green daily run, every Saturday a green weekly run, and no run is red.
+no run is red, each week has a green weekly run, and at least 7 of the 10 weekdays have a green
+daily run (owner, 2026-11-27: days the PC was off are neutral).
 """
 
 import json
@@ -37,7 +38,8 @@ log = structlog.get_logger(__name__)
 Job = Literal["daily", "weekly"]
 JOBS: tuple[Job, ...] = ("daily", "weekly")
 GATE_DAYS = 14
-WEEKLY_DAY = 5  # Saturday (Monday = 0)
+WEEKEND = 5  # Saturday (Monday = 0): weekdays are below it
+MIN_DAILY_DAYS = 7  # weekdays of the 10 in a 14-day window that need a green daily run
 MAX_LISTED = 40  # series ids listed in one email
 
 
@@ -188,22 +190,27 @@ class Verdict:
 
 
 def green_verdict(runs: pd.DataFrame, end: date, days: int = GATE_DAYS) -> Verdict:
-    """Return whether the `days` days ending on `end` (New York dates) were all green: a green
-    daily run on every weekday, a green weekly run on every Saturday, and no red run."""
+    """Return whether the `days` days ending on `end` (New York dates) were green: no red run,
+    a green weekly run on any day of each 7-day half, and a green daily run on at least
+    `MIN_DAILY_DAYS` weekdays. A day the PC was off is neutral, not a failure: the next run
+    catches up, and data that really fell behind make that run red (owner, 2026-11-27)."""
     start = end - timedelta(days=days - 1)
     inside = runs[(runs["day"] >= start) & (runs["day"] <= end)]
+    green = inside[inside["status"] == "green"]
     reasons = [
         f"{r.day}: {r.job} run {r.run_id} was red" for r in inside.itertuples() if r.status == "red"
     ]
-    for i in range(days):
-        d = start + timedelta(days=i)
-        if d.weekday() < 5:
-            want: Job = "daily"
-        elif d.weekday() == WEEKLY_DAY:
-            want = "weekly"
-        else:
-            continue
-        ok = inside[(inside["day"] == d) & (inside["job"] == want) & (inside["status"] == "green")]
-        if ok.empty:
-            reasons.append(f"{d}: no green {want} run")
+    for half in range(0, days, 7):
+        lo, hi = start + timedelta(days=half), min(start + timedelta(days=half + 6), end)
+        weekly = green[(green["job"] == "weekly") & (green["day"] >= lo) & (green["day"] <= hi)]
+        if weekly.empty:
+            reasons.append(f"{lo} to {hi}: no green weekly run")
+    weekdays = [start + timedelta(days=i) for i in range(days)]
+    weekdays = [d for d in weekdays if d.weekday() < WEEKEND]
+    covered = set(green.loc[green["job"] == "daily", "day"]) & set(weekdays)
+    if len(covered) < MIN_DAILY_DAYS:
+        reasons.append(
+            f"green daily runs on {len(covered)} of {len(weekdays)} weekdays; "
+            f"{MIN_DAILY_DAYS} needed"
+        )
     return Verdict(not reasons, start, end, reasons)

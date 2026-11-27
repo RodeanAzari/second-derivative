@@ -31,8 +31,11 @@ first-release delays are counted as items to review, not as failures.
 ## Day to day
 
 - `uv run sd jobs status` lists recent runs and says whether the last 14 days were green. The
-  phase-2 gate needs a green daily run on every weekday, a green weekly run on every Saturday,
-  and no red run, 14 days in a row. A day the PC was off for counts as missed.
+  phase-2 gate needs, over 14 days in a row: no red run, a green weekly run in each of the two
+  weeks (on any day), and green daily runs on at least 7 of the 10 weekdays. A day the PC was
+  off is neutral: the run starts when the PC is next on, and data that fell behind make that
+  run red. Once the PC wakes, let it stay awake until the run ends (about 2 minutes, 10 on
+  Saturdays); a run cut off by sleep leaves no record.
 - Run logs are written to `data/logs/jobs-<job>.log` (JSON lines, no secrets or values). Delete
   lines older than 90 days (§15b).
 - The store accepts only one writer. A job that finds it locked (for example while a report is

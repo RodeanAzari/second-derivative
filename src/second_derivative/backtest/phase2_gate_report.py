@@ -111,8 +111,9 @@ def build_report(
         "",
         "## Data health",
         "",
-        "A green day needs a green daily run on a weekday or a green weekly run on a "
-        "Saturday; a red run anywhere in the window fails it (`docs/operations.md`).",
+        "Over the 14 days: no red run, a green weekly run in each 7-day half, and green daily "
+        "runs on at least 7 of the 10 weekdays; a day the PC was off is neutral "
+        "(`docs/operations.md`).",
         "",
     ]
     if verdict is None:
