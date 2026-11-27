@@ -299,15 +299,42 @@ def test_two_full_green_weeks_pass() -> None:
     assert v.start == date(2026, 11, 28)
 
 
-def test_a_missed_weekday_or_saturday_fails() -> None:
+def test_up_to_three_missed_weekdays_are_neutral_and_a_fourth_fails() -> None:
     days = _two_green_weeks(END)
-    del days[date(2026, 12, 3)]
-    del days[date(2026, 12, 5)]
-    del days[date(2026, 12, 11)]  # a Friday, the window's last day
+    for d in (date(2026, 11, 30), date(2026, 12, 3), date(2026, 12, 11)):  # incl. the last day
+        del days[d]
     v = sch.green_verdict(_runs(days), END)
-    assert not v.green
-    assert v.reasons == ["2026-12-03: no green daily run", "2026-12-05: no green weekly run",
-                         "2026-12-11: no green daily run"]  # fmt: skip
+    assert v.green, v.reasons
+    del days[date(2026, 12, 8)]
+    v = sch.green_verdict(_runs(days), END)
+    assert v.reasons == ["green daily runs on 6 of 10 weekdays; 7 needed"]
+
+
+def test_each_week_needs_a_green_weekly_run_on_any_day() -> None:
+    days = _two_green_weeks(END)
+    del days[date(2026, 12, 5)]  # the second week's Saturday
+    v = sch.green_verdict(_runs(days), END)
+    assert v.reasons == ["2026-12-05 to 2026-12-11: no green weekly run"]
+    days[date(2026, 12, 7)] = [("daily", "green"), ("weekly", "green")]  # caught up on Monday
+    assert sch.green_verdict(_runs(days), END).green
+    # A second weekly run in the first week does not stand in for the second week's.
+    days.pop(date(2026, 12, 7))
+    days[date(2026, 11, 30)] = [("daily", "green"), ("weekly", "green")]
+    v = sch.green_verdict(_runs(days), END)
+    assert v.reasons == ["2026-12-05 to 2026-12-11: no green weekly run"]
+
+
+def test_the_first_week_needs_its_own_weekly_run_and_a_red_one_does_not_count() -> None:
+    days = _two_green_weeks(END)
+    del days[date(2026, 11, 28)]  # the first week's Saturday
+    v = sch.green_verdict(_runs(days), END)
+    assert v.reasons == ["2026-11-28 to 2026-12-04: no green weekly run"]
+    days[date(2026, 11, 28)] = [("weekly", "red")]
+    v = sch.green_verdict(_runs(days), END)
+    assert v.reasons == [
+        "2026-11-28: weekly run 2026-11-28weekly was red",
+        "2026-11-28 to 2026-12-04: no green weekly run",
+    ]
 
 
 def test_any_red_run_fails_even_if_a_later_one_is_green() -> None:
@@ -318,12 +345,19 @@ def test_any_red_run_fails_even_if_a_later_one_is_green() -> None:
     assert v.reasons == ["2026-12-02: daily run 2026-12-02daily was red"]
 
 
-def test_a_daily_run_on_saturday_is_not_the_weekly_run_and_runs_outside_do_not_count() -> None:
+def test_weekend_daily_runs_count_for_nothing_and_runs_outside_do_not_count() -> None:
     days = _two_green_weeks(END)
-    days[date(2026, 12, 5)] = [("daily", "green")]
-    days[date(2026, 11, 27)] = [("daily", "red")]  # the day before the window
+    for d in (date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3)):
+        del days[d]
+    days[date(2026, 12, 5)] = [("daily", "green")]  # a Saturday daily run: not the weekly
+    days[date(2026, 12, 6)] = [("daily", "green")]  # a Sunday: not a weekday
+    days[date(2026, 11, 27)] = [("daily", "red"), ("weekly", "green")]  # before the window
+    days[date(2026, 12, 12)] = [("daily", "green")]  # after it
     v = sch.green_verdict(_runs(days), END)
-    assert v.reasons == ["2026-12-05: no green weekly run"]
+    assert v.reasons == [
+        "2026-12-05 to 2026-12-11: no green weekly run",
+        "green daily runs on 6 of 10 weekdays; 7 needed",
+    ]
 
 
 # ---- the CLI end to end (downloads faked; no network in tests)
