@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import structlog
 
@@ -13,8 +14,12 @@ from second_derivative import __version__
 from second_derivative.conventions.calendar import NEW_YORK
 from second_derivative.provenance import git_hash
 
+if TYPE_CHECKING:
+    import duckdb
+
 READINESS_REPORT = Path("reports/data_readiness.md")
 EVENTS_REPORT = Path("reports/events_v0.md")
+EVENTS_V1_REPORT = Path("reports/events_v1.md")
 MARKETS_REPORT = Path("reports/markets_v1.md")
 BASELINES_REPORT = Path("reports/baselines_v1.md")
 BASELINES_SEED = 20261120
@@ -112,7 +117,9 @@ def build_parser() -> argparse.ArgumentParser:
     gate2.add_argument("--end", type=date.fromisoformat, help="last day of the data-health window")
 
     report = commands.add_parser("report", help="generate a report into reports/")
-    report.add_argument("name", choices=["data-readiness", "events", "markets", "baselines"])
+    report.add_argument(
+        "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
+    )
     return parser
 
 
@@ -726,6 +733,8 @@ def _report(args: argparse.Namespace) -> int:
             snapshot=str(snapshot[0]) if snapshot else "—",
         )
         path, text = EVENTS_REPORT, build_events_report(inputs)
+    elif args.name == "events-v1":
+        path, text = EVENTS_V1_REPORT, _events_v1_text(con, settings.data_dir, now)
     elif args.name == "baselines":
         import numpy as np
 
@@ -745,6 +754,43 @@ def _report(args: argparse.Namespace) -> int:
         path, text = READINESS_REPORT, build_report(con, load_datasets(), now.date(), now)
     con.close()
     return _write(path, text)
+
+
+def _events_v1_text(con: "duckdb.DuckDBPyConnection", data_dir: Path, now: datetime) -> str:
+    import pandas as pd
+
+    from second_derivative.analog import library as lib
+    from second_derivative.backtest import events_v1_report as ev
+    from second_derivative.errors import DataError
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.provenance import matching_cache
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.store.asof import asof
+
+    cache = matching_cache(data_dir / "derived" / "scores", lib.SCORE_CACHE_INPUTS)
+    if cache is None:
+        raise DataError("no score cache matches the current code: run `uv run sd readouts`")
+
+    def closes(series: str) -> pd.Series:
+        s = asof(con, series, now.date())["value"]
+        s.index = pd.DatetimeIndex(s.index).as_unit("s")
+        return s
+
+    spx, ndx = closes("yahoo:^GSPC:close"), closes("yahoo:^IXIC:close")
+    usrec = asof(con, "fred:USREC", now.date())["value"]
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    cfg = load_scores(load_indicators(), load_categories())
+    episodes = lib.build_episodes("spx", spx, usrec) + lib.build_episodes("ixic", ndx, usrec)
+    inputs = ev.Inputs(
+        spx=spx, ndx=ndx, usrec=usrec,
+        scores=lib.read_score_cache(cache), cache=cache.name,
+        tags=lib.load_tags(episodes),
+        fragile_cutoff_pct=cfg.readouts.fragile_cutoff_pct,
+        as_of=now.date(), generated_at=now,
+        snapshot=str(snapshot[0]) if snapshot else "—",
+    )  # fmt: skip
+    return ev.build_report(inputs)
 
 
 def _write(path: Path, text: str) -> int:
