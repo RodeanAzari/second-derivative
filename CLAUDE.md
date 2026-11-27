@@ -1,6 +1,6 @@
 # CLAUDE.md — Second Derivative
 
-This file is the master plan for building **Second Derivative**: what it is, the rules that never bend, the architecture, the conventions, the roadmap, the engineering, security and web standards every step must meet (§15–§15d), and a map of the detailed specification in `spec/`. Read this file fully before writing code, then the `spec/` files listed for the step you are on (map in §0). Section numbers are global: "§9c" means section 9c wherever it lives.
+This file is the master plan for building **Second Derivative**: what it is, the rules that never bend, the architecture, the conventions, the roadmap, the engineering, security and web standards every step must meet (§15–§15d), and a map of the detailed specification in `spec/`. Read this file fully, then `PROGRESS.md`, before writing code, then the `spec/` files listed for the step you are on (map in §0). Section numbers are global: "§9c" means section 9c wherever it lives.
 
 Background research lives in the build plan doc: https://claude.ai/artifact/VwGHg9RsVPMofGhCgnAYr3 (indicator evidence and source links, diagrams). It is reference material and partly stale (§0); when it disagrees with this plan, this plan wins.
 
@@ -14,6 +14,7 @@ Background research lives in the build plan doc: https://claude.ai/artifact/VwGH
 | Path | What |
 |---|---|
 | `CLAUDE.md` | this file: rules, architecture, conventions, roadmap |
+| `PROGRESS.md` | handoff between sessions: where the build is, next steps, items waiting on the owner, working lessons. **Read it after this file; update it at the end of every session** |
 | `spec/` | the detailed specification, one file per section (map below) |
 | `design/` | 42 page designs (35 pages, plus seven `*Public` files showing the free-to-read pages signed out) in the "Night chart A" style, professional edition of 2026-11-18 (visual spec only, §12; file names in its table): public pages (home, how it works, pricing, sign-up, onboarding, waitlist), dashboard (full and plain view, score detail, outcome tables, time machine, data calendar), sectors, volatility (outlook, level calculator), portfolio (model portfolios, my portfolio, before holdings), analogs (closest matches, past declines index and one page), weekly brief (web, email, post-decline review), evidence (6), account (plan and billing, alerts, my rules), and two build-reference sheets (`States.dc.html`, `Locked.dc.html`) |
 | `research/indicator_registry.csv` | every indicator in one table with a stable id: 663 rows = 143 core market indicators (§8.1–8.3, including 10 variants split out on 2026-11-18 and 2026-11-19) + 160 sector indicators (§9b) + 360 candidates (§8.4, including 7 negative controls and the 6 Market mood rows of 2026-11-21) |
