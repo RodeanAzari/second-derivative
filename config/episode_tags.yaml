@@ -1,0 +1,794 @@
+# Trigger tags of past S&P 500 declines (spec/09 "Episode record"; CLAUDE.md §13 phase 3 step 1).
+#
+# Judgment entered with HINDSIGHT (spec/decisions.md 2026-11-27): labels, never model inputs.
+# Scope: every S&P 500 primary episode of 10%+ since 1928 and every 10% zigzag leg since 1950,
+# except the decline still open at entry (peak 2026-10-06). Pullbacks, pre-1950 legs and
+# Nasdaq-only declines are not tagged.
+# Tags: rate_shock, credit, oil, theme_bubble, exogenous_shock, policy (0 to 3, most important
+# first), one cited source each. `recession` is never entered: it is the NBER flag.
+# Drafted 2026-11-27 by web research; AWAITING OWNER REVIEW. Every URL was checked by script on
+# entry: none returned "not found"; many sites block scripts (403/406/503), and three did not
+# answer at all (ANU CAMA 1962, FRASER ERP 1991, NPR StateImpact Penn Square).
+# Each entry must match an episode or leg of `sd report events-v1` by kind, peak and trough.
+entered_at: 2026-11-27
+entered_by: Claude (web research), for owner review
+hindsight: true
+episodes:
+- index: spx
+  kind: episode
+  peak: 1928-05-14
+  trough: 1928-06-12
+  tags:
+  - tag: rate_shock
+    source_url: https://www.frbsf.org/research-and-insights/publications/economic-letter/monetary-policy-and-the-great-crash-of-1929-a-bursting-bubble-or-collapsing-fundamentals/
+    source_title: 'Monetary Policy and the Great Crash of 1929: A Bursting Bubble or Collapsing Fundamentals?
+      (FRBSF Economic Letter 1999-10, Cogley)'
+    note: The Fed raised the discount rate from 3.5% to 5% between January and July 1928 and drained reserves
+      to curb stock speculation.
+- index: spx
+  kind: episode
+  peak: 1929-09-16
+  trough: 1932-06-01
+  tags:
+  - tag: theme_bubble
+    source_url: https://www.federalreservehistory.org/essays/stock-market-crash-of-1929
+    source_title: Stock Market Crash of 1929 (Federal Reserve History)
+    note: A margin-financed boom took the Dow up six-fold from 1921 to September 1929 before it collapsed.
+  - tag: rate_shock
+    source_url: https://www.frbsf.org/research-and-insights/publications/economic-letter/monetary-policy-and-the-great-crash-of-1929-a-bursting-bubble-or-collapsing-fundamentals/
+    source_title: 'Monetary Policy and the Great Crash of 1929: A Bursting Bubble or Collapsing Fundamentals?
+      (FRBSF Economic Letter 1999-10, Cogley)'
+    note: The Fed's 1928-29 tightening against speculation probably contributed to the 1929 fall in share
+      prices.
+  - tag: credit
+    source_url: https://www.federalreservehistory.org/essays/banking-panics-1930-31
+    source_title: Banking Panics of 1930-31 (Federal Reserve History)
+    note: Waves of bank failures from November 1930 turned the recession into the Great Depression.
+- index: spx
+  kind: leg
+  peak: 1950-06-12
+  trough: 1950-07-17
+  tags:
+  - tag: exogenous_shock
+    source_url: https://time.com/archive/6615095/the-darker-view/
+    source_title: The Darker View (TIME, July 3, 1950)
+    note: North Korea invaded South Korea on June 25, 1950, and panicky selling followed when the NYSE
+      opened.
+- index: spx
+  kind: leg
+  peak: 1953-01-05
+  trough: 1953-09-14
+  tags:
+  - tag: rate_shock
+    source_url: https://content.time.com/time/subscriber/article/0,33009,860239-3,00.html
+    source_title: 'Business: A Keystone of the Free World (TIME, Jan. 4, 1954)'
+    note: Under the 1953 hard-money policy, a 3.25% Treasury bond (the highest in 20 years) and tighter
+      credit came as the Dow fell to its low for the year.
+- index: spx
+  kind: episode
+  peak: 1955-09-23
+  trough: 1955-10-11
+  tags:
+  - tag: exogenous_shock
+    source_url: https://time.com/archive/6870346/wall-street-black-monday
+    source_title: 'WALL STREET: Black Monday (TIME, Oct. 10, 1955)'
+    note: President Eisenhower's heart attack on September 24 caused the worst one-day fall in 26 years.
+- index: spx
+  kind: leg
+  peak: 1956-08-02
+  trough: 1957-02-12
+  tags:
+  - tag: rate_shock
+    source_url: https://time.com/archive/6611013/state-of-business-tighter-money/
+    source_title: 'State of Business: Tighter Money (TIME, Dec. 3, 1956)'
+    note: Tight money, with Treasury bill yields above the Fed's 3% discount rate, pushed the Dow nearly
+      50 points below its April peak.
+  - tag: exogenous_shock
+    source_url: https://time.com/archive/6611013/state-of-business-tighter-money/
+    source_title: 'State of Business: Tighter Money (TIME, Dec. 3, 1956)'
+    note: TIME cited the Suez crisis, along with tight money and year-end tax selling, for the decline.
+- index: spx
+  kind: episode
+  peak: 1956-08-03
+  trough: 1957-10-22
+  tags:
+  - tag: rate_shock
+    source_url: https://time.com/archive/6611013/state-of-business-tighter-money/
+    source_title: 'State of Business: Tighter Money (TIME, Dec. 3, 1956)'
+    note: Tight money and expected further Fed rate rises weighed on stocks; the Fed raised the discount
+      rate again in August 1957.
+  - tag: exogenous_shock
+    source_url: https://time.com/archive/6611013/state-of-business-tighter-money/
+    source_title: 'State of Business: Tighter Money (TIME, Dec. 3, 1956)'
+    note: TIME named the Suez crisis as one cause of the late-1956 selloff.
+- index: spx
+  kind: leg
+  peak: 1957-07-15
+  trough: 1957-10-22
+  tags:
+  - tag: rate_shock
+    source_url: https://content.time.com/time/subscriber/article/0,33009,810231-3,00.html
+    source_title: 'Business: Business, Dec. 30, 1957 (TIME)'
+    note: The Fed raised the discount rate to 3.5% in August 1957, 'one last turn of the screw'; the article
+      does not discuss stocks directly.
+  - tag: exogenous_shock
+    source_url: https://www.moaf.org/exhibits/pandemics/asian-flu-1957
+    source_title: 1957 Asian Flu Pandemic (Museum of American Finance exhibit)
+    note: Sputnik's launch on October 4, 1957 caused investor consternation shortly before the October
+      22 low.
+- index: spx
+  kind: episode
+  peak: 1959-08-03
+  trough: 1960-10-25
+  tags:
+  - tag: rate_shock
+    source_url: https://time.com/archive/6803606/state-of-business-signs-of-uncertainty
+    source_title: 'STATE OF BUSINESS: Signs of Uncertainty (TIME, Sept. 14, 1959)'
+    note: Tightening money and uncertainty over the steel strike set off a sharp selloff after the August
+      1959 peak.
+- index: spx
+  kind: episode
+  peak: 1961-12-12
+  trough: 1962-06-26
+  tags:
+  - tag: policy
+    source_url: https://time.com/archive/6871495/wall-street-one-hectic-week
+    source_title: 'Wall Street: One Hectic Week (TIME, June 1, 1962)'
+    note: Kennedy's confrontation with the steelmakers over price rises is widely blamed for triggering
+      the sharpest part of the 'Kennedy Slide'.
+  - tag: theme_bubble
+    source_url: https://time.com/archive/6871495/wall-street-one-hectic-week
+    source_title: 'Wall Street: One Hectic Week (TIME, June 1, 1962)'
+    note: A growth-stock craze had pushed price-earnings ratios far above historical norms ('the gun had
+      to be loaded').
+- index: spx
+  kind: leg
+  peak: 1962-08-22
+  trough: 1962-10-23
+  tags:
+  - tag: exogenous_shock
+    source_url: https://crawford.anu.edu.au/cama/content-centre/research/armageddon-and-stock-market-us-canadian-and-mexican-market-responses
+    source_title: 'Armageddon and the Stock Market: US, Canadian and Mexican Market Responses to the 1962
+      Cuban Missile Crisis (Burdekin and Siklos, CAMA)'
+    note: The Cuban Missile Crisis caused a significant break in US stocks on October 23, the trough date;
+      the reaction was modest and recovery followed.
+- index: spx
+  kind: episode
+  peak: 1966-02-09
+  trough: 1966-10-07
+  tags:
+  - tag: rate_shock
+    source_url: https://content.time.com/time/subscriber/article/0,33009,941970-2,00.html
+    source_title: 'Wall Street: The Tight-Money Market (TIME, Mar. 18, 1966)'
+    note: The Fed tightened against Vietnam-era inflation, and the market retreated from its February
+      9 high.
+  - tag: credit
+    source_url: https://www.rstreet.org/commentary/the-credit-crunch-of-1966-an-instructive-50th-anniversary
+    source_title: 'The Credit Crunch of 1966: An instructive 50th anniversary (R Street)'
+    note: Market rates rose above Regulation Q deposit ceilings, deposits left the banks and credit dried
+      up by summer 1966.
+- index: spx
+  kind: episode
+  peak: 1967-09-25
+  trough: 1968-03-05
+  tags:
+  - tag: exogenous_shock
+    source_url: https://time.com/archive/6631898/finance-symptoms-of-malaise/
+    source_title: 'Finance: Symptoms of Malaise (TIME, Mar. 15, 1968)'
+    note: Gold runs after sterling's November 1967 devaluation spread to stock markets, and the Dow fell
+      to a 14-month low amid worry over Vietnam costs and the payments deficit.
+- index: spx
+  kind: episode
+  peak: 1968-11-29
+  trough: 1970-05-26
+  tags:
+  - tag: rate_shock
+    source_url: https://time.com/archive/6874390/business-wall-streets-season-of-suspense/
+    source_title: 'Business: Wall Street''s Season of Suspense (TIME, Aug. 8, 1969)'
+    note: The Fed's 1969 tight-money fight against inflation depressed stock prices.
+  - tag: theme_bubble
+    source_url: https://awealthofcommonsense.com/2017/09/the-end-of-the-go-go-years/
+    source_title: The End of the Go-Go Years (Ben Carlson, A Wealth of Common Sense, Sept. 24, 2017)
+    note: 'The go-go glamour stocks collapsed: conglomerates fell 86% on average in 1969-70.'
+  note: Penn Central (June 21, 1970) came after the May 26 trough, so credit is not tagged.
+- index: spx
+  kind: leg
+  peak: 1971-04-28
+  trough: 1971-11-23
+  tags:
+  - tag: policy
+    source_url: https://www.upi.com/Archives/Audio/Events-of-1971/Economic-Crisis/
+    source_title: Economic Crisis (UPI 1971 Year in Review)
+    note: After a brief rally on the August wage-price freeze, stocks fell to new 1971 lows on confusion
+      and uncertainty over Nixon's new economic programme.
+- index: spx
+  kind: episode
+  peak: 1973-01-11
+  trough: 1974-10-03
+  tags:
+  - tag: rate_shock
+    source_url: https://static.moaf.org/docs/1970s%20Bear%20Market.pdf
+    source_title: 'The Bears Seize Control: Revisiting the Devastating Bear Market of 1973-1974 (Peter
+      C. Earle, Financial History, Fall 2024)'
+    note: Inflation and record-high interest rates drove the slide.
+  - tag: oil
+    source_url: https://www.federalreservehistory.org/essays/oil-shock-of-1973-74
+    source_title: Oil Shock of 1973-74 (Federal Reserve History)
+    note: The OAPEC embargo from October 1973 roughly quadrupled oil prices by January 1974.
+  - tag: theme_bubble
+    source_url: https://en.wikipedia.org/wiki/Nifty_Fifty
+    source_title: Nifty Fifty (Wikipedia; no better source found)
+    note: The Nifty Fifty growth stocks, often trading at 50 times earnings or more, saw their valuations
+      collapse in 1973-74.
+- index: spx
+  kind: leg
+  peak: 1973-01-11
+  trough: 1973-08-22
+  tags:
+  - tag: rate_shock
+    source_url: https://www.kiplinger.com/article/investing/t031-c000-s001-diary-of-a-bear-market.html
+    source_title: Diary of a Bear Market (Kiplinger)
+    note: Rising rates hurt stocks in 1973 as the Fed clamped down on money growth to fight inflation
+      (seen in search results; full page would not load).
+- index: spx
+  kind: leg
+  peak: 1973-10-12
+  trough: 1974-02-11
+  tags:
+  - tag: oil
+    source_url: https://www.federalreservehistory.org/essays/oil-shock-of-1973-74
+    source_title: Oil Shock of 1973-74 (Federal Reserve History)
+    note: OAPEC imposed an oil embargo on the US on October 19, 1973; it was lifted in March 1974.
+- index: spx
+  kind: leg
+  peak: 1974-03-13
+  trough: 1974-10-03
+  tags:
+  - tag: rate_shock
+    source_url: https://static.moaf.org/docs/1970s%20Bear%20Market.pdf
+    source_title: 'The Bears Seize Control: Revisiting the Devastating Bear Market of 1973-1974 (Peter
+      C. Earle, Financial History, Fall 2024)'
+    note: Record-high interest rates in mid-1974 prompted a 'smashing decline below the much vaunted 800
+      level' (Dines, quoted).
+  - tag: credit
+    source_url: https://static.moaf.org/docs/1970s%20Bear%20Market.pdf
+    source_title: 'The Bears Seize Control: Revisiting the Devastating Bear Market of 1973-1974 (Peter
+      C. Earle, Financial History, Fall 2024)'
+    note: Bank failures in 1974 (Franklin National) fed the decline alongside high rates.
+- index: spx
+  kind: leg
+  peak: 1974-11-07
+  trough: 1974-12-06
+  tags: []
+  note: no documented trigger found
+- index: spx
+  kind: leg
+  peak: 1975-07-15
+  trough: 1975-09-16
+  tags: []
+  note: no documented trigger found (New York City's fiscal crisis was under way, but no source ties it
+    to this leg)
+- index: spx
+  kind: leg
+  peak: 1976-09-21
+  trough: 1978-03-06
+  tags:
+  - tag: rate_shock
+    source_url: https://www.foxnews.com/us/stayin-alive-dow-just-misses-78-losing-streak
+    source_title: 'Stayin'' Alive: Dow just misses ''78 losing streak (Associated Press via Fox News)'
+    note: The 1976-78 bear market ended amid high inflation and high interest rates, with a stalemate
+      in Congress and a coal strike adding to the worry.
+- index: spx
+  kind: leg
+  peak: 1978-09-12
+  trough: 1978-11-14
+  tags:
+  - tag: rate_shock
+    source_url: https://paperspast.natlib.govt.nz/newspapers/CHP19781023.2.49.13
+    source_title: Wall Street report, The Press (Christchurch), 23 October 1978 (Papers Past)
+    note: The record weekly point drop of the 'October massacre' was put down to growing concern over
+      record-high interest rates; the Fed then raised the discount rate on November 1 (seen in search
+      results; page text would not load).
+- index: spx
+  kind: leg
+  peak: 1979-10-05
+  trough: 1979-11-07
+  tags:
+  - tag: rate_shock
+    source_url: https://paperspast.natlib.govt.nz/newspapers/CHP19791012.2.5
+    source_title: The Press (Christchurch), 12 October 1979 (Papers Past)
+    note: Stocks plunged after Volcker's October 6, 1979 tightening ('Saturday Night Special'); the policy
+      change is documented at federalreservehistory.org/essays/anti-inflation-measures.
+- index: spx
+  kind: leg
+  peak: 1980-02-13
+  trough: 1980-03-27
+  tags:
+  - tag: rate_shock
+    source_url: https://www.federalreservehistory.org/essays/anti-inflation-measures
+    source_title: Volcker's Announcement of Anti-Inflation Measures (Federal Reserve History)
+    note: The October 1979 Volcker measures pushed interest rates sharply higher into early 1980.
+  - tag: policy
+    source_url: https://www.richmondfed.org/-/media/richmondfedorg/publications/research/economic_review/1990/pdf/er760603.pdf
+    source_title: 'Credit Controls: 1980 (Schreft, Richmond Fed Economic Review)'
+    note: Carter invoked the Credit Control Act on March 14, 1980, and the Fed imposed credit restraints.
+  - tag: credit
+    source_url: https://www.britannica.com/topic/Silver-Thursday
+    source_title: Silver Thursday (Encyclopaedia Britannica)
+    note: The Hunt brothers' silver position collapsed on March 27, 1980 (the trough day) when they could
+      not meet margin calls owed to brokers.
+- index: spx
+  kind: episode
+  peak: 1980-11-28
+  trough: 1982-08-12
+  tags:
+  - tag: rate_shock
+    source_url: https://www.federalreservehistory.org/essays/recession-of-1981-82
+    source_title: Recession of 1981–82 (Federal Reserve History)
+    note: The Fed tightened again in late 1980 and early 1981; the federal funds rate neared 20% and the
+      10-year yield rose above 15%.
+- index: spx
+  kind: leg
+  peak: 1980-11-28
+  trough: 1981-09-25
+  tags:
+  - tag: rate_shock
+    source_url: https://www.federalreservehistory.org/essays/recession-of-1981-82
+    source_title: Recession of 1981–82 (Federal Reserve History)
+    note: Volcker's second tightening pushed the federal funds rate toward 20% through mid-1981.
+- index: spx
+  kind: leg
+  peak: 1981-11-30
+  trough: 1982-03-08
+  tags:
+  - tag: rate_shock
+    source_url: https://www.federalreservehistory.org/essays/recession-of-1981-82
+    source_title: Recession of 1981–82 (Federal Reserve History)
+    note: Long-term rates stayed near record highs during the 1981–82 recession because the Fed kept policy
+      tight.
+  note: 'Weak link: no leg-specific trigger; the tag is the continuing tight-money backdrop.'
+- index: spx
+  kind: leg
+  peak: 1982-05-07
+  trough: 1982-08-12
+  tags:
+  - tag: credit
+    source_url: https://stateimpact.npr.org/oklahoma/2012/07/05/penn-square-bank-anniversary-of-a-failure-that-changed-finance-forever
+    source_title: 'Penn Square Bank: Anniversary of a Failure that Changed Finance Forever (NPR StateImpact)'
+    note: Penn Square Bank failed on July 5, 1982, hitting Continental Illinois and other big banks that
+      held its loans.
+  - tag: rate_shock
+    source_url: https://www.federalreservehistory.org/essays/recession-of-1981-82
+    source_title: Recession of 1981–82 (Federal Reserve History)
+    note: Tight Fed policy and high rates continued until mid-1982.
+  note: Mexico told the IMF on 1982-08-11 that it could not pay its debts (https://imf.org/external/pubs/Ft/history/2001/ch07.pdf),
+    the day before the trough. Not tagged separately because the brief allows one source per tag.
+- index: spx
+  kind: episode
+  peak: 1983-10-10
+  trough: 1984-07-24
+  tags:
+  - tag: rate_shock
+    source_url: https://time.com/archive/6884191/a-crisis-of-confidence
+    source_title: 'A Crisis of Confidence: Rumors and rising interest rates send jitters through the banking
+      world (TIME)'
+    note: Interest rates rose through the first half of 1984.
+  - tag: credit
+    source_url: https://www.federalreservehistory.org/essays/continental-illinois
+    source_title: 'Continental Illinois: A Bank That Was Too Big to Fail (Federal Reserve History)'
+    note: Depositors ran on Continental Illinois in May 1984, and the rescue lasted into July.
+- index: spx
+  kind: episode
+  peak: 1987-08-25
+  trough: 1987-12-04
+  tags:
+  - tag: rate_shock
+    source_url: https://www.federalreserve.gov/pubs/feds/2007/200713
+    source_title: A Brief History of the 1987 Stock Market Crash with a Discussion of the Federal Reserve
+      Response (Carlson, FEDS 2007-13)
+    note: Interest rates were rising globally, and fears about the trade deficit and dollar raised the
+      prospect of still higher rates.
+  - tag: policy
+    source_url: https://www.federalreservehistory.org/essays/stock-market-crash-of-1987
+    source_title: Stock Market Crash of 1987 (Federal Reserve History)
+    note: On October 17, Treasury Secretary Baker publicly threatened to let the dollar fall in a fight
+      over the trade deficit.
+- index: spx
+  kind: leg
+  peak: 1987-08-25
+  trough: 1987-10-19
+  tags:
+  - tag: rate_shock
+    source_url: https://www.federalreserve.gov/pubs/feds/2007/200713
+    source_title: A Brief History of the 1987 Stock Market Crash with a Discussion of the Federal Reserve
+      Response (Carlson, FEDS 2007-13)
+    note: Rising global interest rates and inflation fears came before Black Monday.
+  - tag: policy
+    source_url: https://www.federalreservehistory.org/essays/stock-market-crash-of-1987
+    source_title: Stock Market Crash of 1987 (Federal Reserve History)
+    note: Baker's October 17 threat to devalue the dollar came two days before the crash.
+- index: spx
+  kind: leg
+  peak: 1987-10-21
+  trough: 1987-10-26
+  tags: []
+  note: no documented trigger found (aftershock of the crash)
+- index: spx
+  kind: leg
+  peak: 1987-11-02
+  trough: 1987-12-04
+  tags: []
+  note: no documented trigger found
+- index: spx
+  kind: episode
+  peak: 1989-10-09
+  trough: 1990-01-30
+  tags:
+  - tag: credit
+    source_url: https://time.com/archive/6703650/boom-ka-boom/
+    source_title: Boom-Ka-Boom (TIME, October 23, 1989)
+    note: The UAL buyout collapsed and the junk-bond market was in trouble, causing the October 13, 1989
+      drop.
+  - tag: rate_shock
+    source_url: https://time.com/archive/6714055/bear-scare
+    source_title: Bear Scare (TIME, February 5, 1990)
+    note: Interest rates rose worldwide after Bank of Japan and Bundesbank hikes; the 10-year Treasury
+      yield went from 7.84% to 8.4% in January 1990.
+- index: spx
+  kind: episode
+  peak: 1990-07-16
+  trough: 1990-10-11
+  tags:
+  - tag: oil
+    source_url: https://fraser.stlouisfed.org/docs/publications/ERP/1991/ERP1991_Chapter2.pdf
+    source_title: Economic Report of the President 1991, Chapter 2 (FRASER)
+    note: Oil prices roughly doubled after Iraq invaded Kuwait on August 2, 1990.
+  - tag: exogenous_shock
+    source_url: https://www.chicagofed.org/publications/chicago-fed-letter/1991/march-43
+    source_title: The Cost of Uncertainty (Chicago Fed Letter No. 43, March 1991)
+    note: The invasion of Kuwait caused a large jump in uncertainty that froze spending.
+- index: spx
+  kind: episode
+  peak: 1997-10-07
+  trough: 1997-10-27
+  tags:
+  - tag: exogenous_shock
+    source_url: https://money.cnn.com/1997/10/27/markets/marketwrap/
+    source_title: 'Markets & Stocks: market wrap, October 27, 1997 (CNN Money)'
+    note: The Asian crisis spread to Hong Kong, and the Hang Seng's fall set off the Dow's 554-point drop
+      on October 27.
+- index: spx
+  kind: episode
+  peak: 1998-07-17
+  trough: 1998-08-31
+  tags:
+  - tag: exogenous_shock
+    source_url: https://www.everycrsreport.com/reports/98-578.html
+    source_title: 'The Russian Financial Crisis of 1998: An Analysis of Trends, Causes, and Implications
+      (CRS Report 98-578)'
+    note: Russia devalued the ruble and defaulted on August 17, 1998.
+  - tag: credit
+    source_url: https://www.federalreservehistory.org/essays/ltcm-near-failure
+    source_title: Near Failure of Long-Term Capital Management (Federal Reserve History)
+    note: After the default, credit spreads blew out and LTCM lost 44% of its value in August.
+- index: spx
+  kind: leg
+  peak: 1998-09-23
+  trough: 1998-10-08
+  tags:
+  - tag: credit
+    source_url: https://www.federalreservehistory.org/essays/ltcm-near-failure
+    source_title: Near Failure of Long-Term Capital Management (Federal Reserve History)
+    note: Fourteen banks rescued LTCM on September 23, 1998, and funding stress continued into October.
+- index: spx
+  kind: episode
+  peak: 1999-07-16
+  trough: 1999-10-15
+  tags:
+  - tag: rate_shock
+    source_url: https://money.cnn.com/1999/09/02/markets/marketwrap/
+    source_title: Day of losses for stocks (CNN Money, September 2, 1999)
+    note: The Fed raised rates in June and August 1999, and rising Treasury yields with fear of more hikes
+      pulled stocks down.
+- index: spx
+  kind: episode
+  peak: 2000-03-24
+  trough: 2002-10-09
+  tags:
+  - tag: theme_bubble
+    source_url: https://www.britannica.com/topic/dot-com-bubble
+    source_title: Dot-com bubble (Encyclopaedia Britannica)
+    note: The internet-stock bubble peaked in March 2000, and the Nasdaq fell about 78% by October 2002.
+  - tag: rate_shock
+    source_url: https://csmonitor.com/2000/0228/p2s1.html
+    source_title: Interest rates fuel Dow's southward trip (Christian Science Monitor, February 28, 2000)
+    note: The Fed raised rates from June 1999 to May 2000.
+  - tag: exogenous_shock
+    source_url: https://www.federalreservehistory.org/essays/september-11
+    source_title: The Federal Reserve's Response to the September 11 Terrorist Attacks (Federal Reserve
+      History)
+    note: The 9/11 attacks disrupted markets in September 2001.
+  note: The 2002 accounting scandals (Enron, WorldCom) also hurt confidence, but no tag in the vocabulary
+    fits them.
+- index: spx
+  kind: leg
+  peak: 2000-03-24
+  trough: 2000-04-14
+  tags:
+  - tag: theme_bubble
+    source_url: https://www.britannica.com/topic/dot-com-bubble
+    source_title: Dot-com bubble (Encyclopaedia Britannica)
+    note: Dot-com stocks first crashed after the March 2000 peak, with a panicked sell-off by April.
+- index: spx
+  kind: leg
+  peak: 2000-09-01
+  trough: 2001-04-04
+  tags:
+  - tag: theme_bubble
+    source_url: https://www.britannica.com/topic/dot-com-bubble
+    source_title: Dot-com bubble (Encyclopaedia Britannica)
+    note: Technology stocks kept deflating.
+- index: spx
+  kind: leg
+  peak: 2001-05-21
+  trough: 2001-09-21
+  tags:
+  - tag: exogenous_shock
+    source_url: https://www.federalreservehistory.org/essays/september-11
+    source_title: The Federal Reserve's Response to the September 11 Terrorist Attacks (Federal Reserve
+      History)
+    note: The 9/11 attacks closed markets, and stocks fell sharply when they reopened on September 17.
+  - tag: theme_bubble
+    source_url: https://www.britannica.com/topic/dot-com-bubble
+    source_title: Dot-com bubble (Encyclopaedia Britannica)
+    note: The dot-com bust continued.
+- index: spx
+  kind: leg
+  peak: 2002-01-04
+  trough: 2002-07-23
+  tags:
+  - tag: theme_bubble
+    source_url: https://www.britannica.com/topic/dot-com-bubble
+    source_title: Dot-com bubble (Encyclopaedia Britannica)
+    note: The dot-com bust continued through 2002.
+  note: 'Accounting scandals were the main proximate cause: WorldCom''s bankruptcy on 2002-07-21 (Brookings,
+    https://www.brookings.edu/articles/cooking-the-books-the-cost-to-the-economy/). No tag in the vocabulary
+    fits.'
+- index: spx
+  kind: leg
+  peak: 2002-08-22
+  trough: 2002-10-09
+  tags: []
+  note: no documented trigger found
+- index: spx
+  kind: leg
+  peak: 2002-11-27
+  trough: 2003-03-11
+  tags:
+  - tag: exogenous_shock
+    source_url: https://money.cnn.com/2003/02/13/news/iraq_worries/index.htm
+    source_title: Iraq worries (CNN Money, February 13, 2003)
+    note: Fear of a coming war with Iraq weighed on stocks for months, and the low came just before the
+      invasion.
+  note: Oil rose to about $36 before the war, but no source naming oil as a cause was confirmed, so oil
+    is not tagged.
+- index: spx
+  kind: episode
+  peak: 2007-10-09
+  trough: 2009-03-09
+  tags:
+  - tag: credit
+    source_url: https://www.federalreservehistory.org/essays/subprime-mortgage-crisis
+    source_title: Subprime Mortgage Crisis (Federal Reserve History)
+    note: Losses on subprime mortgages caused financial-market turmoil from 2007 to 2010.
+- index: spx
+  kind: leg
+  peak: 2007-10-09
+  trough: 2008-03-10
+  tags:
+  - tag: credit
+    source_url: https://www.federalreserve.gov/regreform/reform-bearstearns.htm
+    source_title: Bear Stearns, JPMorgan Chase, and Maiden Lane LLC (Federal Reserve Board)
+    note: Credit stress built up until Bear Stearns ran out of liquidity in March 2008.
+- index: spx
+  kind: leg
+  peak: 2008-05-19
+  trough: 2008-10-10
+  tags:
+  - tag: credit
+    source_url: https://www.history.com/this-day-in-history/september-15/lehman-brothers-collapses
+    source_title: Lehman Brothers collapses (HISTORY.com)
+    note: Lehman Brothers went bankrupt on September 15, 2008, and credit markets froze.
+  - tag: oil
+    source_url: https://csmonitor.com/Business/2008/0630/p01s01-usec.html
+    source_title: As price of oil soars, stock markets slump (Christian Science Monitor, June 30, 2008)
+    note: Oil set records above $140 in June–July 2008 as stocks fell.
+- index: spx
+  kind: leg
+  peak: 2008-10-13
+  trough: 2008-10-27
+  tags:
+  - tag: credit
+    source_url: https://money.cnn.com/2008/10/31/markets/october_stocks_tough_month/index.htm
+    source_title: Wall Street's red October (CNN Money)
+    note: The credit crisis continued after the Lehman failure.
+- index: spx
+  kind: leg
+  peak: 2008-11-04
+  trough: 2008-11-20
+  tags:
+  - tag: credit
+    source_url: https://www.marketplace.org/story/2008/11/21/citigroup-stocks-take-dramatic-fall
+    source_title: Citigroup stocks take dramatic fall (Marketplace)
+    note: Citigroup's shares collapsed in the days before its November 23 government rescue.
+- index: spx
+  kind: leg
+  peak: 2009-01-06
+  trough: 2009-03-09
+  tags:
+  - tag: credit
+    source_url: https://marketplace.org/2009/02/20/nationalization-talk-sinks-bank-stocks
+    source_title: Nationalization talk sinks bank stocks (Marketplace)
+    note: Investors feared Citigroup and Bank of America would be nationalised, and AIG posted record
+      losses.
+- index: spx
+  kind: leg
+  peak: 2010-04-23
+  trough: 2010-07-02
+  tags:
+  - tag: exogenous_shock
+    source_url: https://m.washingtontimes.com/news/2010/may/7/greek-debt-crisis-hammers-dow/
+    source_title: Greek debt crisis hammers Dow (Washington Times, May 7, 2010)
+    note: The Greek and European sovereign debt crisis hit US stocks, including the May 6 flash crash.
+- index: spx
+  kind: leg
+  peak: 2011-04-29
+  trough: 2011-10-03
+  tags:
+  - tag: policy
+    source_url: https://m.washingtontimes.com/news/2011/aug/8/stock-market-takes-dive-after-credit-downgrade/
+    source_title: Stock market takes dive after credit downgrade (Washington Times, August 8, 2011)
+    note: The debt-ceiling fight led to S&P's downgrade of US debt on August 5, 2011.
+  - tag: exogenous_shock
+    source_url: https://www.jec.senate.gov/public/index.cfm/republicans/2011/8/turmoil-in-financial-markets
+    source_title: Turmoil in Financial Markets (Joint Economic Committee, August 2011)
+    note: Doubt grew that the EU could contain the euro crisis.
+- index: spx
+  kind: episode
+  peak: 2015-05-21
+  trough: 2016-02-11
+  tags:
+  - tag: exogenous_shock
+    source_url: https://financialresearch.gov/financial-markets-monitor/2015/08/24/market-sentitment-deteriorates
+    source_title: Market Sentiment Deteriorates Following China's Currency Devaluation (Office of Financial
+      Research)
+    note: China's surprise devaluation and stock crash in August 2015 spread to global markets.
+  - tag: oil
+    source_url: https://www.mprnews.org/story/2016/01/07/stocks-slump-china-worries
+    source_title: Stocks slump on new China worries; oil falls to 12-year low (MPR News/AP)
+    note: Oil fell below $30, a 12-year low, in January 2016.
+  note: The oil tag is a price collapse from a supply glut, not a spike; the reviewer should confirm it
+    fits the tag's meaning.
+- index: spx
+  kind: leg
+  peak: 2015-05-21
+  trough: 2015-08-25
+  tags:
+  - tag: exogenous_shock
+    source_url: https://financialresearch.gov/financial-markets-monitor/2015/08/24/market-sentitment-deteriorates
+    source_title: Market Sentiment Deteriorates Following China's Currency Devaluation (Office of Financial
+      Research)
+    note: China devalued the yuan on August 11, 2015, and its markets crashed (Black Monday, August 24).
+- index: spx
+  kind: leg
+  peak: 2015-11-03
+  trough: 2016-02-11
+  tags:
+  - tag: oil
+    source_url: https://www.mprnews.org/story/2016/01/07/stocks-slump-china-worries
+    source_title: Stocks slump on new China worries; oil falls to 12-year low (MPR News/AP)
+    note: Oil fell to a 12-year low below $30.
+  - tag: exogenous_shock
+    source_url: https://www.csmonitor.com//Business/2016/0104/China-worries-cause-global-market-plunge
+    source_title: China worries cause global market plunge (Christian Science Monitor, January 4, 2016)
+    note: Chinese stocks crashed again in January 2016 and dragged down global markets.
+  note: The oil tag is a price collapse, not a spike (see the episode note).
+- index: spx
+  kind: episode
+  peak: 2018-01-26
+  trough: 2018-02-08
+  tags:
+  - tag: rate_shock
+    source_url: https://fortune.com/2018/02/13/stock-market-volatility-interest-rates-inflation/
+    source_title: 'Commentary: Stock Market Volatility Not Likely to Continue (Fortune, February 13, 2018)'
+    note: Strong wage data on February 2 raised inflation fears, and bond yields jumped.
+- index: spx
+  kind: episode
+  peak: 2018-09-20
+  trough: 2018-12-24
+  tags:
+  - tag: rate_shock
+    source_url: https://www.pbs.org/newshour/economy/making-sense/6-factors-that-fueled-the-stock-market-dive-in-2018
+    source_title: 6 factors that fueled the stock market dive in 2018 (PBS NewsHour)
+    note: The Fed raised rates four times in 2018, and investors feared more hikes would cause a recession.
+  - tag: policy
+    source_url: https://www.cbsnews.com/news/where-markets-went-wrong-in-2018-nearly-everywhere
+    source_title: 'Where markets went wrong in 2018: nearly everywhere (CBS News)'
+    note: The US–China tariff war added uncertainty.
+- index: spx
+  kind: episode
+  peak: 2020-02-19
+  trough: 2020-03-23
+  tags:
+  - tag: exogenous_shock
+    source_url: https://www.nber.org/papers/w26945
+    source_title: The Unprecedented Stock Market Impact of COVID-19 (NBER Working Paper 26945)
+    note: COVID-19 news and lockdowns drove the market's large daily moves from February 24, 2020.
+- index: spx
+  kind: episode
+  peak: 2022-01-03
+  trough: 2022-10-12
+  tags:
+  - tag: rate_shock
+    source_url: https://www.aljazeera.com/economy/2022/6/14/us-sp-500-bear-market-how-did-it-happen-what-will-it-mean
+    source_title: 'US S&P 500 ''bear market'': How did it happen, what will it mean? (Al Jazeera)'
+    note: The Fed raised rates aggressively to fight 40-year-high inflation.
+  - tag: exogenous_shock
+    source_url: https://www.npr.org/2022/03/07/1085024780/it-keeps-getting-worse-for-stocks-dow-sinks-and-enters-whats-called-a-correction
+    source_title: It keeps getting worse for stocks. Dow sinks and enters what's called a correction (NPR)
+    note: Russia invaded Ukraine on February 24, 2022.
+- index: spx
+  kind: leg
+  peak: 2022-01-03
+  trough: 2022-03-08
+  tags:
+  - tag: exogenous_shock
+    source_url: https://www.npr.org/2022/03/07/1085024780/it-keeps-getting-worse-for-stocks-dow-sinks-and-enters-whats-called-a-correction
+    source_title: It keeps getting worse for stocks. Dow sinks and enters what's called a correction (NPR)
+    note: Russia's invasion of Ukraine hit stocks.
+  - tag: oil
+    source_url: https://www.cbsnews.com/news/stocks-down-russia-ukraine-2022-03-07
+    source_title: U.S. markets dive as Ukraine crisis keeps pushing up oil and gas prices (CBS News)
+    note: Oil reached about $130 on March 7, the day before the trough.
+  - tag: rate_shock
+    source_url: https://www.aljazeera.com/economy/2022/6/14/us-sp-500-bear-market-how-did-it-happen-what-will-it-mean
+    source_title: 'US S&P 500 ''bear market'': How did it happen, what will it mean? (Al Jazeera)'
+    note: Markets braced for the Fed's first hike in March 2022.
+- index: spx
+  kind: leg
+  peak: 2022-03-29
+  trough: 2022-06-16
+  tags:
+  - tag: rate_shock
+    source_url: https://fortune.com/2022/06/14/bear-market-meaning-here-are-6-things-you-need-to-know/
+    source_title: 'Bear market meaning: here are 6 things you need to know (Fortune, June 14, 2022)'
+    note: A hot inflation report and fear of bigger Fed hikes (75 basis points on June 15) pushed the
+      S&P 500 into a bear market.
+- index: spx
+  kind: leg
+  peak: 2022-08-16
+  trough: 2022-10-12
+  tags:
+  - tag: rate_shock
+    source_url: https://fortune.com/2022/08/30/stock-market-pain-jerome-powell-jackson-hole-speech/
+    source_title: 'Stock market pain: Jerome Powell''s Jackson Hole speech (Fortune, August 30, 2022)'
+    note: Powell's hawkish Jackson Hole speech on August 26 promised restrictive policy and 'pain'.
+- index: spx
+  kind: leg
+  peak: 2023-07-31
+  trough: 2023-10-27
+  tags:
+  - tag: rate_shock
+    source_url: https://www.malaymail.com/news/money/2023/10/23/sp-500-nasdaq-at-near-five-month-lows-as-10-yr-yield-hits-5pc/98005
+    source_title: S&P 500, Nasdaq at near five-month lows as 10-yr yield hits 5pc (Malay Mail/Reuters)
+    note: The 10-year Treasury yield rose to 5% for the first time in 16 years.
+- index: spx
+  kind: episode
+  peak: 2025-02-19
+  trough: 2025-04-08
+  tags:
+  - tag: policy
+    source_url: https://www.pbs.org/newshour/economy/u-s-stock-market-tumbles-the-day-after-trumps-major-tariff-announcement
+    source_title: U.S. stock market tumbles the day after Trump's major tariff announcement (PBS NewsHour)
+    note: Sweeping 'Liberation Day' tariffs announced on April 2, 2025 caused the steepest fall, through
+      April 8.
