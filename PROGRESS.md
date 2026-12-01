@@ -5,27 +5,36 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-11-27._
+_Last updated: 2026-11-30._
 
 ## Where we are
 
 - **Phase 2:** all six steps built. The gate (`reports/phase2_gate.md`) is **not met yet**,
-  only because data health needs two green weeks of scheduled runs. Earliest pass: about
-  2026-12-10 or 2026-12-11, later if NOAA stays red past about 2026-11-30.
+  only because data health needs two green weeks of scheduled runs. Every scheduled run from
+  2026-11-26 to 2026-11-30 was killed mid-run with no record (fixed 2026-11-30, PR #45: hidden
+  console, battery allowed). First complete scheduled runs: daily and weekly on 2026-11-30, both
+  green (NOAA no longer stale). Earliest pass: the window 2026-11-27 to 2026-12-10, if 6 of the
+  8 weekdays 12-01..12-10 run green and Saturday 12-05's weekly run is green.
 - **Phase 3 (analog engine):** owner approved starting it while the data-health window runs.
   The plan is CLAUDE.md §13 "Phase 3 work breakdown". **Step 1 (event library v1) built**
   (`analog/library.py`, `sd report events-v1`, `reports/events_v1.md`); its trigger tags wait
-  for the owner's review.
+  for the owner's review. **Step 2 (snapshot match) built** (`analog/snapshot.py`, PR #46;
+  choices in `spec/decisions.md` 2026-11-30).
 
 ## Next steps, in order
 
-1. **Phase 3 step 2: snapshot match** (CLAUDE.md §13 phase 3 table; spec/09).
-   - Episodes, legs and weekly histories: `analog.library` (`build_episodes`,
-     `weekly_history`, `read_score_cache`). Category columns are named `<score>.<category>`.
+1. **Phase 3 step 3: trendline match** (CLAUDE.md §13 phase 3 table; spec/09): banded DTW in
+   NumPy over the last 26 and 52 weeks of the 4 score paths.
+   - Reuse `analog.snapshot.known_episodes` for candidates (built from prices cut at the match
+     date) and `window_weeks` for each episode's weeks; the same purge applies.
+   - Episodes and legs, primary and Nasdaq, overlap: one calendar week is often the best
+     snapshot match for 5+ episodes. Step 4 must count a calendar week once in the top matches.
+   - Snapshot similarity on real data: median 27-53 across all past weeks, top matches 94-99.7.
+     The step-5 minimum-similarity grid has to reach into the 90s to bite.
    - The score cache is found with `provenance.matching_cache(..., SCORE_CACHE_INPUTS)`: any
      change under `scores/`, `indicators/`, `store/`, `conventions/` or the score config makes
      it stale, and `sd readouts` (about 25 minutes, holds the store) must be rerun.
-2. Phase 3 steps 3 to 5, as in the plan. The gate tests are already fixed: don't change them.
+2. Phase 3 steps 4 and 5, as in the plan. The gate tests are already fixed: don't change them.
 3. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
@@ -42,6 +51,9 @@ _Last updated: 2026-11-27._
 - Whether to re-stamp NOAA rows stored before 2026-11-26 with the 14-day lag. Suggested: leave
   them (only `weather_mood`, grade U, weight 0, reads them).
 - Whether to add `sd jobs test-email` (offered; not asked for yet).
+- Whether a person closed the black console window that popped up at 18:30 (the likely cause of
+  the killed runs; the other is unplugging, now allowed too). Nothing to do either way: the
+  window no longer appears.
 - Older open items (also in CLAUDE.md §0 status): basket power after Benjamini-Hochberg (the
   yield curve shows it: AUC 0.88, p 0.004, still rejected); 171 publication lags shorter than
   ALFRED delays to review; owner review of the baselines.
@@ -58,6 +70,9 @@ _Last updated: 2026-11-27._
 - **Gate rule since 2026-11-27:** over 14 days, no red run, a green weekly run in each 7-day
   half, and green daily runs on 7 of 10 weekdays (`ingest.schedule.green_verdict`).
 - A run cut off by sleep leaves no record. That counts as a missed day, not a red one.
+- A run can die without a record for other reasons too. If `sd jobs status` shows no new day,
+  check `Get-ScheduledTaskInfo -TaskPath "\SecondDerivative\"` (LastTaskResult) from
+  `powershell.exe` and count lines per `run_id` in `data/logs/jobs-*.log`.
 
 ## Results that shape later work
 
