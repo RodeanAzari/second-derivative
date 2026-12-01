@@ -123,6 +123,12 @@ def build_parser() -> argparse.ArgumentParser:
     analog.add_argument("--blend", type=float, default=None, help="snapshot share, 0-1")
     analog.add_argument("--min-similarity", type=float, default=None)
 
+    gate3 = commands.add_parser(
+        "phase3-gate",
+        help="leave-one-episode-out test of the analog forecast (reports/phase3_gate.md)",
+    )
+    gate3.add_argument("--workers", type=int, default=8)
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -871,6 +877,106 @@ def _analog(args: argparse.Namespace) -> int:
     return 0
 
 
+# Code the cached analog candidate rows depend on, besides the score cache's inputs.
+ANALOG_ROWS_INPUTS = (
+    "src/second_derivative/analog/events.py",
+    "src/second_derivative/analog/library.py",
+    "src/second_derivative/analog/snapshot.py",
+    "src/second_derivative/analog/trendline.py",
+    "src/second_derivative/analog/forecast.py",
+    "src/second_derivative/analog/gate.py",
+)
+PHASE3_GATE_REPORT = Path("reports/phase3_gate.md")
+
+
+def _phase3_gate(args: argparse.Namespace) -> int:
+    import duckdb
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.analog import gate as gt
+    from second_derivative.analog import library as lib
+    from second_derivative.analog.events import declines_from_highs
+    from second_derivative.backtest import phase3_gate_report as p3
+    from second_derivative.backtest.events_v1_report import grid_of
+    from second_derivative.errors import DataError
+    from second_derivative.provenance import matching_cache
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    settings = Settings()
+    cache = matching_cache(settings.data_dir / "derived" / "scores", lib.SCORE_CACHE_INPUTS)
+    if cache is None:
+        print("error: no score cache matches the current code: run `uv run sd readouts`")
+        return 1
+    end = gt.TRAINING_END.date()
+    con = connect(settings.data_dir / "second_derivative.duckdb")
+    try:
+        spx = asof(con, "yahoo:^GSPC:close", end)["value"]
+        usrec = asof(con, "fred:USREC", end)["value"]
+        snap = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    finally:
+        con.close()
+    spx.index = pd.DatetimeIndex(spx.index).as_unit("s")
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    grid = grid_of(spx)
+    panel = lib.read_score_cache(cache)
+    candidates = gt.gate_weeks(grid, gt.TRAINING_END)
+    weeks = candidates[candidates.isin(panel.index)]
+
+    root = settings.data_dir / "derived" / "analog_gate"
+    inputs = (*lib.SCORE_CACHE_INPUTS, *ANALOG_ROWS_INPUTS)
+    found = matching_cache(root, inputs)
+    if found is not None and (found / "rows.parquet").exists():
+        rows = duckdb.read_parquet(str(found / "rows.parquet")).df()
+        skipped_df = duckdb.read_parquet(str(found / "skipped.parquet")).df()
+        rows_cache = found.name
+    else:
+        rows, skipped = gt.gather_rows(panel, spx, usrec, grid, weeks, args.workers)
+        skipped_df = pd.DataFrame(
+            {"week": [w for w, _ in skipped], "reason": [r for _, r in skipped]}
+        ).astype({"week": "datetime64[s]", "reason": "object"})
+        code = git_hash()
+        rows_cache = "not cached (dirty tree)"
+        if "-dirty" not in code and " " not in code:
+            folder = root / code
+            folder.mkdir(parents=True, exist_ok=True)
+            duckdb.from_df(rows).write_parquet(str(folder / "rows.parquet"))
+            duckdb.from_df(skipped_df).write_parquet(str(folder / "skipped.parquet"))
+            rows_cache = code
+    for col in ("as_of", "week", "peak", "trough", "recovery", "window_start", "window_end"):
+        rows[col] = pd.to_datetime(rows[col]).dt.as_unit("s")
+    try:
+        test = pd.DatetimeIndex(rows["as_of"].unique()).sort_values().as_unit("s")
+        outcomes = pd.Series(gt.further_declines(spx, grid, test), index=test)
+        folds = pd.Series(
+            gt.assign_folds(test, declines_from_highs(spx, lib.MIN_DEPTH)), index=test
+        )
+        base = gt.base_rate_outcomes(rows, spx, grid)
+        result = gt.evaluate(rows, outcomes, folds, base, np.random.default_rng(gt.SEED))
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    skipped_list = [
+        (pd.Timestamp(w), str(r))
+        for w, r in zip(skipped_df["week"], skipped_df["reason"], strict=True)
+    ]
+    no_scores = candidates[~candidates.isin(panel.index)]
+    skipped_list += [(pd.Timestamp(w), "no score history yet") for w in no_scores]
+    text = p3.build_report(
+        p3.Inputs(
+            result=result, generated_at=datetime.now(NEW_YORK), cache=cache.name,
+            rows_cache=rows_cache, snapshot=str(snap[0]) if snap else "—",
+            candidate_weeks=len(candidates),
+            skipped=skipped_list,
+            censored_share=float(rows["censored"].mean()),
+        )
+    )  # fmt: skip
+    print(f"phase-3 gate {'met' if result.passed else 'not met'}")
+    return _write(PHASE3_GATE_REPORT, text)
+
+
 def _write(path: Path, text: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -904,6 +1010,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _regime(args)
     if args.command == "phase2-gate":
         return _phase2_gate(args)
+    if args.command == "phase3-gate":
+        return _phase3_gate(args)
     if args.command == "analog":
         return _analog(args)
     if args.command == "m7-pooled":

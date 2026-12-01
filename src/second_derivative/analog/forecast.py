@@ -119,12 +119,31 @@ def select_matches(cands: pd.DataFrame, blend: float, min_similarity: float) -> 
     at least `min_similarity`, one per calendar clock week (the higher similarity, then the
     earlier row), best first, at most `MAX_MATCHES`. Fewer than `MIN_MATCHES` rows means "no
     close historical match"."""
-    out = cands.copy()
-    out["similarity"] = combined_similarity(cands, blend)
-    out = out[out["similarity"] >= min_similarity - _TOL]
-    out = out.sort_values("similarity", ascending=False, kind="stable")
-    out = out.drop_duplicates(subset="week", keep="first")
-    return out.head(MAX_MATCHES).reset_index(drop=True)
+    sim = combined_similarity(cands, blend).to_numpy(dtype="float64")
+    weeks = pd.DatetimeIndex(cands["week"]).as_unit("s").asi8
+    pos = select_positions(sim, weeks, min_similarity)
+    out = cands.iloc[pos].copy()
+    out["similarity"] = sim[pos]
+    return out.reset_index(drop=True)
+
+
+def select_positions(
+    similarity: np.ndarray,
+    week_codes: np.ndarray,
+    min_similarity: float,
+    eligible: np.ndarray | None = None,
+) -> np.ndarray:
+    """Return the row positions `select_matches` keeps, best first: rows that are `eligible`
+    (all if None) with `similarity` at least `min_similarity` (NaN never), one per value of
+    `week_codes` (the higher similarity, then the earlier row), at most `MAX_MATCHES`."""
+    keep = np.isfinite(similarity) & (similarity >= min_similarity - _TOL)
+    if eligible is not None:
+        keep &= eligible
+    idx = np.flatnonzero(keep)
+    order = idx[np.argsort(-similarity[idx], kind="stable")]
+    _, first = np.unique(week_codes[order], return_index=True)
+    out: np.ndarray = order[np.sort(first)][:MAX_MATCHES]
+    return out
 
 
 def match_outcomes(
