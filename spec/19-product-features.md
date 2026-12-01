@@ -19,6 +19,7 @@ The site showed a number and proved it was tested. These features help a member 
 | 19.9 | Canadian market view | later | after phase 4 | §0 decision 11, own validation |
 | 19.10 | Adviser pack | a separate offer, candidate only | not scheduled | §0 decisions 4 and 10 |
 | 19.11 | Waitlist page | public | any time after §0 decision 6 | consent wording (§14) |
+| 19.14 | Upcoming catalysts, per sector | signed in | phase 5 (page); the collection job may start earlier | sector membership lists (§0 decision 3) for earnings; an earnings-date source (§0 decision 5) |
 
 ### 19.1 Time machine
 **What the member gets.** Pick any past date and see the whole dashboard as it stood at that day's close: figure, reading table, all scores, what moved them, sector table, category heat, alert log. A second panel, closed until the member opens it, shows what followed: the S&P 500 over the next 12 months, the worst drop, and whether each score's event happened.
@@ -145,3 +146,25 @@ Stored: email, segment, time, the exact consent wording shown, and nothing else.
 - More scores or asset classes at launch.
 - Custom-weight portfolios, before the legal opinion.
 - Option trade suggestions: which strategy, strike or expiry, or when to close (§20.1). The volatility forecast and the level calculator are the whole of it.
+
+### 19.14 Upcoming catalysts (owner request 2026-12-01)
+**What the member gets.** Every sector page (§9b, all sectors) has a section "Upcoming catalysts": the scheduled events in the next 7 calendar days that matter for that sector, each with its date and time (ET), what it is, who it concerns, and a link to the official source. Market-wide events (FOMC decisions, CPI, payrolls) appear on every sector page and on the dashboard.
+
+**What counts.** Only events that are scheduled and announced in advance. No rumours and no predictions.
+| Kind | Example | Source (free first) |
+|---|---|---|
+| Earnings | quarterly results and calls of the sector's largest companies (top 10 by market cap, from the point-in-time membership list) | the companies' own announcements (press releases, SEC 8-K); a calendar feed needs a licence (§0 decision 5) |
+| Central bank | FOMC meetings and statements, minutes, the Chair's testimony | federalreserve.gov calendar |
+| Data releases | CPI, payrolls, and releases tied to a sector (housing starts for homebuilders, EIA crude inventories for energy) | the §19.6 data calendar (FRED release dates, providers' schedules) |
+| Government hearings | congressional committee hearings and markups whose committee or subject concerns a sector | congress.gov API (public) |
+| Regulators | FDA advisory committee meetings; others as they prove useful | FDA advisory committee calendar |
+| Industry meetings | OPEC+ ministerial meetings | OPEC press releases, entered by hand |
+| Policy deadlines | tariff effective dates, export-control deadlines | `config/events_manual.yaml`, entered when announced |
+
+**Rules.**
+- Facts only: what, when, and where to read more. No expected outcome, no consensus estimates (licensed, and not ours to give), no claim that an event will move the sector, no buy or sell language (§1 "what it is not"). Catalysts are not an indicator and feed no score; a catalyst type proposed as an input later goes through §10b like any indicator.
+- Mapping events to sectors is done by code first: a company maps through the membership list; a committee, agency or release maps through a table in `config/catalysts.yaml` that the owner reviews. Where only a hearing's title can tell (a general committee's hearing), a language model may classify it (global rule 5: classification); the title is kept and shown, and the classification is logged.
+- Every entry keeps `available_at` (when it was first announced and collected), so the time machine never shows a catalyst before it was announced (§2 rule 1). A moved or cancelled event is shown as moved or cancelled, not dropped.
+- A sector with nothing scheduled shows "No scheduled catalysts found in the next 7 days" and lists the sources checked. A source that failed to update is named, not hidden (§5 staleness).
+- Earnings dates from a paid calendar fall under §0 decision 5. Until the owner decides, only the top companies' own announcements are used. Without the membership lists (§0 decision 3) there are no earnings rows.
+
