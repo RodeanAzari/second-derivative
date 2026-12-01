@@ -18,23 +18,34 @@ _Last updated: 2026-11-30._
 - **Phase 3 (analog engine):** owner approved starting it while the data-health window runs.
   The plan is CLAUDE.md §13 "Phase 3 work breakdown". **Step 1 (event library v1) built**
   (`analog/library.py`, `sd report events-v1`, `reports/events_v1.md`); its trigger tags wait
-  for the owner's review. **Step 2 (snapshot match) built** (`analog/snapshot.py`, PR #46;
-  choices in `spec/decisions.md` 2026-11-30).
+  for the owner's review. **Step 2 (snapshot match) built** (`analog/snapshot.py`, PR #46) and
+  **step 3 (trendline match) built** (`analog/trendline.py`, PR #48); choices for both in
+  `spec/decisions.md` 2026-11-30.
 
 ## Next steps, in order
 
-1. **Phase 3 step 3: trendline match** (CLAUDE.md §13 phase 3 table; spec/09): banded DTW in
-   NumPy over the last 26 and 52 weeks of the 4 score paths.
-   - Reuse `analog.snapshot.known_episodes` for candidates (built from prices cut at the match
-     date) and `window_weeks` for each episode's weeks; the same purge applies.
-   - Episodes and legs, primary and Nasdaq, overlap: one calendar week is often the best
-     snapshot match for 5+ episodes. Step 4 must count a calendar week once in the top matches.
-   - Snapshot similarity on real data: median 27-53 across all past weeks, top matches 94-99.7.
-     The step-5 minimum-similarity grid has to reach into the 90s to bite.
-   - The score cache is found with `provenance.matching_cache(..., SCORE_CACHE_INPUTS)`: any
-     change under `scores/`, `indicators/`, `store/`, `conventions/` or the score config makes
-     it stale, and `sd readouts` (about 25 minutes, holds the store) must be rerun.
-2. Phase 3 steps 4 and 5, as in the plan. The gate tests are already fixed: don't change them.
+1. **Phase 3 step 4: forecast, quality gauges, decline type, difference report, and
+   `sd analog --as-of`** (CLAUDE.md §13 phase 3 table; spec/09). Targets are fixed in the table.
+   What the two matchers hand over, and what step 4 still has to decide (log each choice):
+   - Snapshot gives `similarity` 0-100 (median 27-53 over all past weeks, top matches 94-99.7);
+     trendline gives `cost` in score points (best 10-15, median 24-25) and `speed_ratio`. The
+     combined similarity needs the cost on a 0-100 scale. Suggested: 100 × the share of all
+     past end weeks (up to the match date, same purge) with a higher cost, the same way as the
+     snapshot's "share of pairs farther apart"; `stretch_costs` already takes any end weeks.
+   - The blend weight and minimum similarity come from a grid fixed in code, chosen inside the
+     training folds only (step 5). The two clock positions rarely agree (0-33% within 4
+     weeks); decide which clock the forecast reads (suggested: the snapshot's, adjusted by the
+     trendline speed ratio), and log it.
+   - Overlapping windows: one calendar week is often the best match for 5+ episodes (primary,
+     its legs, neighbours). Count a calendar week once in the top matches.
+   - Speed ratio often sits at the band edge (0.75-0.77). Adjusting "weeks to trough" by it is
+     what spec/09 asks; never read past the episode's end.
+   - Episodes before 1963 have no score history, so most of the 93-113 candidates are never
+     matched; only about 30-50 are.
+   - Cost: trendline about 0.2-1.7 s and snapshot about 0.1 s per match date. Step 5's
+     leave-one-episode-out over ~1,500 pre-2000 weeks × 2 lengths is about 30-60 minutes: run
+     it outside 18:30 weekdays / Saturday 10:00 if it reads the store.
+2. Phase 3 step 5 (gate report), as in the plan. The gate tests are already fixed: don't change them.
 3. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
