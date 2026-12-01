@@ -161,13 +161,16 @@ def trendline_matches(
     episodes: Sequence[Episode],
     grid: pd.DatetimeIndex,
     length: int,
+    costs: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Return one row per episode with a comparable stretch: its id, the aligned week (the
     window week where the best stretch ends), that week's `weeks_from_peak` and
     `weeks_from_trough`, `speed_ratio` and `cost`; sorted by cost, lowest first.
 
     `episodes` must be known as of `as_of` (`snapshot.known_episodes`); an episode whose window
-    is not over `PURGE_WEEKS` before `as_of` is an error.
+    is not over `PURGE_WEEKS` before `as_of` is an error. `costs`, if given, is the output of
+    `stretch_costs` for the same panel, date and length over end weeks that include every
+    window week in the panel; it saves computing them again.
     """
     cols = ["episode", "week", "weeks_from_peak", "weeks_from_trough", "speed_ratio", "cost"]
     windows = [(e, window_weeks(e, grid)) for e in episodes]
@@ -179,7 +182,10 @@ def trendline_matches(
     in_panel = panel.index[panel.index <= as_of]
     all_weeks = pd.DatetimeIndex(sorted({w for _, win in windows for w in win.index}))
     all_weeks = all_weeks[all_weeks.isin(in_panel)]
-    costs = stretch_costs(panel, as_of, length, all_weeks)
+    if costs is None:
+        costs = stretch_costs(panel, as_of, length, all_weeks)
+    elif not all_weeks.isin(costs.index).all():
+        raise DataError("the given costs miss some window weeks")
     rows = []
     for e, win in windows:
         c = costs.reindex(win.index)
