@@ -24,6 +24,9 @@ first-release delays are counted as items to review, not as failures.
    powershell.exe -ExecutionPolicy Bypass -File \\wsl$\Ubuntu\home\<you>\SecondDerivative\ops\windows\register-tasks.ps1 -Repo /home/<you>/SecondDerivative
    ```
    This registers `\SecondDerivative\ingest-daily` and `\SecondDerivative\ingest-weekly`.
+   They run in a hidden console (`conhost.exe --headless`), also on battery. Tasks registered
+   before 2026-11-30 ran `wsl.exe` in a visible window and were cut off mid-run (result
+   `0xC000013A`, no run record): register them again with the command above.
    A run missed while the PC was off starts when it is next on. To remove a task:
    `Unregister-ScheduledTask -TaskPath "\SecondDerivative\" -TaskName ingest-daily`.
 3. **Test.** `ops/run-job.sh daily`, then `uv run sd jobs status`.
