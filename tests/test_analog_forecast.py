@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from second_derivative.analog.events import Decline
 from second_derivative.analog.forecast import (
     MAX_MATCHES,
+    NO_SKILL,
     build_forecast,
     candidate_matches,
     differences,
@@ -193,7 +194,11 @@ def test_build_forecast_by_hand() -> None:
     assert fc.best_similarity == 90.0
     assert fc.typical_similarity == 50.0
     assert fc.agreement == pytest.approx(0.0)
-    assert "credit 82%" in render(fc, GRID[150], 3, 0.5, 0.0, [[("x", 12.0)]] * 3)
+    text = render(fc, GRID[150], 3, 0.5, 0.0, [[("x", 12.0)]] * 3, np.full(5, 0.05))
+    assert "credit 82%" in text
+    assert NO_SKILL in text
+    assert "equally weighted: 5.0% [5.0, 5.0] [5.0, 5.0]" in text
+    assert "equally weighted" not in render(fc, GRID[150], 3, 0.5, 0.0)
 
 
 def test_fewer_than_three_matches_is_no_close_match() -> None:
@@ -202,7 +207,9 @@ def test_fewer_than_three_matches_is_no_close_match() -> None:
     c = cands_frame([(ids[i], str(GRID[50 + i].date()), s, s) for i, s in enumerate((90, 60, 30))])
     closes = {"spx": flat_closes({})}
     assert build_forecast(c, episodes, closes, GRID, 0.5, 50.0, {}, GRID[:0]) is None
-    assert "No close historical match" in render(None, GRID[150], 3, 0.5, 50.0)
+    text = render(None, GRID[150], 3, 0.5, 50.0)
+    assert "No close historical match" in text
+    assert NO_SKILL in text
 
 
 def test_differences_and_near_miss_weeks_by_hand() -> None:

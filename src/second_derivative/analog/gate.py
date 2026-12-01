@@ -481,11 +481,18 @@ def base_rate_outcomes(
     read at each at speed ratio 1 (`forecast.match_outcomes`, cut at the window's end)."""
     if (rows.groupby("episode")["trough"].nunique() > 1).any():
         raise DataError("an episode id has two different records")
-    out: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     first = rows.drop_duplicates("episode")
-    for _, row in first.iterrows():
-        e = episode_of(row)
-        win = window_weeks(e, grid).index
-        fd = np.array([match_outcomes(e, w, 1.0, closes, grid)["further_decline"] for w in win])
-        out[str(row["episode"])] = (pd.DatetimeIndex(win).as_unit("ns").asi8, fd)
-    return out
+    return {
+        str(row["episode"]): episode_base_outcomes(episode_of(row), closes, grid)
+        for _, row in first.iterrows()
+    }
+
+
+def episode_base_outcomes(
+    e: Episode, closes: pd.Series, grid: pd.DatetimeIndex
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the episode's window week codes (ns) and the further decline read at each at
+    speed ratio 1 (`forecast.match_outcomes`, cut at the window's end)."""
+    win = window_weeks(e, grid).index
+    fd = np.array([match_outcomes(e, w, 1.0, closes, grid)["further_decline"] for w in win])
+    return pd.DatetimeIndex(win).as_unit("ns").asi8, fd

@@ -807,9 +807,11 @@ def _events_v1_text(con: "duckdb.DuckDBPyConnection", data_dir: Path, now: datet
 
 
 def _analog(args: argparse.Namespace) -> int:
+    import numpy as np
     import pandas as pd
 
     from second_derivative.analog import forecast as fc
+    from second_derivative.analog import gate as gt
     from second_derivative.analog import library as lib
     from second_derivative.analog.snapshot import known_episodes
     from second_derivative.backtest.events_v1_report import TRAINING_END, grid_of
@@ -870,10 +872,16 @@ def _analog(args: argparse.Namespace) -> int:
             fc.near_miss_weeks(runs, grid),
         )  # fmt: skip
         diffs = fc.differences(panel, as_of, list(forecast.matches["week"])) if forecast else []
+        in_cands = set(cands["episode"])
+        pool = [e for e in episodes if e.id in in_cands]  # library order
+        benchmark = gt.base_quantiles(
+            [e.id for e in pool], {e.id: gt.episode_base_outcomes(e, spx, grid) for e in pool}
+        )
     except DataError as exc:
         print(f"error: {exc}")
         return 1
-    print(fc.render(forecast, as_of, len(cands), blend, min_sim, diffs))
+    bench = benchmark if np.isfinite(benchmark).all() else None
+    print(fc.render(forecast, as_of, len(cands), blend, min_sim, diffs, bench))
     return 0
 
 
