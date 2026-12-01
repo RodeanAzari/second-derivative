@@ -177,6 +177,20 @@ def test_matches_sort_by_cost_and_refuse_unknown_episodes() -> None:
     assert trendline_matches(p, as_of, [], GRID, 26).empty
 
 
+def test_given_costs_give_the_same_matches_and_must_cover_the_windows() -> None:
+    p = random_panel(2)
+    e1, e2 = episode(300, 320), episode(600, 640)
+    as_of = GRID[640 + WEEKS_AFTER_TROUGH + PURGE_WEEKS]
+    ends = GRID[: GRID.searchsorted(as_of - pd.Timedelta(weeks=PURGE_WEEKS), side="right")]
+    costs = stretch_costs(p, as_of, 26, ends)
+    pd.testing.assert_frame_equal(
+        trendline_matches(p, as_of, [e1, e2], GRID, 26, costs=costs),
+        trendline_matches(p, as_of, [e1, e2], GRID, 26),
+    )
+    with pytest.raises(DataError, match="miss some window weeks"):
+        trendline_matches(p, as_of, [e1, e2], GRID, 26, costs=costs.iloc[:400])
+
+
 @settings(max_examples=10, deadline=None)
 @given(seed=st.integers(0, 10_000), cut=st.integers(700, 1150))
 def test_truncating_data_after_the_match_date_changes_nothing(seed: int, cut: int) -> None:

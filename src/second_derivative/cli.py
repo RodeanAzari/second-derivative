@@ -116,6 +116,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     gate2.add_argument("--end", type=date.fromisoformat, help="last day of the data-health window")
 
+    analog = commands.add_parser(
+        "analog", help="analog forecast for one pre-2000 week (spec/09, phase 3 step 4)"
+    )
+    analog.add_argument("--as-of", type=date.fromisoformat, required=True)
+    analog.add_argument("--blend", type=float, default=None, help="snapshot share, 0-1")
+    analog.add_argument("--min-similarity", type=float, default=None)
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -793,6 +800,77 @@ def _events_v1_text(con: "duckdb.DuckDBPyConnection", data_dir: Path, now: datet
     return ev.build_report(inputs)
 
 
+def _analog(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from second_derivative.analog import forecast as fc
+    from second_derivative.analog import library as lib
+    from second_derivative.analog.snapshot import known_episodes
+    from second_derivative.backtest.events_v1_report import TRAINING_END, grid_of
+    from second_derivative.backtest.labels import CORRECTION, drawdown_label
+    from second_derivative.errors import DataError
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.provenance import matching_cache
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    if args.as_of > TRAINING_END.date():
+        print(
+            f"error: --as-of must be on or before {TRAINING_END:%Y-%m-%d} (the holdout is closed)"
+        )
+        return 2
+    blend = fc.DEFAULT_BLEND if args.blend is None else args.blend
+    min_sim = fc.DEFAULT_MIN_SIMILARITY if args.min_similarity is None else args.min_similarity
+    settings = Settings()
+    cache = matching_cache(settings.data_dir / "derived" / "scores", lib.SCORE_CACHE_INPUTS)
+    if cache is None:
+        print("error: no score cache matches the current code: run `uv run sd readouts`")
+        return 1
+    con = connect(settings.data_dir / "second_derivative.duckdb")
+    try:
+
+        def closes(series: str) -> pd.Series:
+            s = asof(con, series, args.as_of)["value"]
+            s.index = pd.DatetimeIndex(s.index).as_unit("s")
+            return s
+
+        spx, ndx = closes("yahoo:^GSPC:close"), closes("yahoo:^IXIC:close")
+        usrec = asof(con, "fred:USREC", args.as_of)["value"]
+        # Trigger tags are labels entered with hindsight against the full-history library.
+        spx_all = asof(con, "yahoo:^GSPC:close", datetime.now(NEW_YORK).date())["value"]
+        spx_all.index = pd.DatetimeIndex(spx_all.index).as_unit("s")
+        usrec_all = asof(con, "fred:USREC", datetime.now(NEW_YORK).date())["value"]
+        usrec_all.index = pd.DatetimeIndex(usrec_all.index)
+    finally:
+        con.close()
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    grid = grid_of(spx)
+    as_of = pd.Timestamp(grid[-1])
+    panel = lib.read_score_cache(cache)
+    cutoff = load_scores(load_indicators(), load_categories()).readouts.fragile_cutoff_pct
+    try:
+        episodes = known_episodes("spx", spx, usrec, as_of, grid)
+        tags = lib.load_tags(lib.build_episodes("spx", spx_all, usrec_all))
+        cands = fc.candidate_matches(panel, as_of, episodes, grid)
+        label = drawdown_label(spx, ndx, CORRECTION, 12)
+        label.index = pd.DatetimeIndex(label.index).as_unit("s")
+        score = panel["correction_risk"].loc[:as_of]
+        runs = lib.warning_runs(score, label.reindex(score.index), cutoff)
+        forecast = fc.build_forecast(
+            cands, episodes, {"spx": spx}, grid, blend, min_sim,
+            {e.id: lib.tag_names(e, tags) for e in episodes},
+            fc.near_miss_weeks(runs, grid),
+        )  # fmt: skip
+        diffs = fc.differences(panel, as_of, list(forecast.matches["week"])) if forecast else []
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    print(fc.render(forecast, as_of, len(cands), blend, min_sim, diffs))
+    return 0
+
+
 def _write(path: Path, text: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -826,6 +904,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _regime(args)
     if args.command == "phase2-gate":
         return _phase2_gate(args)
+    if args.command == "analog":
+        return _analog(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":
