@@ -7,7 +7,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 **Why (owner's requirement, 2026-11-08):** risk is not uniform. In the November 2026 selloff the damage was concentrated in tech and especially AI, while (per the owner's observation; verify from prices) mining, consumer staples and healthcare held up much better. Users must be able to open any sector and see its own correction, relative, bottoming and rebound scores, driven by indicators shared with the market plus indicators specific to that sector.
 
 ### Sector list (v1)
-Sectors may overlap (AI infrastructure, semiconductors and Big Tech share names); each is scored independently. History proxy = Ken French 49-industry daily portfolios (free, from 1926; confirm the data library's terms allow commercial use) for training/backtest; live = sector ETF or a rules-based basket.
+Sectors may overlap (AI infrastructure, semiconductors and Big Tech share names); each is scored independently. History proxy = Ken French 49-industry daily portfolios (free, from 1926; no written commercial licence, so used for internal research and backtests only and never shown raw, owner 2026-12-01) for training/backtest; live = sector ETF or a rules-based basket.
 
 | id | Sector | Live series | History proxy (French 49) | Notes |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ Prior weights: market 40%, generic sector 30%, sector-specific 30%; calibration 
 
 **Consistency check (warning, not a constraint):** the market-cap-weighted average of sector Correction Risk at the 10% threshold should broadly track market CRS; log large gaps for review.
 
-**Sector analogs (phase 3b+):** build a per-sector event library (sector declines ≥ T_s/2) and run the same snapshot + trendline matching (§9) on sector layers. Example matches for AI infrastructure: 2000 internet hardware, 2018 semis, 2022 semis, Jul 2024 AI pullback.
+**Sector analogs (phase 3b step 7):** shown as history, not as a forecast, labelled "no forecast skill" beside the equal-weight benchmark, as the market analogs are (owner, 2026-12-01). Build a per-sector event library (sector declines ≥ T_s/2) and run the same snapshot + trendline matching (§9) on sector layers. Example matches for AI infrastructure: 2000 internet hardware, 2018 semis, 2022 semis, Jul 2024 AI pullback.
 
 ### Generic sector layer (computed for every sector)
 | Indicator | Source | Raises sector correction risk when |
