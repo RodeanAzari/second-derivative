@@ -29,8 +29,8 @@ import pandas as pd
 
 from second_derivative.analog.library import WEEKS_AFTER_TROUGH, Episode, WarningRun
 from second_derivative.analog.snapshot import (
-    PURGE_WEEKS,
     known_percentiles,
+    last_known_window_end,
     snapshot_matches,
 )
 from second_derivative.analog.trendline import LENGTHS, stretch_costs, trendline_matches
@@ -84,7 +84,10 @@ def candidate_matches(
     ]  # fmt: skip
     if snap.empty:
         return pd.DataFrame(columns=cols)
-    known = panel.index[panel.index <= as_of - pd.Timedelta(weeks=PURGE_WEEKS)]
+    limit = last_known_window_end(as_of, grid)
+    if limit is None:
+        raise DataError(f"{as_of:%Y-%m-%d}: the grid is too short")
+    known = panel.index[panel.index <= limit]
     parts = []
     for length in LENGTHS:
         costs = stretch_costs(panel, as_of, length, pd.DatetimeIndex(known))

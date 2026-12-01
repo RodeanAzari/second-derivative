@@ -59,7 +59,7 @@ def build_report(inp: Inputs) -> str:
     versions = ", ".join(f"{k} {v}" for k, v in library_versions().items())
     reasons = pd.Series([s for _, s in inp.skipped], dtype=object)
     reason_lines = [
-        f"  - {n} weeks: {msg}"
+        f"  - {n} week{'' if n == 1 else 's'}: {msg}"
         for msg, n in reasons.str.replace(r"^\d{4}-\d{2}-\d{2}: ", "", regex=True)
         .str.replace(r"\d+ complete weeks", "too few complete weeks", regex=True)
         .value_counts()

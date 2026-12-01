@@ -86,6 +86,15 @@ def usable_from(e: Episode, closes: pd.Series, grid: pd.DatetimeIndex) -> pd.Tim
     return max(pd.Timestamp(grid[i]), final)
 
 
+def last_known_window_end(as_of: pd.Timestamp, grid: pd.DatetimeIndex) -> pd.Timestamp | None:
+    """Return the latest grid week an episode's window may end on and still be matched as of
+    `as_of`: `PURGE_WEEKS` grid weeks before the last grid week on or before `as_of` (the rule
+    `usable_from` applies; counting days instead disagrees when a grid week ends early, as on
+    Good Friday). None if the grid is too short."""
+    i = int(grid.searchsorted(as_of, side="right")) - 1 - PURGE_WEEKS
+    return pd.Timestamp(grid[i]) if i >= 0 else None
+
+
 def window_weeks(e: Episode, grid: pd.DatetimeIndex) -> pd.DataFrame:
     """Return the episode's window weeks (as in `library.weekly_history`) with their
     `weeks_from_peak` and `weeks_from_trough`, indexed by week."""
@@ -218,8 +227,9 @@ def snapshot_matches(
     """
     cols = ["episode", "week", "weeks_from_peak", "weeks_from_trough", "d2", "k", "similarity"]
     windows = [(e, window_weeks(e, grid)) for e in episodes]
+    limit = last_known_window_end(as_of, grid)
     for e, win in windows:
-        if win.index[-1] + pd.Timedelta(weeks=PURGE_WEEKS) > as_of:
+        if limit is None or win.index[-1] > limit:
             raise DataError(f"{e.id} is not known as of {as_of:%Y-%m-%d}")
     if not windows:
         return pd.DataFrame(columns=cols)
