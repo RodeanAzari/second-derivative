@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-11-30._
+_Last updated: 2026-12-01._
 
 ## Where we are
 
@@ -20,33 +20,29 @@ _Last updated: 2026-11-30._
   (`analog/library.py`, `sd report events-v1`, `reports/events_v1.md`); its trigger tags wait
   for the owner's review. **Step 2 (snapshot match) built** (`analog/snapshot.py`, PR #46) and
   **step 3 (trendline match) built** (`analog/trendline.py`, PR #48); choices for both in
-  `spec/decisions.md` 2026-11-30.
+  `spec/decisions.md` 2026-11-30. **Step 4 (forecast) built** (`analog/forecast.py`,
+  `sd analog --as-of`); choices in `spec/decisions.md` 2026-12-01.
 
 ## Next steps, in order
 
-1. **Phase 3 step 4: forecast, quality gauges, decline type, difference report, and
-   `sd analog --as-of`** (CLAUDE.md §13 phase 3 table; spec/09). Targets are fixed in the table.
-   What the two matchers hand over, and what step 4 still has to decide (log each choice):
-   - Snapshot gives `similarity` 0-100 (median 27-53 over all past weeks, top matches 94-99.7);
-     trendline gives `cost` in score points (best 10-15, median 24-25) and `speed_ratio`. The
-     combined similarity needs the cost on a 0-100 scale. Suggested: 100 × the share of all
-     past end weeks (up to the match date, same purge) with a higher cost, the same way as the
-     snapshot's "share of pairs farther apart"; `stretch_costs` already takes any end weeks.
-   - The blend weight and minimum similarity come from a grid fixed in code, chosen inside the
-     training folds only (step 5). The two clock positions rarely agree (0-33% within 4
-     weeks); decide which clock the forecast reads (suggested: the snapshot's, adjusted by the
-     trendline speed ratio), and log it.
-   - Overlapping windows: one calendar week is often the best match for 5+ episodes (primary,
-     its legs, neighbours). Count a calendar week once in the top matches.
-   - Speed ratio often sits at the band edge (0.75-0.77). Adjusting "weeks to trough" by it is
-     what spec/09 asks; never read past the episode's end.
-   - Episodes before 1963 have no score history, so most of the 93-113 candidates are never
-     matched; only about 30-50 are.
-   - Cost: trendline about 0.2-1.7 s and snapshot about 0.1 s per match date. Step 5's
-     leave-one-episode-out over ~1,500 pre-2000 weeks × 2 lengths is about 30-60 minutes: run
-     it outside 18:30 weekdays / Saturday 10:00 if it reads the store.
-2. Phase 3 step 5 (gate report), as in the plan. The gate tests are already fixed: don't change them.
-3. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
+1. **Phase 3 step 5 (gate report)**, as in the plan. The gate tests are already fixed: don't
+   change them. What step 4 hands over:
+   - `forecast.candidate_matches(panel, as_of, episodes, grid)` is the slow part (measured 2.2 s
+     in 1975, 3.6 s in 1987, 4.8 s in 1999: it grows with the candidates); `select_matches` / `build_forecast` apply one
+     (blend, minimum similarity) from `BLEND_WEIGHTS` x `MIN_SIMILARITIES` cheaply. Compute the
+     candidates once per left-out week and reuse them across the grid. Cache them to disk: a
+     full run is about 1,500 weeks x 2-5 s, about 1.5 hours, so run it outside 18:30 weekdays /
+     Saturday 10:00 (it reads the store only at the start; the score cache is Parquet).
+   - The base-rate analog forecast (every episode week equally weighted) can reuse
+     `forecast.match_outcomes` with speed ratio 1 on every window week, so both forecasts are
+     cut at the window ends the same way. 30-70% of matches are cut (decisions 2026-12-01).
+   - Leave-one-episode-out: candidates are already purged to windows that ended 52 weeks
+     before the match date; the gate also drops episodes overlapping the left-out window.
+   - Pinball loss on `inf` weeks to recovery is undefined: score the further decline (and the
+     weeks to it); say in the report which targets were scored and why.
+   - Matching needs 104 complete weeks for the covariance, so the first possible date is
+     about 1967; candidates exist only from episodes after 1963.
+2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
 ## Waiting on the owner
