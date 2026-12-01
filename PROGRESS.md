@@ -34,7 +34,11 @@ _Last updated: 2026-12-01._
 1. **Phase 3b approved** (owner, 2026-12-01; CLAUDE.md §13 "Phase 3b work breakdown",
    `spec/decisions.md`): French data for research only, T_s from 1950-1999 volatility,
    percentile display by default, and sector analogs added as step 7 (history, no skill claim).
-   Next: step 1 (sector configs and history). Facts found while planning:
+   **Step 1 built** (`sectors/`, `sd sectors`, `reports/sectors_v1.md`; choices in
+   `spec/decisions.md` 2026-12-01 build): **waiting for the owner** to choose the T_s volatility
+   reference (S&P 500 as spec/09b says, or the like-for-like French market; only `energy`
+   differs, 10% vs 15%) and review the report; then write the frozen `config/sector_labels.yaml`
+   and start step 2. Facts found while planning:
    - The store has the 49 French industries daily from 1926 and the monthly number of firms
      (`french:49_Industry_Portfolios:<Ind>`), but not average firm size, which multi-industry
      sectors need for value weights (same monthly zip, another table).
@@ -45,6 +49,11 @@ _Last updated: 2026-12-01._
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
 ## Waiting on the owner
+
+- **Sector T_s reference** (phase 3b step 1, above) and review of `reports/sectors_v1.md`.
+- **Upcoming catalysts** (§19.14, owner request 2026-12-01) are specified for phase 5. Open:
+  where earnings dates come from (companies' own announcements until a paid calendar is
+  approved, §0 decision 5); they also need the sector membership lists (§0 decision 3).
 
 - **Review the trigger tags** in `config/episode_tags.yaml` / `reports/events_v1.md`. Points to
   check: most sources were read from search snippets, not opened; three URLs did not answer a

@@ -1,0 +1,6 @@
+id: reits
+name: Real estate (REITs)
+industries: [RlEst]   # Ken French 49 industries (history proxy, spec/09b)
+live: "VNQ / XLRE"   # noted only; live series wait on §0 decision 3
+experimental: false   # true: listed, not tested
+note: "Proxy: French RlEst is real-estate operators and developers; check its REIT coverage."

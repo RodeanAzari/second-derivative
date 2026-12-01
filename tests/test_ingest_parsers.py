@@ -286,6 +286,27 @@ def test_french_firm_counts_table_monthly() -> None:
     assert out["french:49_Industry_Portfolios:Soda"].isna().tolist() == [False, True]
 
 
+def test_french_average_firm_size_is_its_own_dataset() -> None:
+    out = files.parse_french_csv(FRENCH_MONTHLY, "49_Industry_Portfolios_avg_size")
+    assert set(out) == {
+        f"french:49_Industry_Portfolios_avg_size:{c}" for c in ("Agric", "Food", "Soda")
+    }
+    assert out["french:49_Industry_Portfolios_avg_size:Food"].tolist() == [9.99]
+
+
+def test_french_avg_size_downloads_the_industry_file() -> None:
+    class Session:
+        url = ""
+
+        def get(self, url: str, **_: object) -> object:
+            Session.url = url
+            raise DataError("stop")
+
+    with pytest.raises(DataError):
+        files.fetch_french(Session(), "49_Industry_Portfolios_avg_size")  # type: ignore[arg-type]
+    assert Session.url.endswith("/49_Industry_Portfolios_CSV.zip")
+
+
 def test_french_named_table_missing_is_an_error() -> None:
     with pytest.raises(DataError, match="not found"):
         files.parse_french_csv(FRENCH_INDUSTRIES, "49_Industry_Portfolios")

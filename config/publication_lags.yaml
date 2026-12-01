@@ -130,6 +130,7 @@ datasets:
   - {source: french, dataset: 49_Industry_Portfolios_daily, frequency: daily, releases: monthly, lag_days: 75, note: "value-weighted returns, %; a day is public once its month is posted, up to ~45 days after the month ends"}
   - {source: french, dataset: F-F_Research_Data_Factors_daily, frequency: daily, releases: monthly, lag_days: 75, note: "Mkt-RF, SMB, HML, RF, %; same release as the industries"}
   - {source: french, dataset: 49_Industry_Portfolios, frequency: monthly, lag_days: 80, note: "number of firms per industry only (industry_runup's ten-firm rule); dated the month's first day, posted up to ~45 days after the month ends"}
+  - {source: french, dataset: 49_Industry_Portfolios_avg_size, frequency: monthly, lag_days: 80, note: "average firm size ($ millions) per industry, the market cap at the end of the previous month; same file as the firm counts; weights for multi-industry sectors (spec/09b)"}
 
   # --- Wave 1, batch 4: research files (one download per source, stamped period + lag) ---------
   - {source: iacoviello, dataset: GPRH, frequency: monthly, lag_days: 40, note: "historical geopolitical risk index (Caldara-Iacoviello), 1900-; posted early the next month; dated the month's 1st"}

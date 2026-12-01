@@ -1,0 +1,5 @@
+id: retail_discretionary
+name: Retail and consumer discretionary
+industries: [Rtail, Clths, Meals]   # Ken French 49 industries (history proxy, spec/09b)
+live: "XRT (equal weight) / XLY"   # noted only; live series wait on §0 decision 3
+experimental: false   # true: listed, not tested

@@ -1,0 +1,66 @@
+"""Load the sector configs in `config/sectors/<id>.yaml` (spec/09b, phase 3b step 1)."""
+
+from pathlib import Path
+
+import pydantic
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from second_derivative.errors import ConfigError
+
+DEFAULT_DIR = Path("config/sectors")
+
+# The Ken French 49-industry names, as the columns of its files (after stripping spaces).
+FRENCH_49 = (
+    "Agric", "Food", "Soda", "Beer", "Smoke", "Toys", "Fun", "Books", "Hshld", "Clths", "Hlth",
+    "MedEq", "Drugs", "Chems", "Rubbr", "Txtls", "BldMt", "Cnstr", "Steel", "FabPr", "Mach",
+    "ElcEq", "Autos", "Aero", "Ships", "Guns", "Gold", "Mines", "Coal", "Oil", "Util", "Telcm",
+    "PerSv", "BusSv", "Hardw", "Softw", "Chips", "LabEq", "Paper", "Boxes", "Trans", "Whlsl",
+    "Rtail", "Meals", "Banks", "Insur", "RlEst", "Fin", "Other",
+)  # fmt: skip
+
+
+class SectorConfig(BaseModel):
+    """One sector: its French industries (the history proxy) and how it is treated."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    name: str = Field(min_length=1)
+    industries: tuple[str, ...] = Field(min_length=1)
+    live: str = Field(min_length=1)
+    # Loose proxies: listed in the reports, never tested (phase 3b plan).
+    experimental: bool
+    note: str = ""
+
+    @pydantic.field_validator("industries")
+    @classmethod
+    def _known(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        unknown = [i for i in value if i not in FRENCH_49]
+        if unknown:
+            raise ValueError(f"not French 49 industries: {unknown}")
+        if len(set(value)) != len(value):
+            raise ValueError("industry listed twice")
+        return value
+
+
+def load_sectors(directory: Path = DEFAULT_DIR) -> list[SectorConfig]:
+    """Return every sector config, sorted by file name; a bad file raises `ConfigError` naming
+    the file and the field."""
+    paths = sorted(directory.glob("*.yaml"))
+    if not paths:
+        raise ConfigError(f"{directory}: no sector configs")
+    out: list[SectorConfig] = []
+    for path in paths:
+        try:
+            cfg = SectorConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        except OSError as exc:
+            raise ConfigError(f"{path}: cannot read: {exc}") from exc
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"{path}: not valid YAML: {exc}") from exc
+        except pydantic.ValidationError as exc:
+            raise ConfigError(f"{path}: {exc}") from exc
+        if cfg.id != path.stem:
+            raise ConfigError(f"{path}: id {cfg.id!r} does not match the file name")
+        out.append(cfg)
+    return out

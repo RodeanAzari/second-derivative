@@ -1,0 +1,6 @@
+id: ai_infra
+name: AI infrastructure
+industries: [Chips, Hardw]   # Ken French 49 industries (history proxy, spec/09b)
+live: "rules-based basket: companies with most revenue or capex tied to AI data centres; point-in-time membership"   # noted only; live series wait on §0 decision 3
+experimental: true   # true: listed, not tested
+note: "Loose proxy: AI infrastructure has meaningful history only from about 2016."

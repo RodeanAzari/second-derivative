@@ -1,0 +1,5 @@
+id: software
+name: Software
+industries: [Softw]   # Ken French 49 industries (history proxy, spec/09b)
+live: "IGV"   # noted only; live series wait on §0 decision 3
+experimental: false   # true: listed, not tested

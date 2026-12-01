@@ -187,15 +187,23 @@ def parse_shiller(content: bytes) -> Parsed:
 
 def fetch_french(session: requests.Session, dataset: str) -> Download:
     """Download one zipped CSV from the Ken French Data Library."""
-    url = FRENCH_URL.format(dataset=dataset)
-    return Download("french", f"{dataset}_CSV.zip", url, get_bytes(session, url))
+    file = FRENCH_FILES.get(dataset, dataset)
+    url = FRENCH_URL.format(dataset=file)
+    return Download("french", f"{file}_CSV.zip", url, get_bytes(session, url))
 
 
 _DATE8 = re.compile(r"^\d{8}$")
 _DATE6 = re.compile(r"^\d{6}$")
 FRENCH_MISSING = (-99.99, -999.0)
 # Files from which one named table is kept instead of the first (value-weighted) one.
-FRENCH_TABLES = {"49_Industry_Portfolios": "Number of Firms in Portfolios"}
+FRENCH_TABLES = {
+    "49_Industry_Portfolios": "Number of Firms in Portfolios",
+    # Average market cap ($ millions) at the end of the previous month: the weight of the row's
+    # month, used to value-weight multi-industry sectors (spec/09b).
+    "49_Industry_Portfolios_avg_size": "Average Firm Size",
+}
+# Datasets that are another table of a file stored under a different name.
+FRENCH_FILES = {"49_Industry_Portfolios_avg_size": "49_Industry_Portfolios"}
 
 
 def _french_table_start(lines: list[str], dataset: str) -> int:
