@@ -24,20 +24,25 @@ _Last updated: 2026-12-01._
   `sd analog --as-of`); choices in `spec/decisions.md` 2026-12-01.
   **Step 5 (gate) done: not met** (`reports/phase3_gate.md`, `sd phase3-gate`, PR #52).
   Coverage met (78.9%), skill not: the matching is worse than weighting every episode week
-  equally (pinball 2.07 vs 1.91 points, t +3.90). Waiting on the owner's choice.
+  equally (pinball 2.07 vs 1.91 points, t +3.90). **Owner chose (2026-12-01): show the
+  analogs as history, not as a forecast** (spec/09, spec/12 screen 4, `spec/decisions.md`):
+  `sd analog` now says "no forecast skill" and prints the equal-weight benchmark beside the
+  matches' ranges. Phase 3 is closed.
 
 ## Next steps, in order
 
-1. **Show the owner `reports/phase3_gate.md` and wait for their choice** (kill criteria:
-   narrower product, percentile-style display of the analogs as history without a skill
-   claim, or stop). Don't tune the analog engine to rescue the gate. Facts for that talk:
-   - The gate run takes about 9 minutes with 8 workers; candidate rows are cached in
-     `data/derived/analog_gate/<commit>/` (keyed by the analog code and score-cache inputs).
-   - Training chose minimum similarity 75 for all 33 folds (blend 0.75 in 30): the more often
-     the forecast falls back to the base rate, the lower the loss.
-   - Both forecasts' medians (3.5%) sit below the outcomes' median (5.1%): the window cut
-     (31% of candidate matches) pulls both down; the base rate's 80% range over-covers (89%).
-   - Phase 3b (sector scores) is the next phase in the plan if the owner goes on.
+1. **Phase 3b (sector scores), start with the plan, not code.** Read spec/09b (and §10 for
+   the sector tests), then write a "Phase 3b work breakdown" table in CLAUDE.md §13 like the
+   phase-3 one, before any code, and show it to the owner. Points to settle in it:
+   - Pre-2000 history comes from the Ken French industry returns (already ingested); sector
+     ETFs and constituents need the vendor decision (§0 decision 3) and are prototype-only.
+   - The phase-3b gate: sector Correction Risk beats each sector's 200-day rule and base rate
+     in most sectors, pre-2000 walk-forward on the industry history; failures are shown as
+     "experimental" or hidden.
+   - Expect weak results, as for the market scores (graveyard): plan the controls and the
+     kill path up front.
+   - The analog gate run (`sd phase3-gate`, about 9 minutes) caches its rows by commit; it
+     does not need rerunning unless the analog code changes.
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 

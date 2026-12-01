@@ -327,6 +327,12 @@ def near_miss_weeks(runs: Sequence[WarningRun], grid: pd.DatetimeIndex) -> pd.Da
     return grid[keep]
 
 
+NO_SKILL = (
+    "No forecast skill: before 2000 these matches did worse than weighting every past episode "
+    "week equally (reports/phase3_gate.md). Shown as history, not as a prediction."
+)
+
+
 def _weeks(x: float) -> str:
     return "beyond the record" if not np.isfinite(x) else f"{x:.0f}"
 
@@ -338,11 +344,15 @@ def render(
     blend: float,
     min_similarity: float,
     diffs: Sequence[Sequence[tuple[str, float]]] = (),
+    benchmark: np.ndarray | None = None,
 ) -> str:
-    """Return the forecast as plain text for `sd analog`."""
+    """Return the matches and what followed them as plain text for `sd analog`. Shown as
+    history, not as a forecast (owner, 2026-12-01): `benchmark` holds the `QUANTILES` of the
+    further decline over every week of the same episodes, equally weighted."""
     head = [
-        f"Analog forecast as of {as_of:%Y-%m-%d} (S&P 500; blend {blend:.2f}, minimum "
-        f"similarity {min_similarity:.0f}; {n_candidates} candidate episodes)",
+        f"Past weeks like {as_of:%Y-%m-%d}, and what followed (S&P 500; blend {blend:.2f}, "
+        f"minimum similarity {min_similarity:.0f}; {n_candidates} candidate episodes)",
+        NO_SKILL,
     ]
     if fc is None:
         return "\n".join([*head, "No close historical match."])
@@ -372,10 +382,17 @@ def render(
     q10, q25, q50, q75, q90 = fc.ranges.loc["further_decline"].to_numpy(dtype="float64")
     lines += [
         "",
-        "Weighted median [50% range] [80% range], in today's weeks:",
+        "What followed these past weeks: weighted median [50% range] [80% range], in today's "
+        "weeks:",
         f"  further decline within 12 months: {100 * q50:.1f}% [{100 * q25:.1f}, "
         f"{100 * q75:.1f}] [{100 * q10:.1f}, {100 * q90:.1f}]",
     ]
+    if benchmark is not None:
+        b10, b25, b50, b75, b90 = (100 * float(x) for x in benchmark)
+        lines.append(
+            f"  benchmark, every week of the same episodes equally weighted: {b50:.1f}% "
+            f"[{b25:.1f}, {b75:.1f}] [{b10:.1f}, {b90:.1f}]"
+        )
     for t, label in (
         ("weeks_to_low", "weeks to that low"),
         ("weeks_to_recovery", "weeks to recovery"),

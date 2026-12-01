@@ -17,6 +17,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 3. **Combined similarity:** weighted blend (blend set on training). Exclude below a minimum similarity; if none qualify, output "no close historical match".
 
 ### Forecast
+**Owner decision 2026-12-01: shown as history, not as a forecast.** The phase-3 gate failed on skill (`reports/phase3_gate.md`): the similarity-weighted matches forecast worse than every past episode week weighted equally. The matches and what followed each one are still shown, labelled "no forecast skill", always beside that equal-weight benchmark; the ranges and chances below are computed and shown as "what followed these past weeks", never as a prediction (`spec/decisions.md` 2026-12-01).
 - Top 5–10 matches above minimum, similarity-weighted.
 - From each clock position read: weeks to peak (if pre-peak), weeks to trough, further decline, weeks to recovery; adjust by speed ratio.
 - Output weighted median, 50% and 80% ranges; P(further −10% / −20% within 6 and 12 months); share of near-miss matches.
