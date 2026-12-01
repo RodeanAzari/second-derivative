@@ -31,10 +31,10 @@ _Last updated: 2026-12-01._
 
 ## Next steps, in order
 
-1. **Phase 3b plan written** (CLAUDE.md §13 "Phase 3b work breakdown", 2026-12-01), **waiting
-   for the owner's review** with four questions: French data licence for commercial use, the
-   1950-1999 window for the volatility thresholds T_s, percentile display by default, and
-   leaving sector analogs out. Start step 1 once approved. Facts found while planning:
+1. **Phase 3b approved** (owner, 2026-12-01; CLAUDE.md §13 "Phase 3b work breakdown",
+   `spec/decisions.md`): French data for research only, T_s from 1950-1999 volatility,
+   percentile display by default, and sector analogs added as step 7 (history, no skill claim).
+   Next: step 1 (sector configs and history). Facts found while planning:
    - The store has the 49 French industries daily from 1926 and the monthly number of firms
      (`french:49_Industry_Portfolios:<Ind>`), but not average firm size, which multi-industry
      sectors need for value weights (same monthly zip, another table).
