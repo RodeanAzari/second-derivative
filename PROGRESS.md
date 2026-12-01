@@ -37,31 +37,27 @@ _Last updated: 2026-12-01._
    **Step 1 built** (`sectors/`, `sd sectors`, `reports/sectors_v1.md`; choices in
    `spec/decisions.md` 2026-12-01 build); owner approved it and chose the S&P 500 as the T_s
    reference: **T_s frozen** in `config/sector_labels.yaml` (load with
-   `sectors.registry.load_thresholds`). **Step 2 started:** the owner chose a 1-day proxy lag
-   for sector prices (`spec/decisions.md`); `asof(..., proxy_lag_days=1)` built (PR "asof proxy
-   lag"). Step-2 design worked out, not yet built:
-   - Schema (`indicators/schema.py`): a `sector` provider whose series are `total_return` (the
-     sector's own index, built by `sectors/history.py` from French data read with the proxy
-     lag) and `market` (French Mkt-RF + RF); `scope: sector_generic` YAMLs use empty `feeds`,
-     `sector_feeds` with a sign for every non-experimental sector (checked against
-     `config/sectors/` at load), and a `primary_target` score from `SectorScore`.
-   - Indicators to pre-register (one YAML each, signs fixed before any test): vs 200-day
-     average (`above_ma` 200) and days below it (`streak`); drawdown from the 52-week high;
-     relative strength vs the market at 3/6/12 months (Relative Risk, momentum sign); a
-     leadership break (6-month RS falling from its 1-year high, Correction Risk); net 2-year
-     run-up vs the market and its acceleration (Greenwood-Shleifer-You; per-sector version of
-     `industry_runup`); GSADF bubble flag (new custom transform: check sizes and runtime first);
-     `vol_paradox` on the sector index (existing custom). The other §9b generic rows have no
-     free pre-2000 history: listed "not tested".
-   - Weekly values: `weekly_values` steps the as-of date and calls `asof` per week; for 13
-     sectors x ~10 indicators x ~2,600 weeks, measure the time before running everything.
-   Facts found while planning:
-   - The store has the 49 French industries daily from 1926 and the monthly number of firms
-     (`french:49_Industry_Portfolios:<Ind>`), but not average firm size, which multi-industry
-     sectors need for value weights (same monthly zip, another table).
-   - The registry's `history_start` column is empty for all 160 sector rows; step 3 fills it.
-     Of those rows 121 are marked free, but several "free" ones need constituents (breadth,
-     correlation) or start after 2000 (e.g. `DFII10` 2003, `DTWEXBGS` 2006).
+   `sectors.registry.load_thresholds`). **Step 2 built** (2026-12-01, branch `feat/sector-generic-layer`): 11 pre-registered
+   `config/indicators/sg__*.yaml` (scope `sector_generic`, a sign per sector, checked against
+   `config/sectors/` at load), a `sector` provider (`sectors/inputs.py`: the sector's and the
+   French market's total-return indexes through `asof(..., proxy_lag_days=1)`), new transforms
+   `leadership_break`, `sector_runup`, `sector_runup_accel`, `bsadf` (critical value 0.55).
+   `load_indicators()` returns market indicators only; pass `scopes=SECTOR` for the sector ones.
+   Choices in `spec/decisions.md` 2026-12-01 (build, phase 3b step 2). **Ask the owner to
+   look over the pre-registration before step 4 tests anything** (the explosive-price test on
+   price relative to the market; the leadership-break rule; the 50% run-up line for the
+   acceleration; the French market instead of the S&P 500).
+   Next: **step 3** (sector-specific layer, free sources; fill registry `history_start` for
+   the sector-specific rows). Facts for it:
+   - Of the 160 original sector rows 121 are marked free, but several "free" ones need
+     constituents (breadth, correlation) or start after 2000 (e.g. `DFII10` 2003,
+     `DTWEXBGS` 2006).
+   - A sector-specific YAML uses `scope: sector_specific`, lists its `sectors`, and gives
+     `sector_feeds` for those sectors only.
+   For **step 4**: building one sector's inputs for one week costs 0.2-0.9 s and
+   `vol_paradox` ~0.8 s; 13 sectors x ~2,600 weeks is hours per indicator if done naively.
+   Build the inputs once per sector-week, or compute once and verify against the live path
+   as `backtest.baselines.weekly_features` does (`tests/test_weekly_features.py`).
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 

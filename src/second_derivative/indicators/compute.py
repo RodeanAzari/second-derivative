@@ -23,29 +23,12 @@ from second_derivative.indicators.registry import (
     series_key,
     store_series_id,
 )
-from second_derivative.indicators.schema import (
-    CountInWindow,
-    Custom,
-    ExcessOver,
-    IndicatorSpec,
-    SeriesRef,
-    Streak,
-    Transform,
-    TwoSeries,
-)
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef, transform_refs
+from second_derivative.sectors import inputs as sector_inputs
+from second_derivative.sectors.registry import SectorConfig
 from second_derivative.store.asof import asof
 
 PANEL = ":*"
-
-
-def _transform_refs(t: Transform) -> list[SeriesRef]:
-    if isinstance(t, Custom):
-        return list(t.others)
-    if isinstance(t, Streak | CountInWindow):
-        return _transform_refs(t.of)
-    if isinstance(t, TwoSeries | ExcessOver):
-        return [t.other]
-    return []
 
 
 def input_refs(spec: IndicatorSpec) -> list[SeriesRef]:
@@ -54,7 +37,7 @@ def input_refs(spec: IndicatorSpec) -> list[SeriesRef]:
     refs = [SeriesRef(provider=spec.source.provider, series=spec.source.series)]
     if spec.source.minus is not None:
         refs.append(spec.source.minus)
-    refs.extend(_transform_refs(spec.transform))
+    refs.extend(transform_refs(spec.transform))
     out: dict[str, SeriesRef] = {}
     for r in refs:
         out.setdefault(series_key(r), r)
@@ -62,13 +45,24 @@ def input_refs(spec: IndicatorSpec) -> list[SeriesRef]:
 
 
 def load_input(
-    con: duckdb.DuckDBPyConnection, ref: SeriesRef, as_of: date, required: bool = True
+    con: duckdb.DuckDBPyConnection,
+    ref: SeriesRef,
+    as_of: date,
+    required: bool = True,
+    sector: SectorConfig | None = None,
 ) -> Data:
     """Return one input as known on `as_of`: a series, or for a panel (":*") a frame with one
     column per stored series of that dataset (named by the part after the dataset). A series
     with nothing published by `as_of` is an error when `required`, else an empty series (a
     second input that starts later, e.g. VIX before 1990, which `vol_touch_prob` replaces with
-    realised volatility)."""
+    realised volatility). The `sector` provider reads `sector`'s total-return index or the
+    French market's (`sectors.inputs`)."""
+    if ref.provider == "sector":
+        if sector is None:
+            raise DataError(f"{series_key(ref)}: a sector input needs a sector")
+        if ref.series == "market":
+            return sector_inputs.market_level(con, as_of)
+        return sector_inputs.sector_level(con, sector, as_of)
     sid = store_series_id(ref)
     if sid is None:
         raise DataError(f"{series_key(ref)}: source not ingested")
@@ -88,13 +82,21 @@ def load_input(
     return pd.DataFrame(cols).sort_index()
 
 
-def history_as_of(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, as_of: date) -> pd.Series:
+def history_as_of(
+    con: duckdb.DuckDBPyConnection,
+    spec: IndicatorSpec,
+    as_of: date,
+    sector: SectorConfig | None = None,
+) -> pd.Series:
     """Return the indicator's transformed values (before normalisation) by period date, from
     data known on `as_of` (module docstring). The main source must have data by then; second
     inputs may not yet, and the transform decides what that means. No value at all is an
-    error."""
+    error. A sector indicator is computed for `sector`."""
     refs = input_refs(spec)
-    data = {series_key(r): load_input(con, r, as_of, required=i == 0) for i, r in enumerate(refs)}
+    data = {
+        series_key(r): load_input(con, r, as_of, required=i == 0, sector=sector)
+        for i, r in enumerate(refs)
+    }
     out = apply_transform(spec.transform, input_series(spec, data), data).dropna()
     if out.empty:
         raise DataError(f"{spec.id}: no values as of {as_of}")
@@ -102,22 +104,39 @@ def history_as_of(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, as_of: da
 
 
 def weekly_values(
-    con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, grid: list[date]
+    con: duckdb.DuckDBPyConnection,
+    spec: IndicatorSpec,
+    grid: list[date],
+    sector: SectorConfig | None = None,
 ) -> pd.Series:
     """Return the indicator's transformed value as known on each grid date (indexed by the
     grid date): the last value of `history_as_of` on that date. NaN where nothing is known yet
     or the main source is stale (its newest period first published more than
-    `max_staleness_days` before the date, §5). No value on any date is an error."""
-    source = SeriesRef(provider=spec.source.provider, series=spec.source.series)
-    sid = store_series_id(source)
-    if sid is None or sid.endswith(PANEL):
-        raise DataError(f"{spec.id}: weekly values need a single stored main series")
+    `max_staleness_days` before the date, §5; for a sector indicator, the sector's newest
+    daily return). No value on any date is an error."""
+    if spec.source.provider == "sector":
+        if sector is None:
+            raise DataError(f"{spec.id}: a sector indicator needs a sector")
+        sector_cfg = sector
+
+        def observed(d: date) -> pd.DataFrame:
+            return sector_inputs.freshness_frame(con, sector_cfg, d)
+    else:
+        source = SeriesRef(provider=spec.source.provider, series=spec.source.series)
+        sid = store_series_id(source)
+        if sid is None or sid.endswith(PANEL):
+            raise DataError(f"{spec.id}: weekly values need a single stored main series")
+        main = sid
+
+        def observed(d: date) -> pd.DataFrame:
+            return asof(con, main, d)
+
     out = np.full(len(grid), np.nan)
     for i, d in enumerate(grid):
-        if latest_value(asof(con, sid, d), d, spec.max_staleness_days) is None:
+        if latest_value(observed(d), d, spec.max_staleness_days) is None:
             continue
         try:
-            out[i] = history_as_of(con, spec, d).iloc[-1]
+            out[i] = history_as_of(con, spec, d, sector).iloc[-1]
         except DataError:
             continue  # nothing computable yet on this date (e.g. before min_periods)
     if np.isnan(out).all():

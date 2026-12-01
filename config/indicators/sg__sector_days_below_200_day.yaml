@@ -1,0 +1,73 @@
+# sg__sector_days_below_200_day: pre-registered 2026-12-01 (phase 3b step 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__sector_days_below_200_day
+name: 'Sector: consecutive days below its 200-day average'
+category: breadth
+source:
+  provider: sector
+  series: total_return
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: streak
+  negative: true
+  of:
+    type: above_ma
+    periods: 200
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_correction_risk: 1
+  big_tech:
+    sector_correction_risk: 1
+  energy:
+    sector_correction_risk: 1
+  financials:
+    sector_correction_risk: 1
+  healthcare:
+    sector_correction_risk: 1
+  homebuilders:
+    sector_correction_risk: 1
+  industrials:
+    sector_correction_risk: 1
+  metals_materials:
+    sector_correction_risk: 1
+  precious_miners:
+    sector_correction_risk: 1
+  reits:
+    sector_correction_risk: 1
+  retail_discretionary:
+    sector_correction_risk: 1
+  semis:
+    sector_correction_risk: 1
+  software:
+    sector_correction_risk: 1
+  staples:
+    sector_correction_risk: 1
+  utilities:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: A long stay below the average marks a downtrend, not a dip.
+citation: spec/09b generic layer ("below, and persistently"); market version spx_days_below
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_trend
+hypothesis: More days below = an established downtrend = more risk of a further sector drop (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

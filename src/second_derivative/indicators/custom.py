@@ -1177,6 +1177,120 @@ def relative_return(x: pd.Series, y: pd.Series, months: int) -> pd.Series:
     return pd.Series(out, index=x.index).dropna()
 
 
+def leadership_break(
+    x: pd.Series, y: pd.Series, months: int, high_days: int, quantile: float, min_years: int
+) -> pd.Series:
+    """Return how far x's relative strength has fallen from its recent high after leading
+    (spec/09b: "6m RS falls from top decile"), a fraction (zero or negative).
+
+    rs = `relative_return(x, y, months)`. The sector led if, within the last `high_days`
+    calendar days, rs reached its own expanding `quantile` (the top decile for 0.9) of all rs
+    values to date. Then the value is rs minus its high over those days; otherwise 0. NaN
+    until rs has `min_years` of history (the quantile needs it; days before that count as not
+    leading).
+    """
+    rs = relative_return(x, y, months)
+    if rs.empty:
+        return rs
+    dates = pd.DatetimeIndex(rs.index)
+    known = dates >= dates[0] + pd.DateOffset(years=min_years)
+    top_cut = rs.expanding().quantile(quantile).where(known)
+    top = ((rs >= top_cut) & known).astype("float64")
+    span = f"{high_days}D"
+    led = top.rolling(span).max() > 0
+    high = rs.rolling(span).max()
+    out = np.where(led, rs - high, 0.0)
+    return pd.Series(np.where(known, out, np.nan), index=rs.index)
+
+
+def _runup_parts(x: pd.Series, y: pd.Series, years: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return x's raw return over `years` years and the market's (y aligned to x's dates)."""
+    dates = pd.DatetimeIndex(x.index)
+    pos = _positions_back(dates, 12 * years)
+    xx = x.to_numpy(dtype="float64")
+    yy = align(y, dates).to_numpy()
+    return xx / _take(xx, pos) - 1.0, yy / _take(yy, pos) - 1.0
+
+
+def sector_runup(x: pd.Series, y: pd.Series, years: int) -> pd.Series:
+    """Return Greenwood, Shleifer & You's (2019) run-up for one sector, a fraction: the smaller
+    of its `years`-year return, raw and net of the market's (both must be high, as in
+    `industry_runup`). x and y are total-return indexes; NaN until x has `years` of history."""
+    raw, market = _runup_parts(x, y, years)
+    return pd.Series(np.minimum(raw, raw - market), index=x.index)
+
+
+def sector_runup_accel(x: pd.Series, y: pd.Series, years: int, runup_min: float) -> pd.Series:
+    """Return Greenwood, Shleifer & You's (2019) acceleration for one sector in a run-up, a
+    fraction of starting wealth: its `years`-year raw return minus the raw return over that
+    window's first year (as `industry_runup_accel`), floored at 0, while `sector_runup` is at
+    least `runup_min`; 0 otherwise. NaN until x has `years` of history."""
+    raw, market = _runup_parts(x, y, years)
+    dates = pd.DatetimeIndex(x.index)
+    xx = x.to_numpy(dtype="float64")
+    start = _take(xx, _positions_back(dates, 12 * years))
+    first_year = _take(xx, _positions_back(dates, 12 * (years - 1))) / start - 1.0
+    runup = np.minimum(raw, raw - market)
+    with np.errstate(invalid="ignore"):
+        out = np.where(runup >= runup_min, np.maximum(raw - first_year, 0.0), 0.0)
+    return pd.Series(np.where(np.isnan(runup), np.nan, out), index=x.index)
+
+
+def bsadf_stats(z: np.ndarray, min_n: int, max_n: int) -> np.ndarray:
+    """Return Phillips, Shi & Yu's (2015) backward sup ADF statistic at each point of z.
+
+    At point t: the largest ADF t-statistic (lag 0, with an intercept: dz_j = a + b z_(j-1)
+    + e_j, t-stat of b) over the windows ending at t that hold `min_n` to `max_n` changes.
+    NaN until t has `max_n` changes behind it, so every value comes from the same set of
+    windows (one null distribution)."""
+    m = len(z)
+    out = np.full(m, np.nan)
+    if m <= max_n:
+        return out
+    lag, dz = z[:-1], np.diff(z)
+
+    def prefix(v: np.ndarray) -> np.ndarray:
+        return np.concatenate([[0.0], np.cumsum(v)])
+
+    p_x, p_xx, p_d = prefix(lag), prefix(lag * lag), prefix(dz)
+    p_xd, p_dd = prefix(lag * dz), prefix(dz * dz)
+    ends = np.arange(max_n, m)[:, None]  # change j ends at point j; window = changes (t-n, t]
+    n = np.arange(min_n, max_n + 1)[None, :].astype("float64")
+    lo = ends - n.astype("int64")
+    sx, sxx, sd = p_x[ends] - p_x[lo], p_xx[ends] - p_xx[lo], p_d[ends] - p_d[lo]
+    sxd, sdd = p_xd[ends] - p_xd[lo], p_dd[ends] - p_dd[lo]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        sxx_c = sxx - sx * sx / n
+        b = (sxd - sx * sd / n) / sxx_c
+        a = (sd - b * sx) / n
+        rss = np.maximum(sdd - a * sd - b * sxd, 0.0)
+        t_stat = b / np.sqrt(rss / (n - 2.0) / sxx_c)
+    out[max_n:] = np.nanmax(np.where(np.isfinite(t_stat), t_stat, np.nan), axis=1)
+    return out
+
+
+def bsadf(x: pd.Series, y: pd.Series, min_months: int, max_months: int) -> pd.Series:
+    """Return the explosive-price statistic (Phillips, Shi & Yu 2015, backward sup ADF) of x
+    relative to y: `bsadf_stats` on the monthly log of x / y.
+
+    The month's point is its last observation, so the current month counts from its latest
+    day. Indexed by those dates. Relative to the market because a total-return index drifts
+    upward, which pushes a right-tailed ADF with an intercept far above its no-drift critical
+    values (spec/decisions.md 2026-12-01). NaN until `max_months` months of history.
+    """
+    ratio_xy = x.to_numpy(dtype="float64") / align(y, pd.DatetimeIndex(x.index)).to_numpy()
+    rel = pd.Series(np.log(ratio_xy), index=x.index).dropna()
+    if rel.empty:
+        return rel
+    months = pd.DatetimeIndex(rel.index).to_period("M")
+    last = np.r_[months[1:] != months[:-1], True]
+    monthly = rel[last]
+    return pd.Series(
+        bsadf_stats(monthly.to_numpy(dtype="float64"), min_months, max_months),
+        index=monthly.index,
+    )
+
+
 def overnight_minus_intraday(
     close: pd.Series, open_: pd.Series, days: int, start: str
 ) -> pd.Series:
@@ -1321,5 +1435,9 @@ CUSTOM.update(
         "january_return": january_return,
         "month_window": month_window,
         "quadratic_gap": quadratic_gap,
+        "leadership_break": leadership_break,
+        "sector_runup": sector_runup,
+        "sector_runup_accel": sector_runup_accel,
+        "bsadf": bsadf,
     }
 )

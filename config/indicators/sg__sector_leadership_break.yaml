@@ -1,0 +1,81 @@
+# sg__sector_leadership_break: pre-registered 2026-12-01 (phase 3b step 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__sector_leadership_break
+name: 'Sector leadership break: 6-month relative strength off its high after leading'
+category: breadth
+source:
+  provider: sector
+  series: total_return
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: custom
+  function: leadership_break
+  params:
+    months: 6
+    high_days: 365
+    quantile: 0.9
+    min_years: 5
+  others:
+  - provider: sector
+    series: market
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_correction_risk: -1
+  big_tech:
+    sector_correction_risk: -1
+  energy:
+    sector_correction_risk: -1
+  financials:
+    sector_correction_risk: -1
+  healthcare:
+    sector_correction_risk: -1
+  homebuilders:
+    sector_correction_risk: -1
+  industrials:
+    sector_correction_risk: -1
+  metals_materials:
+    sector_correction_risk: -1
+  precious_miners:
+    sector_correction_risk: -1
+  reits:
+    sector_correction_risk: -1
+  retail_discretionary:
+    sector_correction_risk: -1
+  semis:
+    sector_correction_risk: -1
+  software:
+    sector_correction_risk: -1
+  staples:
+    sector_correction_risk: -1
+  utilities:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: When a leading sector's relative strength rolls over from its top decile, its leadership is
+  breaking.
+citation: 'spec/09b generic layer ("leadership breaks: 6m RS falls from top decile")'
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: B
+family: sector_leadership
+hypothesis: A larger fall of 6-month relative strength from its 1-year high, after it reached its own
+  top decile in that year (more negative) = more sector correction risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

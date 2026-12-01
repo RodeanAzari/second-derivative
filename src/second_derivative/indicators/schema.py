@@ -42,13 +42,22 @@ Provider = Literal[
     "fred", "alfred", "fed_ebp", "shiller", "finra", "cftc", "aaii", "naaim", "ici", "french",
     "prices", "cboe", "sec", "manual", "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw",
     "gfz", "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
-    "bls", "oecd", "sports",
+    "bls", "oecd", "sports", "sector",
 ]  # fmt: skip
+# Provider `sector`: the sector's own total-return index (`total_return`) or the French market's
+# (`market`), built from the Ken French files read with the 1-day proxy lag (spec/09b,
+# spec/decisions.md 2026-12-01). Only sector-scope indicators read it.
+SECTOR_SERIES = ("total_return", "market")
 Sign = Literal[1, -1]
 
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _check_sector_series(provider: str, series: str) -> None:
+    if provider == "sector" and series not in SECTOR_SERIES:
+        raise ValueError(f"sector series must be one of {SECTOR_SERIES}, not {series!r}")
 
 
 class WindowSpec(_Strict):
@@ -73,6 +82,11 @@ class SeriesRef(_Strict):
 
     provider: Provider
     series: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _sector(self) -> "SeriesRef":
+        _check_sector_series(self.provider, self.series)
+        return self
 
     @property
     def is_panel(self) -> bool:
@@ -177,6 +191,11 @@ class Source(_Strict):
         default=None, description="input = series minus this one (aligned), before the transform"
     )
 
+    @model_validator(mode="after")
+    def _sector(self) -> "Source":
+        _check_sector_series(self.provider, self.series)
+        return self
+
 
 class Threshold(_Strict):
     name: str = Field(min_length=1)
@@ -187,7 +206,7 @@ class Threshold(_Strict):
 
 
 class PrimaryTarget(_Strict):
-    score: Score
+    score: Score | SectorScore
     horizon_months: int = Field(ge=1, le=24)
     statistic: Literal["auc", "brier", "ic", "detection_speed"]
 
@@ -210,7 +229,7 @@ class IndicatorSpec(_Strict):
     transform: Transform
     scope: Literal["market", "sector_generic", "sector_specific"]
     sectors: list[str] = Field(default_factory=list)
-    feeds: dict[Score, Sign] = Field(min_length=1)
+    feeds: dict[Score, Sign] = Field(default_factory=dict)
     sector_feeds: dict[str, dict[SectorScore, Sign]] = Field(default_factory=dict)
     thresholds: list[Threshold] = Field(default_factory=list)
     phase_tags: list[Literal["top", "decline", "bottom", "recovery", "expansion"]] = Field(
@@ -233,8 +252,24 @@ class IndicatorSpec(_Strict):
 
     @model_validator(mode="after")
     def _consistent(self) -> "IndicatorSpec":
-        if self.primary_target.score not in self.feeds:
-            raise ValueError("primary_target.score must be one of the scores in feeds")
+        if self.scope == "market":
+            if not self.feeds:
+                raise ValueError("a market indicator needs feeds")
+            if self.primary_target.score not in self.feeds:
+                raise ValueError("primary_target.score must be one of the scores in feeds")
+            if any(r.provider == "sector" for r in self._refs()):
+                raise ValueError("only sector-scope indicators read the sector provider")
+        else:
+            # A sector indicator feeds sector scores only, with a sign per sector (checked
+            # against config/sectors/ when loaded).
+            if self.feeds:
+                raise ValueError("a sector indicator feeds sector scores: use sector_feeds")
+            if not self.sector_feeds:
+                raise ValueError("a sector indicator needs sector_feeds")
+            target = self.primary_target.score
+            missing = [k for k, v in self.sector_feeds.items() if target not in v]
+            if missing:
+                raise ValueError(f"primary_target.score has no sign for sectors {missing}")
         if self.scope == "sector_specific" and not self.sectors:
             raise ValueError("a sector_specific indicator must list its sectors")
         if self.scope != "sector_specific" and self.sectors:
@@ -248,3 +283,20 @@ class IndicatorSpec(_Strict):
         ):
             raise ValueError("a panel source (series ending ':*') needs a custom transform")
         return self
+
+    def _refs(self) -> list[SeriesRef]:
+        refs = [SeriesRef(provider=self.source.provider, series=self.source.series)]
+        if self.source.minus is not None:
+            refs.append(self.source.minus)
+        return refs + transform_refs(self.transform)
+
+
+def transform_refs(t: Transform) -> list[SeriesRef]:
+    """Return the second inputs a transform reads (custom `others`, ratio/spread `other`)."""
+    if isinstance(t, Custom):
+        return list(t.others)
+    if isinstance(t, Streak | CountInWindow):
+        return transform_refs(t.of)
+    if isinstance(t, TwoSeries | ExcessOver):
+        return [t.other]
+    return []
