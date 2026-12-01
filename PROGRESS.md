@@ -22,26 +22,22 @@ _Last updated: 2026-12-01._
   **step 3 (trendline match) built** (`analog/trendline.py`, PR #48); choices for both in
   `spec/decisions.md` 2026-11-30. **Step 4 (forecast) built** (`analog/forecast.py`,
   `sd analog --as-of`); choices in `spec/decisions.md` 2026-12-01.
+  **Step 5 (gate) done: not met** (`reports/phase3_gate.md`, `sd phase3-gate`, PR #52).
+  Coverage met (78.9%), skill not: the matching is worse than weighting every episode week
+  equally (pinball 2.07 vs 1.91 points, t +3.90). Waiting on the owner's choice.
 
 ## Next steps, in order
 
-1. **Phase 3 step 5 (gate report)**, as in the plan. The gate tests are already fixed: don't
-   change them. What step 4 hands over:
-   - `forecast.candidate_matches(panel, as_of, episodes, grid)` is the slow part (measured 2.2 s
-     in 1975, 3.6 s in 1987, 4.8 s in 1999: it grows with the candidates); `select_matches` / `build_forecast` apply one
-     (blend, minimum similarity) from `BLEND_WEIGHTS` x `MIN_SIMILARITIES` cheaply. Compute the
-     candidates once per left-out week and reuse them across the grid. Cache them to disk: a
-     full run is about 1,500 weeks x 2-5 s, about 1.5 hours, so run it outside 18:30 weekdays /
-     Saturday 10:00 (it reads the store only at the start; the score cache is Parquet).
-   - The base-rate analog forecast (every episode week equally weighted) can reuse
-     `forecast.match_outcomes` with speed ratio 1 on every window week, so both forecasts are
-     cut at the window ends the same way. 30-70% of matches are cut (decisions 2026-12-01).
-   - Leave-one-episode-out: candidates are already purged to windows that ended 52 weeks
-     before the match date; the gate also drops episodes overlapping the left-out window.
-   - Pinball loss on `inf` weeks to recovery is undefined: score the further decline (and the
-     weeks to it); say in the report which targets were scored and why.
-   - Matching needs 104 complete weeks for the covariance, so the first possible date is
-     about 1967; candidates exist only from episodes after 1963.
+1. **Show the owner `reports/phase3_gate.md` and wait for their choice** (kill criteria:
+   narrower product, percentile-style display of the analogs as history without a skill
+   claim, or stop). Don't tune the analog engine to rescue the gate. Facts for that talk:
+   - The gate run takes about 9 minutes with 8 workers; candidate rows are cached in
+     `data/derived/analog_gate/<commit>/` (keyed by the analog code and score-cache inputs).
+   - Training chose minimum similarity 75 for all 33 folds (blend 0.75 in 30): the more often
+     the forecast falls back to the base rate, the lower the loss.
+   - Both forecasts' medians (3.5%) sit below the outcomes' median (5.1%): the window cut
+     (31% of candidate matches) pulls both down; the base rate's 80% range over-covers (89%).
+   - Phase 3b (sector scores) is the next phase in the plan if the owner goes on.
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
