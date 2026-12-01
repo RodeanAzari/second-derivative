@@ -1,0 +1,46 @@
+# energy__us_crude_inventories_5_year_average: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: energy__us_crude_inventories_5_year_average
+name: US crude stocks vs their 5-year average for the season
+category: macro
+source:
+  provider: eia
+  series: crude_stocks
+  frequency: weekly
+  vintages: false
+  publication_lag_days: 7
+  history_start: '1982-08-20'
+transform:
+  type: custom
+  function: seasonal_gap
+  params:
+    years: 5
+  others: []
+scope: sector_specific
+sectors:
+- energy
+feeds: {}
+sector_feeds:
+  energy:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: false
+evidence: Crude stocks building above their seasonal norm signal oversupply and weaker prices.
+citation: spec/09b energy; EIA WCESTUS1 (the EIA's own five-year comparison)
+license_note: ''
+status: phase2
+tier: B
+family: sector_commodity
+hypothesis: Stocks further above their 5-year seasonal average = oversupply = more risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

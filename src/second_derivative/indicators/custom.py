@@ -1291,6 +1291,20 @@ def bsadf(x: pd.Series, y: pd.Series, min_months: int, max_months: int) -> pd.Se
     )
 
 
+def seasonal_gap(x: pd.Series, years: int) -> pd.Series:
+    """Return x / (its average at the same time of year over the previous `years` years) - 1,
+    a fraction. Each past value is x's last observation on or before t minus k years (k = 1 ..
+    `years`), as the EIA compares crude stocks with their five-year average. NaN until all
+    `years` past values exist."""
+    dates = pd.DatetimeIndex(x.index)
+    past = np.column_stack(
+        [align(x, dates - pd.DateOffset(years=k)).to_numpy() for k in range(1, years + 1)]
+    )
+    base = past.mean(axis=1)
+    out = x.to_numpy(dtype="float64") / base - 1.0
+    return pd.Series(np.where(base > 0, out, np.nan), index=x.index)
+
+
 def overnight_minus_intraday(
     close: pd.Series, open_: pd.Series, days: int, start: str
 ) -> pd.Series:
@@ -1439,5 +1453,6 @@ CUSTOM.update(
         "sector_runup": sector_runup,
         "sector_runup_accel": sector_runup_accel,
         "bsadf": bsadf,
+        "seasonal_gap": seasonal_gap,
     }
 )

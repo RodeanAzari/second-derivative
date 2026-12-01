@@ -56,6 +56,7 @@ FCI_G_URL = "https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_publi
 SF_MPS_URL = "https://www.frbsf.org/wp-content/uploads/monetary-policy-surprises-data.xlsx"
 WB_PAGE = "https://www.worldbank.org/en/research/commodity-markets"
 EIA_DISTILLATE_URL = "https://www.eia.gov/dnav/pet/hist_xls/MDIUPUS2m.xls"
+EIA_CRUDE_URL = "https://www.eia.gov/dnav/pet/hist_xls/WCESTUS1w.xls"
 NOAA_CP_URL = (
     "https://www.ncei.noaa.gov/data/global-historical-climatology-network-daily/access/"
     "USW00094728.csv"
@@ -591,21 +592,26 @@ def fetch_fed_fci(session: requests.Session) -> list[Download]:
                      get_bytes(session, FCI_G_URL))]  # fmt: skip
 
 
-# --- World Bank Pink Sheet: gold ----------------------------------------------------------------
+# --- World Bank Pink Sheet: gold and copper ----------------------------------------------------
+
+# Store name -> the Pink Sheet column: gold in $/troy oz, copper in $/mt (monthly averages, 1960-).
+PINK_SHEET_COLUMNS = {"worldbank:gold": "Gold", "worldbank:copper": "Copper"}
 
 
 def parse_pink_sheet(sheet: pd.DataFrame) -> Parsed:
-    """Return `worldbank:gold` ($/troy oz, monthly average from 1960) from "Monthly Prices":
-    commodity names on row 5, dates as 1960M01 in the first column."""
-    sid = "worldbank:gold"
+    """Return `worldbank:gold` and `worldbank:copper` (monthly averages from 1960) from
+    "Monthly Prices": commodity names on row 5, dates as 1960M01 in the first column."""
     names = [str(v).strip() for v in sheet.iloc[4]]
-    if "Gold" not in names:
-        raise DataError(f"{sid}: layout changed: no 'Gold' column on row 5")
     codes = sheet.iloc[:, 0].astype(str).str.strip()
     rows = codes.str.fullmatch(r"\d{4}M\d{2}").to_numpy()
-    dates = pd.to_datetime(codes[rows], format="%YM%m")
-    values = pd.to_numeric(sheet.iloc[:, names.index("Gold")][rows], errors="coerce")
-    return {sid: _series(pd.DatetimeIndex(dates), values.to_numpy(), sid)}
+    dates = pd.DatetimeIndex(pd.to_datetime(codes[rows], format="%YM%m"))
+    out: Parsed = {}
+    for sid, column in PINK_SHEET_COLUMNS.items():
+        if column not in names:
+            raise DataError(f"{sid}: layout changed: no {column!r} column on row 5")
+        values = pd.to_numeric(sheet.iloc[:, names.index(column)][rows], errors="coerce")
+        out[sid] = _series(dates, values.to_numpy(), sid)
+    return out
 
 
 def fetch_worldbank(session: requests.Session) -> list[Download]:
@@ -623,32 +629,54 @@ def parse_worldbank(content: bytes) -> Parsed:
     return parse_pink_sheet(_read_sheet(content, "Monthly Prices"))
 
 
-# --- EIA: distillate fuel product supplied ------------------------------------------------------
+# --- EIA: distillate fuel product supplied, crude oil stocks -------------------------------------
+
+
+def _eia_body(sheet: pd.DataFrame, sid: str, sourcekey: str) -> pd.DataFrame:
+    """Return the date and value columns below the "Date" header of an EIA history sheet,
+    after checking its Sourcekey."""
+    first = [str(v).strip() for v in sheet.iloc[:, 0]]
+    if "Sourcekey" not in first or sheet.iloc[first.index("Sourcekey"), 1] != sourcekey:
+        raise DataError(f"{sid}: layout changed: Sourcekey {sourcekey} not found")
+    if "Date" not in first:
+        raise DataError(f"{sid}: layout changed: no 'Date' header row")
+    return sheet.iloc[first.index("Date") + 1 :, :2]
 
 
 def parse_eia_sheet(sheet: pd.DataFrame) -> Parsed:
     """Return `eia:distillate_supplied` (thousand barrels a day, monthly from 1945), dated the
     month's first day (the file dates months on the 15th)."""
     sid = "eia:distillate_supplied"
-    first = [str(v).strip() for v in sheet.iloc[:, 0]]
-    if "Sourcekey" not in first or sheet.iloc[first.index("Sourcekey"), 1] != "MDIUPUS2":
-        raise DataError(f"{sid}: layout changed: Sourcekey MDIUPUS2 not found")
-    if "Date" not in first:
-        raise DataError(f"{sid}: layout changed: no 'Date' header row")
-    body = sheet.iloc[first.index("Date") + 1 :, :2]
+    body = _eia_body(sheet, sid, "MDIUPUS2")
     dates = pd.DatetimeIndex(pd.to_datetime(body.iloc[:, 0])).to_period("M").to_timestamp()
     return {sid: _series(dates, body.iloc[:, 1].to_numpy(), sid)}
 
 
+def parse_eia_crude_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `eia:crude_stocks` (thousand barrels, weekly from 1982-08), US crude oil stocks
+    excluding the Strategic Petroleum Reserve, dated the Friday that ends the week."""
+    sid = "eia:crude_stocks"
+    body = _eia_body(sheet, sid, "WCESTUS1")
+    dates = pd.DatetimeIndex(pd.to_datetime(body.iloc[:, 0]))
+    return {sid: _series(dates, body.iloc[:, 1].to_numpy(), sid)}
+
+
 def fetch_eia(session: requests.Session) -> list[Download]:
-    """Download the monthly distillate product supplied history."""
-    return [Download("eia", "MDIUPUS2m.xls", EIA_DISTILLATE_URL,
-                     get_bytes(session, EIA_DISTILLATE_URL))]  # fmt: skip
+    """Download the monthly distillate product supplied and weekly crude stocks histories."""
+    return [
+        Download(
+            "eia", "MDIUPUS2m.xls", EIA_DISTILLATE_URL, get_bytes(session, EIA_DISTILLATE_URL)
+        ),
+        Download("eia", "WCESTUS1w.xls", EIA_CRUDE_URL, get_bytes(session, EIA_CRUDE_URL)),
+    ]
 
 
-def parse_eia(content: bytes) -> Parsed:
-    """Parse the "Data 1" sheet."""
-    return parse_eia_sheet(_read_sheet(content, "Data 1"))
+def parse_eia(distillate: bytes, crude: bytes) -> Parsed:
+    """Parse the "Data 1" sheet of both files."""
+    return {
+        **parse_eia_sheet(_read_sheet(distillate, "Data 1")),
+        **parse_eia_crude_sheet(_read_sheet(crude, "Data 1")),
+    }
 
 
 # --- NOAA: New York Central Park daily temperature ------------------------------------------------

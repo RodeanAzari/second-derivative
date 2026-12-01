@@ -1,0 +1,45 @@
+# metals_materials__copper_price_6_12_month_change: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: metals_materials__copper_price_6_12_month_change
+name: Copper price, 6-month change
+category: consumer_global
+source:
+  provider: worldbank
+  series: copper
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 10
+  history_start: '1960-01-01'
+transform:
+  type: pct_change
+  window:
+    days: 182
+scope: sector_specific
+sectors:
+- metals_materials
+feeds: {}
+sector_feeds:
+  metals_materials:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Copper prices track global industrial demand and the earnings of metal producers.
+citation: spec/09b metals; World Bank Pink Sheet copper (FRED PCOPPUSDM starts 1992); 6 months, the shorter
+  of the spec's 6-12
+license_note: ''
+status: phase2
+tier: B
+family: sector_commodity
+hypothesis: A larger fall in copper over 6 months = weaker demand = more risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

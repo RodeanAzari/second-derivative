@@ -1,0 +1,45 @@
+# precious_miners__gold_price_trend_12_month_change: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: precious_miners__gold_price_trend_12_month_change
+name: Gold price, 12-month change
+category: consumer_global
+source:
+  provider: worldbank
+  series: gold
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 10
+  history_start: '1960-01-01'
+transform:
+  type: pct_change
+  window:
+    days: 365
+scope: sector_specific
+sectors:
+- precious_miners
+feeds: {}
+sector_feeds:
+  precious_miners:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Gold miners are leveraged to the gold price; when gold rolls over, miners fall further.
+citation: spec/09b precious miners; World Bank Pink Sheet gold (monthly average), the free alternative
+  to LBMA/COMEX
+license_note: ''
+status: phase2
+tier: B
+family: sector_commodity
+hypothesis: A weaker 12-month gold return = gold rolling over = more miner risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

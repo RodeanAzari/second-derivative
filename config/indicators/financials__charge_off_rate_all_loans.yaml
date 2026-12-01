@@ -1,0 +1,44 @@
+# financials__charge_off_rate_all_loans: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: financials__charge_off_rate_all_loans
+name: Bank charge-off rate, 12-month change
+category: credit
+source:
+  provider: fred
+  series: CORALACBS
+  frequency: quarterly
+  vintages: true
+  publication_lag_days: 160
+  history_start: '1985-01-01'
+transform:
+  type: change
+  window:
+    days: 365
+scope: sector_specific
+sectors:
+- financials
+feeds: {}
+sector_feeds:
+  financials:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: false
+evidence: Rising charge-offs eat bank earnings and capital.
+citation: spec/09b financials (FRED CORALACBS)
+license_note: ''
+status: phase2
+tier: B
+family: sector_credit
+hypothesis: Faster-rising charge-offs = more bank risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

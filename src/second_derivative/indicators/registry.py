@@ -85,7 +85,7 @@ def load_indicators(
     """Return the indicators in `directory` whose scope is in `scopes` (market by default, so
     the market scores never see sector indicators), keyed by id. Every file is validated,
     whatever its scope; a sector-generic indicator must give signs for exactly the sectors in
-    `sectors_dir`, a sector-specific one for sectors that exist there."""
+    `sectors_dir`, a sector-specific one for exactly the sectors it lists (which must exist)."""
     known = registry_ids(registry)
     specs = [load_indicator(p, known) for p in sorted(directory.glob("*.yaml"))]
     sector_specs = [s for s in specs if s.scope != "market"]
@@ -98,6 +98,8 @@ def load_indicators(
                     f"{spec.id}: sector_feeds must cover exactly the sectors in {sectors_dir}: "
                     f"missing {sorted(sector_ids - signed)}, unknown {sorted(signed - sector_ids)}"
                 )
+            if spec.scope == "sector_specific" and signed != set(spec.sectors):
+                raise ConfigError(f"{spec.id}: sector_feeds must cover exactly its sectors")
             if not signed <= sector_ids or not set(spec.sectors) <= sector_ids:
                 raise ConfigError(f"{spec.id}: unknown sectors")
     return {s.id: s for s in specs if s.scope in scopes}

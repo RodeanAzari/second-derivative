@@ -1,0 +1,42 @@
+# homebuilders__new_home_months_supply: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: homebuilders__new_home_months_supply
+name: New homes for sale, months of supply
+category: macro
+source:
+  provider: fred
+  series: MSACSR
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 60
+  history_start: '1963-01-01'
+transform:
+  type: level
+scope: sector_specific
+sectors:
+- homebuilders
+feeds: {}
+sector_feeds:
+  homebuilders:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: A rising supply of unsold new homes pushes builders to cut prices.
+citation: spec/09b homebuilders (FRED MSACSR)
+license_note: ''
+status: phase2
+tier: B
+family: sector_housing
+hypothesis: More months of supply = more homebuilder risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

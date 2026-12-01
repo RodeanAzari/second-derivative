@@ -1,0 +1,44 @@
+# reits__commercial_property_prices: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: reits__commercial_property_prices
+name: Commercial real estate prices, year-on-year
+category: macro
+source:
+  provider: fred
+  series: BOGZ1FL075035503Q
+  frequency: quarterly
+  vintages: true
+  publication_lag_days: 165
+  history_start: '1945-10-01'
+transform:
+  type: yoy
+scope: sector_specific
+sectors:
+- reits
+feeds: {}
+sector_feeds:
+  reits:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: true
+evidence: Falling property values cut REIT net asset values and their access to credit.
+citation: 'spec/09b REITs; Fed Z.1 commercial real estate price index (FRED BOGZ1FL075035503Q), the free
+  alternative to Green Street CPPI. lookahead_risk: Z.1 revises its history and ALFRED vintages start
+  only in 2019'
+license_note: ''
+status: phase2
+tier: B
+family: sector_housing
+hypothesis: Slower growth or falling commercial property prices = more REIT risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

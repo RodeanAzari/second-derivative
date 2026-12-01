@@ -1,0 +1,48 @@
+# metals_materials__copper_gold_ratio: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: metals_materials__copper_gold_ratio
+name: Copper vs gold, 6-month relative change
+category: consumer_global
+source:
+  provider: worldbank
+  series: copper
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 10
+  history_start: '1960-01-01'
+transform:
+  type: custom
+  function: relative_return
+  params:
+    months: 6
+  others:
+  - provider: worldbank
+    series: gold
+scope: sector_specific
+sectors:
+- metals_materials
+feeds: {}
+sector_feeds:
+  metals_materials:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Copper over gold rises with growth optimism and falls with growth fear.
+citation: spec/09b metals; World Bank Pink Sheet
+license_note: ''
+status: phase2
+tier: B
+family: sector_commodity
+hypothesis: Copper losing ground to gold = growth fear = more risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null
