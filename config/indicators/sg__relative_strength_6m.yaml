@@ -1,0 +1,80 @@
+# sg__relative_strength_6m: pre-registered 2026-12-01 (phase 3b step 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__relative_strength_6m
+name: Sector relative strength vs the market, 6 months
+category: breadth
+source:
+  provider: sector
+  series: total_return
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: custom
+  function: relative_return
+  params:
+    months: 6
+  others:
+  - provider: sector
+    series: market
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_relative_risk: -1
+  big_tech:
+    sector_relative_risk: -1
+  energy:
+    sector_relative_risk: -1
+  financials:
+    sector_relative_risk: -1
+  healthcare:
+    sector_relative_risk: -1
+  homebuilders:
+    sector_relative_risk: -1
+  industrials:
+    sector_relative_risk: -1
+  metals_materials:
+    sector_relative_risk: -1
+  precious_miners:
+    sector_relative_risk: -1
+  reits:
+    sector_relative_risk: -1
+  retail_discretionary:
+    sector_relative_risk: -1
+  semis:
+    sector_relative_risk: -1
+  software:
+    sector_relative_risk: -1
+  staples:
+    sector_relative_risk: -1
+  utilities:
+    sector_relative_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+- expansion
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Industries that beat the market over the past months tend to keep beating it over the next year
+  (industry momentum).
+citation: Moskowitz & Grinblatt, JF 1999; spec/09b generic layer. Market = the French total market (total
+  return), not the S&P 500 (price), so the comparison never mixes total and price returns (CLAUDE.md §5)
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_momentum
+hypothesis: Higher 6-month return net of the market = momentum = less risk of trailing the market by 10+
+  points (sign -1).
+combination: null
+primary_target:
+  score: sector_relative_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

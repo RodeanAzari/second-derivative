@@ -1,0 +1,89 @@
+# sg__sector_drawdown_52_week_high: pre-registered 2026-12-01 (phase 3b step 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__sector_drawdown_52_week_high
+name: Sector drawdown from its 52-week high
+category: breadth
+source:
+  provider: sector
+  series: total_return
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: drawdown
+  window:
+    days: 365
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  big_tech:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  energy:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  financials:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  healthcare:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  homebuilders:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  industrials:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  metals_materials:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  precious_miners:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  reits:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  retail_discretionary:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  semis:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  software:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  staples:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+  utilities:
+    sector_correction_risk: -1
+    sector_bottoming: -1
+thresholds: []
+phase_tags:
+- decline
+- bottom
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: A sector already well off its high is in a decline that may extend; deeper declines are also
+  closer to their end.
+citation: spec/09b generic layer ("deeper; also feeds BTS"); market version spx_drawdown
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_drawdown
+hypothesis: A deeper drawdown (more negative) = more sector correction risk (sign -1) and a later stage,
+  more Bottoming (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

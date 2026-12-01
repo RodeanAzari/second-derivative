@@ -1,0 +1,85 @@
+# sg__explosive_price_test_sector_price: pre-registered 2026-12-01 (phase 3b step 2), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__explosive_price_test_sector_price
+name: Explosive-price statistic (BSADF) of the sector against the market
+category: theme
+source:
+  provider: sector
+  series: total_return
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: custom
+  function: bsadf
+  params:
+    min_months: 24
+    max_months: 120
+  others:
+  - provider: sector
+    series: market
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_correction_risk: 1
+  big_tech:
+    sector_correction_risk: 1
+  energy:
+    sector_correction_risk: 1
+  financials:
+    sector_correction_risk: 1
+  healthcare:
+    sector_correction_risk: 1
+  homebuilders:
+    sector_correction_risk: 1
+  industrials:
+    sector_correction_risk: 1
+  metals_materials:
+    sector_correction_risk: 1
+  precious_miners:
+    sector_correction_risk: 1
+  reits:
+    sector_correction_risk: 1
+  retail_discretionary:
+    sector_correction_risk: 1
+  semis:
+    sector_correction_risk: 1
+  software:
+    sector_correction_risk: 1
+  staples:
+    sector_correction_risk: 1
+  utilities:
+    sector_correction_risk: 1
+thresholds:
+- name: bubble
+  value: 0.55
+  unit: t_stat
+  above: true
+  note: 95% quantile under a Gaussian random walk (windows of 24-120 monthly changes, lag 0, 100,000 draws,
+    seed 20261201; sampling error 0.006)
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: The backward sup ADF test dates explosive price episodes in real time; explosive runs end in
+  collapses.
+citation: Phillips, Shi & Yu, IER 2015 (GSADF/BSADF); spec/09b generic layer. Applied to the monthly log
+  of the sector's total return relative to the market's (spec/decisions.md 2026-12-01)
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_bubble
+hypothesis: A higher BSADF statistic = more explosive relative price = more sector correction risk (sign
+  +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

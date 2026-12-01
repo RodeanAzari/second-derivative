@@ -30,6 +30,8 @@ from second_derivative.indicators.schema import (
     Yoy,
     ZScore,
 )
+from second_derivative.sectors.registry import DEFAULT_DIR as SECTORS_DIR
+from second_derivative.sectors.registry import load_sectors
 
 INDICATOR_DIR = Path("config/indicators")
 REGISTRY_CSV = Path("research/indicator_registry.csv")
@@ -70,13 +72,35 @@ def load_indicator(path: Path, known_ids: set[str]) -> IndicatorSpec:
     return spec
 
 
+MARKET = frozenset({"market"})
+SECTOR = frozenset({"sector_generic", "sector_specific"})
+
+
 def load_indicators(
-    directory: Path = INDICATOR_DIR, registry: Path = REGISTRY_CSV
+    directory: Path = INDICATOR_DIR,
+    registry: Path = REGISTRY_CSV,
+    scopes: frozenset[str] = MARKET,
+    sectors_dir: Path = SECTORS_DIR,
 ) -> dict[str, IndicatorSpec]:
-    """Return every indicator in `directory`, keyed by id."""
+    """Return the indicators in `directory` whose scope is in `scopes` (market by default, so
+    the market scores never see sector indicators), keyed by id. Every file is validated,
+    whatever its scope; a sector-generic indicator must give signs for exactly the sectors in
+    `sectors_dir`, a sector-specific one for sectors that exist there."""
     known = registry_ids(registry)
     specs = [load_indicator(p, known) for p in sorted(directory.glob("*.yaml"))]
-    return {s.id: s for s in specs}
+    sector_specs = [s for s in specs if s.scope != "market"]
+    if sector_specs:
+        sector_ids = {c.id for c in load_sectors(sectors_dir)}
+        for spec in sector_specs:
+            signed = set(spec.sector_feeds)
+            if spec.scope == "sector_generic" and signed != sector_ids:
+                raise ConfigError(
+                    f"{spec.id}: sector_feeds must cover exactly the sectors in {sectors_dir}: "
+                    f"missing {sorted(sector_ids - signed)}, unknown {sorted(signed - sector_ids)}"
+                )
+            if not signed <= sector_ids or not set(spec.sectors) <= sector_ids:
+                raise ConfigError(f"{spec.id}: unknown sectors")
+    return {s.id: s for s in specs if s.scope in scopes}
 
 
 def series_key(ref: SeriesRef) -> str:
