@@ -31,18 +31,16 @@ _Last updated: 2026-12-01._
 
 ## Next steps, in order
 
-1. **Phase 3b (sector scores), start with the plan, not code.** Read spec/09b (and §10 for
-   the sector tests), then write a "Phase 3b work breakdown" table in CLAUDE.md §13 like the
-   phase-3 one, before any code, and show it to the owner. Points to settle in it:
-   - Pre-2000 history comes from the Ken French industry returns (already ingested); sector
-     ETFs and constituents need the vendor decision (§0 decision 3) and are prototype-only.
-   - The phase-3b gate: sector Correction Risk beats each sector's 200-day rule and base rate
-     in most sectors, pre-2000 walk-forward on the industry history; failures are shown as
-     "experimental" or hidden.
-   - Expect weak results, as for the market scores (graveyard): plan the controls and the
-     kill path up front.
-   - The analog gate run (`sd phase3-gate`, about 9 minutes) caches its rows by commit; it
-     does not need rerunning unless the analog code changes.
+1. **Phase 3b plan written** (CLAUDE.md §13 "Phase 3b work breakdown", 2026-12-01), **waiting
+   for the owner's review** with four questions: French data licence for commercial use, the
+   1950-1999 window for the volatility thresholds T_s, percentile display by default, and
+   leaving sector analogs out. Start step 1 once approved. Facts found while planning:
+   - The store has the 49 French industries daily from 1926 and the monthly number of firms
+     (`french:49_Industry_Portfolios:<Ind>`), but not average firm size, which multi-industry
+     sectors need for value weights (same monthly zip, another table).
+   - The registry's `history_start` column is empty for all 160 sector rows; step 3 fills it.
+     Of those rows 121 are marked free, but several "free" ones need constituents (breadth,
+     correlation) or start after 2000 (e.g. `DFII10` 2003, `DTWEXBGS` 2006).
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
