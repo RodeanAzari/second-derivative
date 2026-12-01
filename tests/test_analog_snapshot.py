@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from second_derivative.analog.events import Decline
-from second_derivative.analog.library import WEEKS_AFTER_TROUGH, Episode
+from second_derivative.analog.library import SCORES, WEEKS_AFTER_TROUGH, Episode
 from second_derivative.analog.snapshot import (
     MIN_COV_WEEKS,
     PURGE_WEEKS,
@@ -24,6 +24,7 @@ from second_derivative.analog.snapshot import (
     week_similarity,
     window_weeks,
 )
+from second_derivative.analog.trendline import trendline_matches
 from second_derivative.errors import DataError
 
 GRID = pd.date_range("1990-01-05", periods=1200, freq="W-FRI").as_unit("s")
@@ -40,6 +41,14 @@ def panel(seed: int, weeks: pd.DatetimeIndex = GRID) -> pd.DataFrame:
     out.iloc[:150, 0] = np.nan
     out.iloc[:300, 5] = np.nan
     return out
+
+
+def panel_scores(weeks: pd.DatetimeIndex) -> pd.DataFrame:
+    """Four smooth score paths (0-100) over the weeks."""
+    t = np.arange(len(weeks))[:, None]
+    return pd.DataFrame(
+        50 + 40 * np.sin(t / 20 + np.arange(len(SCORES))), index=weeks, columns=list(SCORES)
+    )
 
 
 def closes(seed: int) -> pd.Series:
@@ -296,3 +305,20 @@ def test_truncating_data_after_the_match_date_changes_nothing(seed: int, cut: in
     changed = full_panel.copy()
     changed.loc[as_of + pd.Timedelta(days=1) :] = 0.0
     pd.testing.assert_frame_equal(full, run(full_closes, changed))
+
+
+def test_a_thursday_grid_week_counts_the_purge_in_grid_weeks() -> None:
+    """Regression: when the match week ends on a Thursday (Good Friday), an episode whose
+    window ended exactly `PURGE_WEEKS` grid weeks earlier is known (as `usable_from` says),
+    although fewer than 52 x 7 days have passed."""
+    grid = GRID.copy()
+    grid = pd.DatetimeIndex([*grid[:424], grid[424] - pd.Timedelta(days=1), *grid[425:]])
+    e = episode("episode", str(grid[300].date()), str(grid[320].date()), str(grid[330].date()), 0.1)
+    as_of = grid[424]
+    assert usable_from(e, pd.Series(dtype=float), grid) == as_of
+    out = snapshot_matches(panel(4, grid), as_of, [e], grid)
+    assert list(out["episode"]) == [e.id]
+    trend = trendline_matches(panel_scores(grid), as_of, [e], grid, 26)
+    assert list(trend["episode"]) == [e.id]
+    with pytest.raises(DataError, match="not known"):
+        snapshot_matches(panel(4, grid), grid[423], [e], grid)

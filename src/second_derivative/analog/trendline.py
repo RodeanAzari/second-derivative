@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from second_derivative.analog.library import SCORES, Episode
-from second_derivative.analog.snapshot import PURGE_WEEKS, window_weeks
+from second_derivative.analog.snapshot import last_known_window_end, window_weeks
 from second_derivative.errors import DataError
 
 LENGTHS = (26, 52)
@@ -174,8 +174,9 @@ def trendline_matches(
     """
     cols = ["episode", "week", "weeks_from_peak", "weeks_from_trough", "speed_ratio", "cost"]
     windows = [(e, window_weeks(e, grid)) for e in episodes]
+    limit = last_known_window_end(as_of, grid)
     for e, win in windows:
-        if win.index[-1] + pd.Timedelta(weeks=PURGE_WEEKS) > as_of:
+        if limit is None or win.index[-1] > limit:
             raise DataError(f"{e.id} is not known as of {as_of:%Y-%m-%d}")
     if not windows:
         return pd.DataFrame(columns=cols)
