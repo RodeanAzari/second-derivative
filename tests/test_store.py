@@ -241,3 +241,52 @@ def test_asof_cutoff_is_6pm_new_york(published: str, as_of: date, seen: bool) ->
     con = connect(":memory:")
     write_observations(con, frame(obs("2026-01-01", published, 1.0)), NOW)
     assert (not asof(con, "fred:TEST", as_of).empty) is seen
+
+
+# --- proxy lag (sector prices from the French files, spec/decisions.md 2026-12-01) -------------
+
+
+def test_proxy_lag_counts_first_releases_early_but_revisions_on_their_own_date() -> None:
+    con = connect(":memory:")
+    write_observations(
+        con,
+        frame(
+            obs("2000-01-03", "2000-03-18 18:00", 1.0),  # French posts it ~75 days later
+            obs("2000-01-04", "2000-03-18 18:00", 2.0),
+            obs("2000-01-03", "2000-06-01 18:00", 1.5),  # a later revision
+        ),
+        NOW,
+    )
+    assert asof(con, "fred:TEST", date(2000, 1, 5)).empty  # the strict reading: nothing yet
+    early = asof(con, "fred:TEST", date(2000, 1, 4), proxy_lag_days=1)
+    assert early["value"].tolist() == [1.0]  # Jan 4's value counts from Jan 5
+    assert early["available_at"].iloc[0] == pd.Timestamp("2000-01-04 18:00", tz="America/New_York")
+    both = asof(con, "fred:TEST", date(2000, 1, 5), proxy_lag_days=1)
+    assert both["value"].tolist() == [1.0, 2.0]
+    assert both["first_available_at"].tolist() == [
+        pd.Timestamp("2000-01-04 18:00", tz="America/New_York"),
+        pd.Timestamp("2000-01-05 18:00", tz="America/New_York"),
+    ]
+    # the revision is not pulled forward by the proxy lag
+    assert asof(con, "fred:TEST", date(2000, 5, 31), proxy_lag_days=1)["value"].tolist() == [
+        1.0, 2.0,
+    ]  # fmt: skip
+    late = asof(con, "fred:TEST", date(2000, 6, 1), proxy_lag_days=1)
+    assert late["value"].tolist() == [1.5, 2.0]
+    assert late["available_at"].iloc[0] == pd.Timestamp("2000-06-01 18:00", tz="America/New_York")
+    # without the option the real publication times hold
+    strict = asof(con, "fred:TEST", date(2000, 6, 1))
+    assert strict["value"].tolist() == [1.5, 2.0]
+    assert strict["first_available_at"].iloc[1] == pd.Timestamp(
+        "2000-03-18 18:00", tz="America/New_York"
+    )
+    with pytest.raises(DataError, match="zero or more"):
+        asof(con, "fred:TEST", date(2000, 6, 1), proxy_lag_days=-1)
+
+
+def test_proxy_lag_never_delays_a_value_published_sooner() -> None:
+    con = connect(":memory:")
+    write_observations(con, frame(obs("2000-01-03", "2000-01-03 18:00", 1.0)), NOW)
+    out = asof(con, "fred:TEST", date(2000, 1, 3), proxy_lag_days=5)
+    assert out["value"].tolist() == [1.0]
+    assert out["available_at"].iloc[0] == pd.Timestamp("2000-01-03 18:00", tz="America/New_York")

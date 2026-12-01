@@ -37,8 +37,25 @@ _Last updated: 2026-12-01._
    **Step 1 built** (`sectors/`, `sd sectors`, `reports/sectors_v1.md`; choices in
    `spec/decisions.md` 2026-12-01 build); owner approved it and chose the S&P 500 as the T_s
    reference: **T_s frozen** in `config/sector_labels.yaml` (load with
-   `sectors.registry.load_thresholds`). Next: step 2 (generic sector layer). Facts found while
-   planning:
+   `sectors.registry.load_thresholds`). **Step 2 started:** the owner chose a 1-day proxy lag
+   for sector prices (`spec/decisions.md`); `asof(..., proxy_lag_days=1)` built (PR "asof proxy
+   lag"). Step-2 design worked out, not yet built:
+   - Schema (`indicators/schema.py`): a `sector` provider whose series are `total_return` (the
+     sector's own index, built by `sectors/history.py` from French data read with the proxy
+     lag) and `market` (French Mkt-RF + RF); `scope: sector_generic` YAMLs use empty `feeds`,
+     `sector_feeds` with a sign for every non-experimental sector (checked against
+     `config/sectors/` at load), and a `primary_target` score from `SectorScore`.
+   - Indicators to pre-register (one YAML each, signs fixed before any test): vs 200-day
+     average (`above_ma` 200) and days below it (`streak`); drawdown from the 52-week high;
+     relative strength vs the market at 3/6/12 months (Relative Risk, momentum sign); a
+     leadership break (6-month RS falling from its 1-year high, Correction Risk); net 2-year
+     run-up vs the market and its acceleration (Greenwood-Shleifer-You; per-sector version of
+     `industry_runup`); GSADF bubble flag (new custom transform: check sizes and runtime first);
+     `vol_paradox` on the sector index (existing custom). The other §9b generic rows have no
+     free pre-2000 history: listed "not tested".
+   - Weekly values: `weekly_values` steps the as-of date and calls `asof` per week; for 13
+     sectors x ~10 indicators x ~2,600 weeks, measure the time before running everything.
+   Facts found while planning:
    - The store has the 49 French industries daily from 1926 and the monthly number of firms
      (`french:49_Industry_Portfolios:<Ind>`), but not average firm size, which multi-industry
      sectors need for value weights (same monthly zip, another table).

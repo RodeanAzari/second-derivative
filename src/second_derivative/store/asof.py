@@ -118,34 +118,80 @@ def write_observations(
     return int(inserted[0]) if inserted else 0
 
 
-def asof(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> pd.DataFrame:
+_ASOF_SQL = """
+    SELECT period_date,
+           arg_max(value, available_at)   AS value,
+           max(available_at)              AS available_at,
+           min(available_at)              AS first_available_at,
+           arg_max(vintage, available_at) AS vintage
+    FROM observations
+    WHERE series_id = ? AND available_at <= ?
+    GROUP BY period_date
+    ORDER BY period_date
+"""
+# The same, but a period's first publication also counts from period date + the proxy lag.
+_ASOF_PROXY_SQL = """
+    WITH rows AS (
+        SELECT period_date, value, available_at, vintage,
+               available_at = min(available_at) OVER (PARTITION BY period_date) AS first_row
+        FROM observations WHERE series_id = ?
+    )
+    SELECT period_date,
+           arg_max(value, available_at)   AS value,
+           max(available_at)              AS available_at,
+           min(available_at)              AS first_available_at,
+           arg_max(vintage, available_at) AS vintage
+    FROM rows
+    WHERE available_at <= ? OR (first_row AND period_date + CAST(? AS INTEGER) <= ?)
+    GROUP BY period_date
+    ORDER BY period_date
+"""
+
+
+def asof(
+    con: duckdb.DuckDBPyConnection,
+    series_id: str,
+    as_of: date,
+    proxy_lag_days: int | None = None,
+) -> pd.DataFrame:
     """Return one series as it was known at 18:00 New York time on `as_of`.
 
     For each period, the value with the latest `available_at` at or before the cutoff. Indexed by
     `period_date` (ascending). Columns: `value` (float64), `available_at` (publication time of
     that value), `first_available_at` (first publication of that period), both New York time,
     and `vintage`. Periods not yet published at the cutoff are absent.
+
+    `proxy_lag_days`: for a series used as a proxy for data that was public sooner than the
+    proxy was published (the French industry returns standing in for sector prices, public at
+    each close; spec/decisions.md 2026-12-01). Each period's first-published value then counts
+    from 18:00 on period date + the lag (if that is earlier than its real publication), and its
+    times are reported that way; later revisions still count only from their own publication.
     """
+    if proxy_lag_days is not None and proxy_lag_days < 0:
+        raise DataError("proxy_lag_days must be zero or more")
     cutoff = _to_naive_utc(asof_cutoff(as_of))
-    frame = con.execute(
-        """
-        SELECT period_date,
-               arg_max(value, available_at)   AS value,
-               max(available_at)              AS available_at,
-               min(available_at)              AS first_available_at,
-               arg_max(vintage, available_at) AS vintage
-        FROM observations
-        WHERE series_id = ? AND available_at <= ?
-        GROUP BY period_date
-        ORDER BY period_date
-        """,
-        [series_id, cutoff],
-    ).df()
+    if proxy_lag_days is None:
+        frame = con.execute(_ASOF_SQL, [series_id, cutoff]).df()
+    else:
+        frame = con.execute(_ASOF_PROXY_SQL, [series_id, cutoff, proxy_lag_days, as_of]).df()
+    available = _ny(frame["available_at"])
+    first = _ny(frame["first_available_at"])
+    if proxy_lag_days is not None and len(frame):
+        periods = pd.to_datetime(frame["period_date"])
+        proxy = pd.DatetimeIndex(
+            [asof_cutoff((p + pd.Timedelta(days=proxy_lag_days)).date()) for p in periods]
+        )
+        earlier = proxy < first
+        # A row published after the cutoff counted only by its proxy time; it must be the
+        # period's first row, and then the only one counted (revisions come later still).
+        by_proxy = available > pd.Timestamp(asof_cutoff(as_of))
+        first = first.where(~earlier, proxy)
+        available = available.where(~by_proxy, proxy)
     return pd.DataFrame(
         {
             "value": frame["value"].astype("float64").to_numpy(),
-            "available_at": _ny(frame["available_at"]),
-            "first_available_at": _ny(frame["first_available_at"]),
+            "available_at": available,
+            "first_available_at": first,
             "vintage": pd.to_datetime(frame["vintage"]).astype("datetime64[us]").to_numpy(),
         },
         index=pd.DatetimeIndex(
