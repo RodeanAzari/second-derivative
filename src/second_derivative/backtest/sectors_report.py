@@ -117,9 +117,31 @@ def _pct(x: float, digits: int = 1) -> str:
     return "—" if np.isnan(x) else f"{100 * x:.{digits}f}%"
 
 
-def build_report(inputs: Inputs) -> str:
-    """Return `reports/sectors_v1.md` as Markdown."""
-    rows = summarise(inputs)
+def thresholds_config(inputs: Inputs, rows: Sequence[SectorSummary]) -> dict[str, object]:
+    """Return the content of `config/sector_labels.yaml`: T_s per sector with the S&P 500 as the
+    volatility reference (owner, 2026-12-01)."""
+    return {
+        "frozen": True,
+        "decided": "2026-12-01",
+        "source": "reports/sectors_v1.md",
+        "rule": "T_s = 10% x sector vol / S&P 500 vol (annualised daily log changes, "
+        "1950-1999; sector total return from the French 49 industries, S&P 500 price closes), "
+        "rounded to the nearest 5%, at least 10%, at most 30% (spec/09b)",
+        "vol_spx": round(annual_vol(_cut(inputs.spx), VOL_START, VOL_END), 6),
+        "sectors": {
+            r.cfg.id: {
+                "threshold": round(r.threshold_spx, 2),
+                "vol": round(r.vol, 6),
+                "from": f"{r.start:%Y-%m}",
+            }
+            for r in rows
+        },
+    }
+
+
+def build_report(inputs: Inputs, rows: Sequence[SectorSummary] | None = None) -> str:
+    """Return `reports/sectors_v1.md` as Markdown (`rows` from `summarise`, computed if None)."""
+    rows = summarise(inputs) if rows is None else rows
     spx, market = _cut(inputs.spx), _cut(inputs.market)
     vol_spx = annual_vol(spx, VOL_START, VOL_END)
     vol_mkt = annual_vol(market, VOL_START, VOL_END)
@@ -143,7 +165,7 @@ def build_report(inputs: Inputs) -> str:
         "previous month), held through each month; an industry joins from its first month with "
         "10+ firms.",
         "",
-        "## Thresholds T_s (to be frozen after the owner's review)",
+        "## Thresholds T_s (frozen in `config/sector_labels.yaml`, S&P 500 reference)",
         "",
         "T_s = 10% x sector volatility / reference volatility, rounded to the nearest 5%, at "
         "least 10%, at most 30% (spec/09b); annualised volatility of daily log changes, "
@@ -168,7 +190,8 @@ def build_report(inputs: Inputs) -> str:
         )
     lines += [
         "",
-        "Everything below uses T_s with the S&P 500 reference (spec/09b as written).",
+        "The owner chose the S&P 500 reference (2026-12-01), as spec/09b is written; the "
+        "French-market column is shown for comparison only. Everything below uses it.",
         "",
         "## Base rates",
         "",

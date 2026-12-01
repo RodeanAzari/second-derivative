@@ -13,7 +13,7 @@ from second_derivative.backtest.labels import bottoming_label, drawdown_episodes
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.sectors import history as h
 from second_derivative.sectors import labels as lb
-from second_derivative.sectors.registry import SectorConfig, load_sectors
+from second_derivative.sectors.registry import SectorConfig, load_sectors, load_thresholds
 
 # --- configs ----------------------------------------------------------------------------------
 
@@ -211,3 +211,17 @@ def test_report_never_reads_after_the_training_end() -> None:
     pd.testing.assert_series_equal(a.recessions, b.recessions)
     # the last 12 months before the cut have no known 12-month label
     assert sr.build_report(base) == sr.build_report(changed)
+
+
+def test_frozen_thresholds_load_and_reject_bad_files(tmp_path: Path) -> None:
+    real = load_thresholds()
+    assert real["energy"] == pytest.approx(0.10)  # S&P 500 reference (owner, 2026-12-01)
+    assert real["software"] == pytest.approx(0.20)
+    assert set(real) == {s.id for s in load_sectors()}
+    bad = tmp_path / "t.yaml"
+    bad.write_text("frozen: false\nsectors: {a: {threshold: 0.1}}\n")
+    with pytest.raises(ConfigError, match="not frozen"):
+        load_thresholds(bad)
+    bad.write_text("frozen: true\nsectors: {a: {threshold: 0.35}}\n")
+    with pytest.raises(ConfigError, match=r"0\.10 to 0\.30"):
+        load_thresholds(bad)

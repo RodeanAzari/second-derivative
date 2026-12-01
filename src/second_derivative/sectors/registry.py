@@ -64,3 +64,29 @@ def load_sectors(directory: Path = DEFAULT_DIR) -> list[SectorConfig]:
             raise ConfigError(f"{path}: id {cfg.id!r} does not match the file name")
         out.append(cfg)
     return out
+
+
+THRESHOLDS_PATH = Path("config/sector_labels.yaml")
+
+
+def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, float]:
+    """Return the frozen sector thresholds T_s (fractions) by sector id; raise `ConfigError` if
+    the file is missing, not frozen or malformed."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ConfigError(f"{path}: cannot read: {exc}") from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: not valid YAML: {exc}") from exc
+    if not isinstance(raw, dict) or raw.get("frozen") is not True:
+        raise ConfigError(f"{path}: thresholds are not frozen")
+    sectors = raw.get("sectors")
+    if not isinstance(sectors, dict) or not sectors:
+        raise ConfigError(f"{path}: no sectors")
+    out: dict[str, float] = {}
+    for sid, entry in sectors.items():
+        t = entry.get("threshold") if isinstance(entry, dict) else None
+        if not isinstance(t, float) or not 0.10 <= t <= 0.30:
+            raise ConfigError(f"{path}: {sid}: threshold must be a fraction from 0.10 to 0.30")
+        out[str(sid)] = t
+    return out

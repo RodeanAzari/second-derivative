@@ -35,10 +35,10 @@ _Last updated: 2026-12-01._
    `spec/decisions.md`): French data for research only, T_s from 1950-1999 volatility,
    percentile display by default, and sector analogs added as step 7 (history, no skill claim).
    **Step 1 built** (`sectors/`, `sd sectors`, `reports/sectors_v1.md`; choices in
-   `spec/decisions.md` 2026-12-01 build): **waiting for the owner** to choose the T_s volatility
-   reference (S&P 500 as spec/09b says, or the like-for-like French market; only `energy`
-   differs, 10% vs 15%) and review the report; then write the frozen `config/sector_labels.yaml`
-   and start step 2. Facts found while planning:
+   `spec/decisions.md` 2026-12-01 build); owner approved it and chose the S&P 500 as the T_s
+   reference: **T_s frozen** in `config/sector_labels.yaml` (load with
+   `sectors.registry.load_thresholds`). Next: step 2 (generic sector layer). Facts found while
+   planning:
    - The store has the 49 French industries daily from 1926 and the monthly number of firms
      (`french:49_Industry_Portfolios:<Ind>`), but not average firm size, which multi-industry
      sectors need for value weights (same monthly zip, another table).
@@ -50,7 +50,6 @@ _Last updated: 2026-12-01._
 
 ## Waiting on the owner
 
-- **Sector T_s reference** (phase 3b step 1, above) and review of `reports/sectors_v1.md`.
 - **Upcoming catalysts** (§19.14, owner request 2026-12-01) are specified for phase 5. Open:
   where earnings dates come from (companies' own announcements until a paid calendar is
   approved, §0 decision 5); they also need the sector membership lists (§0 decision 3).
@@ -96,7 +95,7 @@ _Last updated: 2026-12-01._
   indicators were rejected (`reports/graveyard_v1.md`).
 - The regime machine is computed and logged but hidden (owner, 2026-11-26).
 - **Thresholds frozen:** `config/regime.yaml`, `config/hurdles.yaml`,
-  `config/market_labels.yaml`, and the read-out fragile cut-off of 70. Changing any of them
+  `config/market_labels.yaml`, `config/sector_labels.yaml`, and the read-out fragile cut-off of 70. Changing any of them
   needs the owner.
 
 ## Working lessons (not recorded elsewhere)
