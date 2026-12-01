@@ -187,19 +187,20 @@ class Episode:
     end: int
 
 
-def drawdown_episodes(closes: pd.Series) -> list[Episode]:
+def drawdown_episodes(closes: pd.Series, depth: float = EPISODE_DEPTH) -> list[Episode]:
     """Return every drawdown episode whose low is settled: the index closed back at its high
     afterwards. Episodes still open at the last close (their low could still change) are left
-    out, so their days carry no label."""
+    out, so their days carry no label. `depth` is the drop that opens an episode (10% for the
+    market; a sector's T_s, spec/09b)."""
     _check_closes(closes, "closes")
     dates = pd.DatetimeIndex(closes.index)
     values = closes.to_numpy(dtype="float64")
     out: list[Episode] = []
-    for d in declines_from_highs(closes, min_depth=EPISODE_DEPTH):
+    for d in declines_from_highs(closes, min_depth=depth):
         if d.recovery is None:
             continue
         peak, trough, rec = (int(i) for i in dates.searchsorted([d.peak, d.trough, d.recovery]))
-        below = np.flatnonzero(values[peak : trough + 1] <= d.peak_close * (1.0 - EPISODE_DEPTH)
+        below = np.flatnonzero(values[peak : trough + 1] <= d.peak_close * (1.0 - depth)
                                + _THRESHOLD_TOL)  # fmt: skip
         start = peak + int(below[0])
         year_after = int(dates.searchsorted(add_months(dates[[trough]], 12), side="right")[0]) - 1
@@ -207,12 +208,12 @@ def drawdown_episodes(closes: pd.Series) -> list[Episode]:
     return out
 
 
-def bottoming_label(closes: pd.Series) -> pd.Series:
+def bottoming_label(closes: pd.Series, depth: float = EPISODE_DEPTH) -> pd.Series:
     """Return the Bottoming label on each trading date: inside an episode, 1.0 if the episode's
     lowest close is within the next 63 trading days or was within the past 10, else 0.0; NaN
     outside episodes (Bottoming is graded only inside them)."""
     out = np.full(len(closes), np.nan)
-    for e in drawdown_episodes(closes):
+    for e in drawdown_episodes(closes, depth):
         t = np.arange(e.start, e.end + 1)
         out[t] = (
             (t >= e.trough - BOTTOM_AHEAD_DAYS) & (t <= e.trough + BOTTOM_BEHIND_DAYS)
@@ -220,7 +221,7 @@ def bottoming_label(closes: pd.Series) -> pd.Series:
     return pd.Series(out, index=closes.index, name="bottoming")
 
 
-def rebound_label(closes: pd.Series) -> pd.Series:
+def rebound_label(closes: pd.Series, depth: float = EPISODE_DEPTH) -> pd.Series:
     """Return the Rebound label on each trading date: inside an episode, 1.0 if the low is
     already behind (no close in the next 12 months below the lowest close so far) and the index
     is higher 6 and 12 months later; else 0.0. NaN outside episodes and where 12 months have
@@ -231,7 +232,7 @@ def rebound_label(closes: pd.Series) -> pd.Series:
     out = np.full(len(values), np.nan)
     six = dates.searchsorted(add_months(dates, 6), side="right") - 1
     twelve = dates.searchsorted(add_months(dates, 12), side="right") - 1
-    for e in drawdown_episodes(closes):
+    for e in drawdown_episodes(closes, depth):
         low_so_far = np.minimum.accumulate(values[e.start : e.end + 1])
         for j, t in enumerate(range(e.start, e.end + 1)):
             if np.isnan(fwd_min[t]):

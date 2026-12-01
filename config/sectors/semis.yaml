@@ -1,0 +1,5 @@
+id: semis
+name: Semiconductors
+industries: [Chips]   # Ken French 49 industries (history proxy, spec/09b)
+live: "SMH / SOXX (SOX index from 1994)"   # noted only; live series wait on §0 decision 3
+experimental: false   # true: listed, not tested

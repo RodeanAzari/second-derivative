@@ -1,0 +1,5 @@
+id: energy
+name: Energy (oil and gas)
+industries: [Oil]   # Ken French 49 industries (history proxy, spec/09b)
+live: "XLE"   # noted only; live series wait on §0 decision 3
+experimental: false   # true: listed, not tested

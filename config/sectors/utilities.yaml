@@ -1,0 +1,6 @@
+id: utilities
+name: Utilities
+industries: [Util]   # Ken French 49 industries (history proxy, spec/09b)
+live: "XLU"   # noted only; live series wait on §0 decision 3
+experimental: false   # true: listed, not tested
+note: "Bond-like."

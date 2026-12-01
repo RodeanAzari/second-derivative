@@ -1,0 +1,6 @@
+id: big_tech
+name: Big Tech (mega-cap platforms)
+industries: [Hardw, Softw, BusSv]   # Ken French 49 industries (history proxy, spec/09b)
+live: "top 7 US companies by market cap in tech and communication services, point-in-time"   # noted only; live series wait on §0 decision 3
+experimental: true   # true: listed, not tested
+note: "Loose proxy: the industries hold many small companies, not the mega-caps."

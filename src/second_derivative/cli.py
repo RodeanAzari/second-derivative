@@ -129,6 +129,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     gate3.add_argument("--workers", type=int, default=8)
 
+    commands.add_parser(
+        "sectors",
+        help="sector thresholds, declines and base rates (reports/sectors_v1.md, phase 3b step 1)",
+    )
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -985,6 +990,53 @@ def _phase3_gate(args: argparse.Namespace) -> int:
     return _write(PHASE3_GATE_REPORT, text)
 
 
+SECTORS_REPORT = Path("reports/sectors_v1.md")
+
+
+def _sectors() -> int:
+    import pandas as pd
+
+    from second_derivative.backtest import sectors_report as sr
+    from second_derivative.sectors import history as hist
+    from second_derivative.sectors.registry import load_sectors
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    now = datetime.now(NEW_YORK)
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+
+    def series(sid: str) -> pd.Series:
+        s = asof(con, sid, now.date())["value"]
+        s.index = pd.DatetimeIndex(s.index)
+        return s
+
+    def frame(dataset: str, industries: Sequence[str]) -> pd.DataFrame:
+        return pd.DataFrame({i: series(f"french:{dataset}:{i}") for i in industries})
+
+    sectors = load_sectors()
+    levels = {}
+    for cfg in sectors:
+        weights = hist.monthly_weights(
+            frame("49_Industry_Portfolios", cfg.industries),
+            frame("49_Industry_Portfolios_avg_size", cfg.industries),
+        )
+        daily = frame("49_Industry_Portfolios_daily", cfg.industries)
+        levels[cfg.id] = hist.total_return_index(hist.sector_returns(daily, weights))
+    factors = "french:F-F_Research_Data_Factors_daily"
+    market = hist.total_return_index(
+        hist.market_returns(series(f"{factors}:Mkt-RF"), series(f"{factors}:RF"))
+    )
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    inputs = sr.Inputs(
+        sectors=sectors, levels=levels, market=market,
+        spx=series("yahoo:^GSPC:close"), usrec=series("fred:USREC"),
+        generated_at=now, snapshot=str(snapshot[0]) if snapshot else "—",
+    )  # fmt: skip
+    con.close()
+    return _write(SECTORS_REPORT, sr.build_report(inputs))
+
+
 def _write(path: Path, text: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -1020,6 +1072,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _phase2_gate(args)
     if args.command == "phase3-gate":
         return _phase3_gate(args)
+    if args.command == "sectors":
+        return _sectors()
     if args.command == "analog":
         return _analog(args)
     if args.command == "m7-pooled":
