@@ -1,0 +1,42 @@
+# retail_discretionary__real_disposable_income_growth: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: retail_discretionary__real_disposable_income_growth
+name: Real disposable income, year-on-year
+category: consumer_global
+source:
+  provider: fred
+  series: DSPIC96
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 60
+  history_start: '1959-01-01'
+transform:
+  type: yoy
+scope: sector_specific
+sectors:
+- retail_discretionary
+feeds: {}
+sector_feeds:
+  retail_discretionary:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Discretionary spending follows real income.
+citation: spec/09b retail (FRED DSPIC96)
+license_note: ''
+status: phase2
+tier: B
+family: sector_consumer
+hypothesis: Slower real income growth = more retail risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

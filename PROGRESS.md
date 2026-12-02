@@ -37,23 +37,22 @@ _Last updated: 2026-12-01._
    **Step 1 built** (`sectors/`, `sd sectors`, `reports/sectors_v1.md`; choices in
    `spec/decisions.md` 2026-12-01 build); owner approved it and chose the S&P 500 as the T_s
    reference: **T_s frozen** in `config/sector_labels.yaml` (load with
-   `sectors.registry.load_thresholds`). **Step 2 built** (2026-12-01, branch `feat/sector-generic-layer`): 11 pre-registered
-   `config/indicators/sg__*.yaml` (scope `sector_generic`, a sign per sector, checked against
-   `config/sectors/` at load), a `sector` provider (`sectors/inputs.py`: the sector's and the
-   French market's total-return indexes through `asof(..., proxy_lag_days=1)`), new transforms
+   `sectors.registry.load_thresholds`). **Step 2 built** (PR #60): 11 pre-registered `config/indicators/sg__*.yaml` (scope
+   `sector_generic`), a `sector` provider (`sectors/inputs.py`: the sector's and the French
+   market's total-return indexes through `asof(..., proxy_lag_days=1)`), new transforms
    `leadership_break`, `sector_runup`, `sector_runup_accel`, `bsadf` (critical value 0.55).
    `load_indicators()` returns market indicators only; pass `scopes=SECTOR` for the sector ones.
-   Choices in `spec/decisions.md` 2026-12-01 (build, phase 3b step 2). **Ask the owner to
-   look over the pre-registration before step 4 tests anything** (the explosive-price test on
-   price relative to the market; the leadership-break rule; the 50% run-up line for the
-   acceleration; the French market instead of the S&P 500).
-   Next: **step 3** (sector-specific layer, free sources; fill registry `history_start` for
-   the sector-specific rows). Facts for it:
-   - Of the 160 original sector rows 121 are marked free, but several "free" ones need
-     constituents (breadth, correlation) or start after 2000 (e.g. `DFII10` 2003,
-     `DTWEXBGS` 2006).
-   - A sector-specific YAML uses `scope: sector_specific`, lists its `sectors`, and gives
-     `sector_feeds` for those sectors only.
+   **Step 3 built** (2026-12-01): 27 sector-specific YAMLs (one sector each, tier B), 14 FRED
+   series + World Bank copper + EIA weekly crude stocks ingested, `seasonal_gap` transform,
+   registry `history_start` filled for all 166 sector rows (sources and URLs in `note`).
+   Choices for both steps in `spec/decisions.md` 2026-12-01 (build, phase 3b steps 2 and 3).
+   **Ask the owner before step 4 tests anything:** (a) look over the pre-registration (the
+   explosive-price test on price relative to the market; the leadership-break rule; the 50%
+   run-up line; the French market instead of the S&P 500; the substitute series of step 3);
+   (b) whether to add a second batch first: five free pre-1990 sources need new ingesters
+   (SIA chip sales 1976, EIA rig counts 1973 and crack spreads 1986, NAHB 1985, French
+   book-to-market 1926), plus two splices (broad dollar DTWEXM 1973-2019 + DTWEXBGS; CRE
+   lending survey 1990-2013 + its successor).
    For **step 4**: building one sector's inputs for one week costs 0.2-0.9 s and
    `vol_paradox` ~0.8 s; 13 sectors x ~2,600 weeks is hours per indicator if done naively.
    Build the inputs once per sector-week, or compute once and verify against the live path

@@ -1,0 +1,44 @@
+# staples__10_year_yield: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: staples__10_year_yield
+name: 10-year Treasury yield, 6-month change
+category: monetary
+source:
+  provider: fred
+  series: DGS10
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: '1962-01-02'
+transform:
+  type: change
+  window:
+    days: 182
+scope: sector_specific
+sectors:
+- staples
+feeds: {}
+sector_feeds:
+  staples:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Staples trade as bond proxies; fast-rising yields hurt them.
+citation: spec/09b staples (FRED DGS10)
+license_note: ''
+status: phase2
+tier: B
+family: sector_rates
+hypothesis: A faster rise in the 10-year yield = more staples risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

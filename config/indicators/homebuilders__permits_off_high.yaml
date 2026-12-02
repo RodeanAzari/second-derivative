@@ -1,0 +1,45 @@
+# homebuilders__permits_off_high: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: homebuilders__permits_off_high
+name: Building permits off their 12-month high
+category: macro
+source:
+  provider: fred
+  series: PERMIT
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 50
+  history_start: '1960-01-01'
+transform:
+  type: distance_from_rolling_max
+  window:
+    days: 365
+  ratio: true
+scope: sector_specific
+sectors:
+- homebuilders
+feeds: {}
+sector_feeds:
+  homebuilders:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Permits lead starts; falling permits mark the turn of the housing cycle.
+citation: spec/09b homebuilders (FRED PERMIT)
+license_note: ''
+status: phase2
+tier: B
+family: sector_housing
+hypothesis: Permits further below their 1-year high = more homebuilder risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

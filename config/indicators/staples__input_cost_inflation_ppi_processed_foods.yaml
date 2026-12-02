@@ -1,0 +1,47 @@
+# staples__input_cost_inflation_ppi_processed_foods: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: staples__input_cost_inflation_ppi_processed_foods
+name: 'Food producer costs vs grocery prices: PPI processed foods minus CPI food at home, yearly change'
+category: earnings
+source:
+  provider: fred
+  series: WPU02
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 45
+  history_start: '1947-01-01'
+transform:
+  type: excess_over
+  other:
+    provider: fred
+    series: CUSR0000SAF11
+  window:
+    days: 365
+scope: sector_specific
+sectors:
+- staples
+feeds: {}
+sector_feeds:
+  staples:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: When input costs rise faster than the prices staples companies can charge, margins shrink.
+citation: spec/09b staples (FRED WPU02 with CPI food at home)
+license_note: ''
+status: phase2
+tier: B
+family: sector_margins
+hypothesis: Costs rising faster than shelf prices = margin squeeze = more risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

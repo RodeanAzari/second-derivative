@@ -4,7 +4,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 
 ## 8. Indicator catalog
 
-Every indicator in §8 and §9b has a row and a stable id in `research/indicator_registry.csv` (668 rows: section, scope, category or sector, feeds and sign, source, cost, history start, tier, build wave). Use those ids for YAML file names. Fields marked "set at pre-registration" (category, tier, exact threshold) are fixed when the YAML is written, before any test.
+Every indicator in §8 and §9b has a row and a stable id in `research/indicator_registry.csv` (669 rows: section, scope, category or sector, feeds and sign, source, cost, history start, tier, build wave). Use those ids for YAML file names. Fields marked "set at pre-registration" (category, tier, exact threshold) are fixed when the YAML is written, before any test.
 
 ### 8.1 MVP set (phase 1 — build these first, ~30)
 

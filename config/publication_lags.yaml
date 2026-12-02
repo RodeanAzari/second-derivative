@@ -180,5 +180,23 @@ datasets:
   - {source: bls, dataset: payroll_diffusion_3m, frequency: monthly, lag_days: 40, note: "CES diffusion index, total private, 3-month span (CES0500000022), 1991-; Employment Situation, first Friday after the month"}
   - {source: oecd, dataset: cli, frequency: monthly, lag_days: 50, note: "OECD composite leading indicators (amplitude adjusted) for 17 countries; released around mid-month for the previous month"}
 
+  # --- Sector-specific layer (phase 3b step 3, spec/09b; free history by 1990) -----------------
+  - {source: fred, dataset: IPG3344S, frequency: monthly, lag_days: 50, note: "Fed G.17 semiconductors and electronic components, mid next month"}
+  - {source: fred, dataset: WPU02, frequency: monthly, lag_days: 45, note: "PPI processed foods and feeds, mid next month"}
+  - {source: fred, dataset: CUSR0000SAF11, frequency: monthly, lag_days: 50, note: "BLS CPI food at home, mid next month"}
+  - {source: fred, dataset: DSPIC96, frequency: monthly, lag_days: 60, note: "BEA real disposable personal income, end of the next month"}
+  - {source: fred, dataset: PSAVERT, frequency: monthly, lag_days: 60, note: "BEA personal saving rate, end of the next month"}
+  - {source: fred, dataset: UMCSENT, frequency: monthly, lag_days: 35, note: "University of Michigan sentiment, final at the end of the month (quarterly before 1978)"}
+  - {source: fred, dataset: APU000074714, frequency: monthly, lag_days: 50, note: "BLS average price of regular unleaded gasoline, with the CPI mid next month (weekly GASREGW starts 1990-08)"}
+  - {source: fred, dataset: DPSACBW027SBOG, frequency: weekly, lag_days: 10, note: "Fed H.8 deposits, week ending Wednesday, released the Friday after next"}
+  - {source: fred, dataset: DRTSCILM, frequency: quarterly, lag_days: 45, note: "Fed senior loan officer survey, C&I standards; the quarter's survey out about 5 weeks after the quarter starts"}
+  - {source: fred, dataset: CORALACBS, frequency: quarterly, lag_days: 160, note: "Fed charge-off rates, about 2 months after the quarter ends"}
+  - {source: fred, dataset: MORTGAGE30US, frequency: weekly, lag_days: 1, note: "Freddie Mac PMMS, released Thursday and dated that Thursday"}
+  - {source: fred, dataset: HOUST, frequency: monthly, lag_days: 50, note: "Census new residential construction, about the 17th of the next month"}
+  - {source: fred, dataset: MSACSR, frequency: monthly, lag_days: 60, note: "Census new residential sales, about the 25th of the next month"}
+  - {source: fred, dataset: BOGZ1FL075035503Q, frequency: quarterly, lag_days: 165, note: "Z.1 commercial real estate price index, about 10 weeks after the quarter; history revised (vintages from 2019)"}
+  - {source: worldbank, dataset: copper, frequency: monthly, lag_days: 10, note: "Pink Sheet copper, monthly average $/mt, 1960-; posted early the next month"}
+  - {source: eia, dataset: crude_stocks, frequency: weekly, lag_days: 7, note: "EIA weekly US crude stocks excluding SPR (WCESTUS1), week ending Friday, out the next Wednesday; 1982-08-"}
+
   # --- Negative controls (tier N) ---------------------------------------------------------------
   - {source: sports, dataset: super_bowl, frequency: annual, lag_days: 1, note: "Super Bowl winner (1 = original-AFL franchise), dated the game day; the result is known that night. From config/super_bowl.csv (Wikipedia list), one row added after each game"}

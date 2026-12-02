@@ -47,11 +47,12 @@ def _raw(spec_id: str = "sg__sector_drawdown_52_week_high") -> dict[str, Any]:
 def test_real_sector_indicators_load_apart_from_the_market_ones() -> None:
     market = load_indicators()
     sector = load_indicators(scopes=SECTOR)
-    assert len(sector) == 11
+    generic = {k: v for k, v in sector.items() if v.scope == "sector_generic"}
+    assert len(generic) == 11
     assert not set(market) & set(sector)
     assert all(s.scope == "market" for s in market.values())
     sector_ids = {c.id for c in load_sectors()}
-    for spec in sector.values():
+    for spec in generic.values():
         assert set(spec.sector_feeds) == sector_ids
         # one hypothesis per indicator: the same signs for every sector
         assert len({tuple(sorted(f.items())) for f in spec.sector_feeds.values()}) == 1
@@ -389,3 +390,46 @@ def test_the_as_of_days_own_return_waits_for_the_next_evening() -> None:
         history_as_of(hit, spec, same_day, CFG).iloc[-1]
     )
     assert history_as_of(hit, spec, next_day, CFG).iloc[-1] < -0.25
+
+
+# --- sector-specific layer (phase 3b step 3) ---------------------------------------------------
+
+
+def test_seasonal_gap_compares_with_the_same_week_of_past_years() -> None:
+    dates = pd.date_range("2000-01-07", "2006-12-29", freq="W-FRI")
+    years = dates.year.to_numpy()
+    x = pd.Series(100.0 + (years - 2000) * 10.0, index=dates)  # flat within each year
+    out = cu.seasonal_gap(x, 5)
+    assert out[out.index < pd.Timestamp("2005-01-07")].isna().all()
+    # 2005: 150 against the average of 2000-2004 (100..140) = 120
+    assert out.loc["2005-06-03"] == pytest.approx(150.0 / 120.0 - 1.0)
+    assert out.loc["2006-06-02"] == pytest.approx(160.0 / 130.0 - 1.0)
+
+
+@settings(max_examples=20, deadline=None)
+@given(seed=st.integers(0, 10_000), cut=st.integers(260, 600))
+def test_seasonal_gap_uses_only_the_past(seed: int, cut: int) -> None:
+    rng = np.random.default_rng(seed)
+    dates = pd.date_range("1990-01-05", periods=700, freq="W-FRI")
+    x = pd.Series(np.exp(np.cumsum(rng.normal(0, 0.02, 700))), index=dates)
+    full, part = cu.seasonal_gap(x, 5), cu.seasonal_gap(x.iloc[:cut], 5)
+    pd.testing.assert_series_equal(part, full.iloc[:cut])
+
+
+def test_real_sector_specific_indicators_sign_only_their_own_sector() -> None:
+    specs = [s for s in load_indicators(scopes=SECTOR).values() if s.scope == "sector_specific"]
+    assert len(specs) == 27
+    for spec in specs:
+        assert len(spec.sectors) == 1
+        assert set(spec.sector_feeds) == set(spec.sectors)
+
+
+def test_loader_rejects_a_sector_specific_sign_for_another_sector(tmp_path: Path) -> None:
+    spec_id = "homebuilders__new_home_months_supply"
+    registry = tmp_path / "registry.csv"
+    registry.write_text(f"id\n{spec_id}\n", encoding="utf-8")
+    raw = _raw(spec_id)
+    raw["sector_feeds"] = {**raw["sector_feeds"], "reits": {"sector_correction_risk": 1}}
+    (tmp_path / f"{spec_id}.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match="exactly its sectors"):
+        load_indicators(tmp_path, registry, scopes=SECTOR)

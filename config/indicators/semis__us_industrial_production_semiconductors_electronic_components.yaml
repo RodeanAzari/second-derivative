@@ -1,0 +1,46 @@
+# semis__us_industrial_production_semiconductors_electronic_components: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: semis__us_industrial_production_semiconductors_electronic_components
+name: 'US industrial production of semiconductors: 3-month pace minus year-on-year'
+category: macro
+source:
+  provider: fred
+  series: IPG3344S
+  frequency: monthly
+  vintages: true
+  publication_lag_days: 50
+  history_start: '1972-01-01'
+transform:
+  type: custom
+  function: annualised_3m_minus_yoy
+  params: {}
+  others: []
+scope: sector_specific
+sectors:
+- semis
+feeds: {}
+sector_feeds:
+  semis:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Chip output growth that peaks and rolls over marks the turn of the semiconductor cycle.
+citation: spec/09b semis (FRED IPG3344S); Fed G.17
+license_note: ''
+status: phase2
+tier: B
+family: sector_activity
+hypothesis: Output decelerating (3-month pace below the yearly) = cycle rolling over = more risk (sign
+  -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

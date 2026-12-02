@@ -1,0 +1,45 @@
+# retail_discretionary__initial_jobless_claims: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: retail_discretionary__initial_jobless_claims
+name: Initial jobless claims (4-week average) off their 12-month low
+category: consumer_global
+source:
+  provider: fred
+  series: IC4WSA
+  frequency: weekly
+  vintages: true
+  publication_lag_days: 5
+  history_start: '1967-01-28'
+transform:
+  type: distance_from_rolling_min
+  window:
+    days: 365
+  ratio: true
+scope: sector_specific
+sectors:
+- retail_discretionary
+feeds: {}
+sector_feeds:
+  retail_discretionary:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 21
+lookahead_risk: false
+evidence: Rising layoffs cut discretionary spending first.
+citation: spec/09b retail (FRED IC4WSA)
+license_note: ''
+status: phase2
+tier: B
+family: sector_consumer
+hypothesis: Claims further above their 1-year low = more retail risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

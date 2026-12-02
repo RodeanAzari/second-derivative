@@ -1,0 +1,50 @@
+# precious_miners__miners_gold_ratio: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: precious_miners__miners_gold_ratio
+name: Gold miners vs gold, 6-month relative return
+category: breadth
+source:
+  provider: sector
+  series: total_return
+  frequency: daily
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: custom
+  function: relative_return
+  params:
+    months: 6
+  others:
+  - provider: worldbank
+    series: gold
+scope: sector_specific
+sectors:
+- precious_miners
+feeds: {}
+sector_feeds:
+  precious_miners:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: Miners lagging the metal signal stress in the miners (costs, financing, liquidation).
+citation: spec/09b precious miners; sector index from the French Gold industry, gold from the World Bank
+  Pink Sheet
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: B
+family: sector_commodity
+hypothesis: Miners trailing gold over 6 months = more miner risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

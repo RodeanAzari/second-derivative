@@ -1,0 +1,42 @@
+# financials__lending_standards: pre-registered 2026-12-01 (phase 3b step 3), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: financials__lending_standards
+name: Banks tightening C&I lending standards (net %)
+category: credit
+source:
+  provider: fred
+  series: DRTSCILM
+  frequency: quarterly
+  vintages: false
+  publication_lag_days: 45
+  history_start: '1990-04-01'
+transform:
+  type: level
+scope: sector_specific
+sectors:
+- financials
+feeds: {}
+sector_feeds:
+  financials:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: false
+evidence: Banks tighten standards when they expect losses.
+citation: spec/09b financials (Fed SLOOS, FRED DRTSCILM)
+license_note: ''
+status: phase2
+tier: B
+family: sector_credit
+hypothesis: More banks tightening = more bank risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

@@ -262,19 +262,23 @@ def test_sf_news_and_fci_g() -> None:
 # --- batch 6 ----------------------------------------------------------------------------------
 
 
-def test_pink_sheet_gold_by_month_code() -> None:
-    sheet = _sheet([["World Bank", None, None], [None, None, None], [None, None, None],
-                    ["Updated", None, None], [None, "Crude oil", "Gold"],
-                    [None, "($/bbl)", "($/troy oz)"], ["1960M01", 1.63, 35.27],
-                    ["1960M02", 1.63, 35.27], ["2025M12", 60.0, 4309.23]])  # fmt: skip
-    s = academic.parse_pink_sheet(sheet)["worldbank:gold"]
+def test_pink_sheet_gold_and_copper_by_month_code() -> None:
+    sheet = _sheet([["World Bank", None, None, None], [None, None, None, None],
+                    [None, None, None, None], ["Updated", None, None, None],
+                    [None, "Crude oil", "Copper", "Gold"],
+                    [None, "($/bbl)", "($/mt)", "($/troy oz)"], ["1960M01", 1.63, 715, 35.27],
+                    ["1960M02", 1.63, 728, 35.27], ["2025M12", 60.0, 11000, 4309.23]])  # fmt: skip
+    parsed = academic.parse_pink_sheet(sheet)
+    s = parsed["worldbank:gold"]
     assert s.index.tolist() == [pd.Timestamp("1960-01-01"), pd.Timestamp("1960-02-01"),
                                 pd.Timestamp("2025-12-01")]  # fmt: skip
     assert s.iloc[-1] == 4309.23
-    moved = sheet.copy()
-    moved.iloc[4, 2] = "Silver"
-    with pytest.raises(DataError, match="Gold"):
-        academic.parse_pink_sheet(moved)
+    assert parsed["worldbank:copper"].tolist() == [715.0, 728.0, 11000.0]
+    for col, name in ((3, "Gold"), (2, "Copper")):
+        moved = sheet.copy()
+        moved.iloc[4, col] = "Silver"
+        with pytest.raises(DataError, match=name):
+            academic.parse_pink_sheet(moved)
 
 
 def test_eia_months_dated_on_the_first() -> None:
@@ -288,6 +292,20 @@ def test_eia_months_dated_on_the_first() -> None:
     wrong.iloc[1, 1] = "MGFUPUS2"
     with pytest.raises(DataError, match="MDIUPUS2"):
         academic.parse_eia_sheet(wrong)
+
+
+def test_eia_crude_stocks_weekly_on_the_friday() -> None:
+    sheet = _sheet([["Back to Contents", "Data 1: ..."], ["Sourcekey", "WCESTUS1"],
+                    ["Date", "Weekly U.S. Ending Stocks excluding SPR ..."],
+                    [pd.Timestamp("1982-08-20"), 338764],
+                    [pd.Timestamp("1982-08-27"), 336138]])  # fmt: skip
+    s = academic.parse_eia_crude_sheet(sheet)["eia:crude_stocks"]
+    assert s.to_dict() == {pd.Timestamp("1982-08-20"): 338764.0,
+                           pd.Timestamp("1982-08-27"): 336138.0}  # fmt: skip
+    wrong = sheet.copy()
+    wrong.iloc[1, 1] = "WCRSTUS1"  # stocks including the SPR: a different series
+    with pytest.raises(DataError, match="WCESTUS1"):
+        academic.parse_eia_crude_sheet(wrong)
 
 
 def test_noaa_mean_temperature_in_degrees() -> None:
