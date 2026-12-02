@@ -38,7 +38,10 @@ def vintage_windows(vintages: list[str]) -> list[tuple[str, str]]:
     return list(zip(starts, [*ends, REALTIME_LAST], strict=True))
 
 
-def _vintage_dates(session: requests.Session, series: str, api_key: str) -> list[str]:
+def vintage_dates(session: requests.Session, series: str, api_key: str) -> list[str]:
+    """Return the series' ALFRED vintage dates (YYYY-MM-DD, ascending)."""
+    if not api_key:
+        raise ConfigError("FRED_API_KEY is not set (see .env.example)")
     dates: list[str] = []
     for _ in range(_MAX_PAGES):
         params = {
@@ -56,12 +59,17 @@ def _vintage_dates(session: requests.Session, series: str, api_key: str) -> list
     raise DataError(f"fred:{series}: more than {_MAX_PAGES} pages of vintage dates")
 
 
-def fetch(session: requests.Session, series: str, api_key: str) -> list[Download]:
-    """Download all real-time observations of one FRED series, one `Download` per page."""
+def fetch(
+    session: requests.Session, series: str, api_key: str, vintages: list[str] | None = None
+) -> list[Download]:
+    """Download all real-time observations of one FRED series, one `Download` per page
+    (`vintages`: its vintage dates, fetched here when not given)."""
     if not api_key:
         raise ConfigError("FRED_API_KEY is not set (see .env.example)")
     pages: list[Download] = []
-    windows = vintage_windows(_vintage_dates(session, series, api_key))
+    if vintages is None:
+        vintages = vintage_dates(session, series, api_key)
+    windows = vintage_windows(vintages)
     for w, (start, end) in enumerate(windows):
         offset = 0
         for page in range(_MAX_PAGES):

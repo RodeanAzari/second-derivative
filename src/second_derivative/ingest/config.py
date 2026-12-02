@@ -48,6 +48,10 @@ class DatasetConfig(BaseModel):
     # daily files come out monthly) or the series has stopped ("ended"). Sets the health check's
     # age limit and which scheduled job downloads it; ended datasets are not scheduled.
     releases: Release | None = None
+    # FRED only: a model index re-estimated over its history (NFCI, CFNAI, ...). Values for
+    # periods before ALFRED coverage that ALFRED first holds later are then dated by that later
+    # vintage, not treated as history published at the time (spec/decisions.md 2026-12-01).
+    model_history: bool = False
 
     @property
     def release(self) -> Release:
@@ -60,6 +64,8 @@ class DatasetConfig(BaseModel):
             raise ValueError("calendar every_day is for daily datasets only")
         if self.members and self.source != "fred":
             raise ValueError("members are for FRED datasets only")
+        if self.model_history and self.source != "fred":
+            raise ValueError("model_history is for FRED datasets only")
         if len(set(self.members)) != len(self.members):
             raise ValueError("members listed twice")
         return self

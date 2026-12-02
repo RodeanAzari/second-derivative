@@ -50,10 +50,10 @@ _Last updated: 2026-12-01._
    12 more indicators (WSTS chip billings, NAHB, EIA crack spread and rig counts, French
    industry BE/ME for relative valuation, broad dollar and CRE standards via the new
    `source.splice`); 39 sector-specific, 50 sector indicators in all.
-   **Open for the owner before step 4:** ALFRED's partial early vintages date some FRED
-   history late (DTWEXM 2008-13, so the dollar indicators start 2008; CPI 1947-70 dated 1994;
-   GDP 1947-59 dated 1992; MORTGAGE30US 1971-79 dated 2013). Whether to lag-stamp values for
-   periods before a series' first listed vintage (`spec/decisions.md` 2026-12-01, second batch).
+   ALFRED history rule widened (owner, 2026-12-01): periods before a series' first listed
+   vintage are history (lag-stamped), except `model_history` indices; FRED re-ingested.
+   Market reports made before then used the old dates (CPI before 1971, GDP before 1960, bank
+   credit, mortgage rate); rerunning a market scorecard will differ slightly.
    Next: **step 4** (sector training scorecards).
    For **step 4**: building one sector's inputs for one week costs 0.2-0.9 s and
    `vol_paradox` ~0.8 s; 13 sectors x ~2,600 weeks is hours per indicator if done naively.
