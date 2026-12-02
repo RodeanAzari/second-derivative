@@ -1,0 +1,47 @@
+# reits__cre_lending_standards: pre-registered 2026-12-01 (phase 3b step 3, second batch), before any test.
+# Do not edit signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: reits__cre_lending_standards
+name: Banks tightening commercial real estate lending standards (net %)
+category: credit
+source:
+  provider: fred
+  series: SUBLPDRCSN
+  frequency: quarterly
+  vintages: false
+  publication_lag_days: 45
+  history_start: '1990-07-01'
+  splice:
+    provider: fred
+    series: DRTSCREL
+    method: level
+transform:
+  type: level
+scope: sector_specific
+sectors:
+- reits
+feeds: {}
+sector_feeds:
+  reits:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 276
+lookahead_risk: false
+evidence: Banks tightening CRE credit cut the financing that property values depend on.
+citation: 'spec/09b REITs; Fed SLOOS: CRE standards (DRTSCREL, 1990-2013) joined before nonfarm nonresidential
+  CRE standards (SUBLPDRCSN, 2013-), the largest of the categories that replaced it'
+license_note: ''
+status: phase2
+tier: B
+family: sector_credit
+hypothesis: More banks tightening CRE standards = more REIT risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

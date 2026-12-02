@@ -1,0 +1,45 @@
+# utilities__relative_valuation_history: pre-registered 2026-12-01 (phase 3b step 3, second batch), before any test.
+# Do not edit signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: utilities__relative_valuation_history
+name: Utilities price-to-book relative to the market
+category: valuation
+source:
+  provider: sector
+  series: relative_value
+  frequency: annual
+  vintages: false
+  publication_lag_days: 181
+  history_start: null
+transform:
+  type: level
+scope: sector_specific
+sectors:
+- utilities
+feeds: {}
+sector_feeds:
+  utilities:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 400
+lookahead_risk: false
+evidence: A defensive sector priced at a record premium to the market is crowded and has further to fall.
+citation: spec/09b; Fama-French industry BE/ME (annual, December market equity, accounts assumed public
+  by July). Price-to-book, the free valuation with pre-1990 history; the market is all 49 industries,
+  not the S&P 500
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: B
+family: sector_valuation
+hypothesis: A higher price-to-book premium over the market = more crowded = more risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

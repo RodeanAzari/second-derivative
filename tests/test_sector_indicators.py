@@ -24,7 +24,7 @@ from second_derivative.indicators.registry import SECTOR, load_indicators
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.sectors import history as hist
 from second_derivative.sectors import inputs as si
-from second_derivative.sectors.registry import SectorConfig, load_sectors
+from second_derivative.sectors.registry import FRENCH_49, SectorConfig, load_sectors
 from second_derivative.store.asof import write_observations
 from second_derivative.store.schema import connect
 
@@ -418,7 +418,7 @@ def test_seasonal_gap_uses_only_the_past(seed: int, cut: int) -> None:
 
 def test_real_sector_specific_indicators_sign_only_their_own_sector() -> None:
     specs = [s for s in load_indicators(scopes=SECTOR).values() if s.scope == "sector_specific"]
-    assert len(specs) == 27
+    assert len(specs) == 39
     for spec in specs:
         assert len(spec.sectors) == 1
         assert set(spec.sector_feeds) == set(spec.sectors)
@@ -433,3 +433,131 @@ def test_loader_rejects_a_sector_specific_sign_for_another_sector(tmp_path: Path
     (tmp_path / f"{spec_id}.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
     with pytest.raises(ConfigError, match="exactly its sectors"):
         load_indicators(tmp_path, registry, scopes=SECTOR)
+
+
+# --- second batch (phase 3b step 3) ----------------------------------------------------------
+
+
+def test_splice_rescales_an_index_and_joins_a_rate_as_is() -> None:
+    old = _monthly([50.0, 55.0, 60.0, 66.0])
+    new = pd.Series([120.0, 132.0], index=old.index[2:])
+    from second_derivative.indicators import transforms as tf
+
+    joined = tf.splice(new, old, ratio=True)
+    # old scaled by 120 / 60 = 2 before the join; the change across the join is old's
+    assert joined.tolist() == [100.0, 110.0, 120.0, 132.0]
+    assert tf.splice(new, old, ratio=False).tolist() == [50.0, 55.0, 120.0, 132.0]
+    assert tf.splice(new.iloc[:0], old, ratio=True).equals(old)  # before the new one starts
+    with pytest.raises(DataError, match="positive old value"):
+        tf.splice(new, old * -1.0, ratio=True)
+
+
+def test_schema_splice_only_on_a_plain_series() -> None:
+    raw = _raw("reits__cre_lending_standards")
+    assert IndicatorSpec.model_validate(raw).source.splice is not None
+    raw["source"]["minus"] = {"provider": "fred", "series": "DGS10"}
+    with pytest.raises(pydantic.ValidationError, match="splice"):
+        IndicatorSpec.model_validate(raw)
+
+
+def _fred_rows(series_id: str, values: pd.Series, lag_days: int) -> pd.DataFrame:
+    rows = _rows(series_id, values)
+    rows["available_at"] = (
+        # 20:00 UTC: before the 18:00 New York cutoff in summer and winter alike
+        pd.DatetimeIndex(values.index) + pd.Timedelta(days=lag_days, hours=20)
+    ).tz_localize("UTC")
+    return rows
+
+
+def test_a_spliced_indicator_reads_the_old_series_until_the_new_one_starts() -> None:
+    days = pd.bdate_range("1995-01-02", "2008-12-31")
+    rng = np.random.default_rng(5)
+    old = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.003, len(days)))), index=days)
+    old = old[old.index < pd.Timestamp("2007-06-01")]  # discontinued
+    new = (old * 1.3)[old.index >= pd.Timestamp("2006-01-02")]
+    new = pd.concat([new, pd.Series(new.iloc[-1], index=days[days >= pd.Timestamp("2007-06-01")])])
+    con = connect(":memory:")
+    rows = [_fred_rows("fred:DTWEXM", old, 8), _fred_rows("fred:DTWEXBGS", new, 8)]
+    write_observations(con, pd.concat(rows, ignore_index=True), datetime(2026, 1, 1, tzinfo=UTC))
+    spec = _spec("big_tech__broad_dollar")
+    grid = [date(1999, 6, 25), date(2006, 6, 30), date(2008, 6, 27)]
+    values = weekly_values(con, spec, grid)
+    assert values.notna().all()  # before 2006 from the old series; 2008 from the new one alone
+    for d, got in zip(grid[:2], values.iloc[:2], strict=True):
+        t = pd.Timestamp(d) - pd.Timedelta(days=8)
+        s = old[old.index <= t]
+        back = s[s.index <= s.index[-1] - pd.Timedelta(days=182)].iloc[-1]
+        assert got == pytest.approx(s.iloc[-1] / back - 1.0)  # rescaling leaves changes as they are
+
+
+def test_crack_spread_change_in_dollars_a_barrel() -> None:
+    dates = pd.bdate_range("2000-01-03", periods=300)
+    gas = pd.Series(1.0, index=dates)
+    gas.iloc[-1] = 1.5
+    ho = pd.Series(1.2, index=dates)
+    oil = pd.Series(30.0, index=dates)
+    out = cu.crack_321_change(gas, ho, oil, 365)
+    assert out.iloc[:260].isna().all()
+    # (2 x 1.5 + 1.2) / 3 x 42 - 30 against (2 x 1.0 + 1.2) / 3 x 42 - 30: 2 x 0.5 / 3 x 42 = 14
+    assert out.iloc[-1] == pytest.approx(14.0)
+    assert out.iloc[-2] == pytest.approx(0.0)
+    ho.iloc[-1] = np.nan  # a missing price that day: no spread that day, not a stale one
+    assert cu.crack_321_change(gas, ho, oil, 365).index[-1] == dates[-2]
+
+
+def test_growth_turn_is_the_change_in_yearly_growth_of_the_average() -> None:
+    x = _monthly([100.0] * 12 + [110.0] * 12 + [121.0] * 6 + [115.0] * 6)
+    out = cu.growth_turn(x, avg_months=3, change_months=6)
+    # month 30 (index 29): average 121 vs a year earlier 110 -> 10%; six months earlier
+    # (index 23): 110 vs 100 -> 10%; no turn
+    assert out.iloc[29] == pytest.approx(0.0)
+    # index 35: average 115 vs 110 -> 4.5%; index 29 growth 10% -> turn of -5.45 points
+    assert out.iloc[35] == pytest.approx(115 / 110 - 1 - 0.1)
+    assert out.iloc[:20].isna().all()
+
+
+def test_price_to_book_against_the_market() -> None:
+    years = pd.DatetimeIndex(["1990-01-01", "1991-01-01"])
+    cols = ["Food", "Oil", "Chips"]
+    firms = pd.DataFrame(10.0, index=years, columns=cols)
+    size = pd.DataFrame(
+        {"Food": [10.0, 10.0], "Oil": [30.0, 30.0], "Chips": [60.0, 60.0]}, index=years
+    )
+    be_me = pd.DataFrame(
+        {"Food": [0.5, 0.5], "Oil": [1.0, np.nan], "Chips": [0.25, 0.25]}, index=years
+    )
+    out = cu_ptb(firms, size, be_me, ("Food",))
+    # 1990: ME 100/300/600, BE 50/300/150: market B/M 500/1000 = 0.5; Food 0.5 -> 1.0
+    # 1991: Oil missing: market BE 50+150 over ME 700 = 2/7; Food 0.5 -> (2/7)/0.5
+    assert out.tolist() == pytest.approx([1.0, (2 / 7) / 0.5])
+    assert cu_ptb(firms, size, be_me, ("Chips",)).iloc[0] == pytest.approx(0.5 / 0.25)
+
+
+def cu_ptb(*args: Any) -> pd.Series:
+    return si.price_to_book_vs_market(*args)
+
+
+def test_book_to_market_waits_for_july_while_prices_use_the_next_evening() -> None:
+    frames: dict[str, pd.Series] = {}
+    months = pd.date_range("1988-01-01", "1992-12-01", freq="MS")
+    years = pd.date_range("1989-01-01", "1992-01-01", freq="YS")
+    for i, ind in enumerate(FRENCH_49):
+        frames[f"{si.FIRMS}:{ind}"] = pd.Series(10.0, index=months)
+        frames[f"{si.SIZE}:{ind}"] = pd.Series(100.0 + i, index=months)
+        frames[f"{si.BE_ME}:{ind}"] = pd.Series(0.5, index=years)
+    frames[f"{si.BE_ME}:Food"] = pd.Series([0.5, 0.25, 0.25, 0.25], index=years)
+    rows = []
+    for k, v in frames.items():
+        lag = 181 if k.startswith(si.BE_ME) else 75
+        rows.append(_fred_rows(k, v, lag))
+    con = connect(":memory:")
+    write_observations(con, pd.concat(rows, ignore_index=True), datetime(2026, 1, 1, tzinfo=UTC))
+    cfg = SectorConfig(id="staples", name="Staples", industries=("Food",), live="XLP",
+                       experimental=False)  # fmt: skip
+    june, july = (
+        si.relative_value(con, cfg, date(1990, 6, 29)),
+        si.relative_value(con, cfg, date(1990, 7, 2)),
+    )
+    assert june.index[-1] == pd.Timestamp("1989-01-01")  # 1990's BE/ME not public yet
+    assert july.index[-1] == pd.Timestamp("1990-01-01")
+    assert july.iloc[-1] > june.iloc[-1]  # Food's book halved: a premium to the market

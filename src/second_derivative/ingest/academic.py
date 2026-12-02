@@ -57,6 +57,15 @@ SF_MPS_URL = "https://www.frbsf.org/wp-content/uploads/monetary-policy-surprises
 WB_PAGE = "https://www.worldbank.org/en/research/commodity-markets"
 EIA_DISTILLATE_URL = "https://www.eia.gov/dnav/pet/hist_xls/MDIUPUS2m.xls"
 EIA_CRUDE_URL = "https://www.eia.gov/dnav/pet/hist_xls/WCESTUS1w.xls"
+# Daily New York Harbor spot prices ($/gallon), 1986-06 on, for the 3-2-1 crack spread.
+EIA_GASOLINE_URL = "https://www.eia.gov/dnav/pet/hist_xls/EER_EPMRU_PF4_Y35NY_DPGd.xls"
+EIA_HEATING_OIL_URL = "https://www.eia.gov/dnav/pet/hist_xls/EER_EPD2F_PF4_Y35NY_DPGd.xls"
+# Monthly Energy Review table 5.1: rotary rigs in operation (Baker Hughes), monthly from 1973.
+EIA_MER_RIGS_URL = "https://www.eia.gov/totalenergy/data/browser/csv.php?tbl=T05.01"
+WSTS_PAGE = "https://www.wsts.org/67/Historical-Billings-Report"
+_WSTS_HREF = re.compile(r'href="([^"]*WSTS-Historical-Billings-Report[^"]*\.xlsx)"')
+NAHB_PAGE = "https://www.nahb.org/news-and-economics/housing-economics/indices/housing-market-index"
+_NAHB_HREF = re.compile(r'href="([^"]*t2-national-hmi-history[^"]*\.xls[^"]*)"')
 NOAA_CP_URL = (
     "https://www.ncei.noaa.gov/data/global-historical-climatology-network-daily/access/"
     "USW00094728.csv"
@@ -661,22 +670,141 @@ def parse_eia_crude_sheet(sheet: pd.DataFrame) -> Parsed:
     return {sid: _series(dates, body.iloc[:, 1].to_numpy(), sid)}
 
 
+def parse_eia_spot_sheet(sheet: pd.DataFrame, sid: str, sourcekey: str) -> Parsed:
+    """Return a daily EIA spot price series ($/gallon), dated the trading day."""
+    body = _eia_body(sheet, sid, sourcekey)
+    dates = pd.DatetimeIndex(pd.to_datetime(body.iloc[:, 0]))
+    return {sid: _series(dates, body.iloc[:, 1].to_numpy(), sid)}
+
+
+def parse_mer_rigs(content: bytes) -> Parsed:
+    """Return `eia:rig_count`, US crude oil and natural gas rotary rigs in operation (MER table
+    5.1, series OGNRPUS: Baker Hughes, monthly average), dated the month's first day. Annual
+    rows (month 13) are skipped."""
+    sid = "eia:rig_count"
+    frame = pd.read_csv(io.BytesIO(content), dtype={"MSN": str, "YYYYMM": str})
+    if not {"MSN", "YYYYMM", "Value"} <= set(frame.columns):
+        raise DataError(f"{sid}: layout changed: columns {list(frame.columns)}")
+    rows = frame[(frame["MSN"] == "OGNRPUS") & ~frame["YYYYMM"].str.endswith("13")]
+    if rows.empty:
+        raise DataError(f"{sid}: series OGNRPUS not found")
+    values = pd.to_numeric(rows["Value"], errors="coerce").to_numpy()
+    dates = pd.DatetimeIndex(pd.to_datetime(rows["YYYYMM"], format="%Y%m"))
+    return {sid: _series(dates, values, sid)}
+
+
 def fetch_eia(session: requests.Session) -> list[Download]:
-    """Download the monthly distillate product supplied and weekly crude stocks histories."""
-    return [
-        Download(
-            "eia", "MDIUPUS2m.xls", EIA_DISTILLATE_URL, get_bytes(session, EIA_DISTILLATE_URL)
-        ),
-        Download("eia", "WCESTUS1w.xls", EIA_CRUDE_URL, get_bytes(session, EIA_CRUDE_URL)),
-    ]
+    """Download the EIA files: distillate supplied, crude stocks, the two New York Harbor spot
+    prices and the Monthly Energy Review rig counts."""
+    files = (
+        ("MDIUPUS2m.xls", EIA_DISTILLATE_URL),
+        ("WCESTUS1w.xls", EIA_CRUDE_URL),
+        ("EER_EPMRU_PF4_Y35NY_DPGd.xls", EIA_GASOLINE_URL),
+        ("EER_EPD2F_PF4_Y35NY_DPGd.xls", EIA_HEATING_OIL_URL),
+        ("MER_T05_01.csv", EIA_MER_RIGS_URL),
+    )
+    return [Download("eia", name, url, get_bytes(session, url)) for name, url in files]
 
 
-def parse_eia(distillate: bytes, crude: bytes) -> Parsed:
-    """Parse the "Data 1" sheet of both files."""
+def parse_eia(
+    distillate: bytes, crude: bytes, gasoline: bytes, heating_oil: bytes, rigs: bytes
+) -> Parsed:
+    """Parse every EIA file."""
     return {
         **parse_eia_sheet(_read_sheet(distillate, "Data 1")),
         **parse_eia_crude_sheet(_read_sheet(crude, "Data 1")),
+        **parse_eia_spot_sheet(
+            _read_sheet(gasoline, "Data 1"), "eia:gasoline_nyh", "EER_EPMRU_PF4_Y35NY_DPG"
+        ),
+        **parse_eia_spot_sheet(
+            _read_sheet(heating_oil, "Data 1"), "eia:heating_oil_nyh", "EER_EPD2F_PF4_Y35NY_DPG"
+        ),
+        **parse_mer_rigs(rigs),
     }
+
+
+# --- WSTS: worldwide semiconductor billings --------------------------------------------------
+
+
+def parse_wsts_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `wsts:billings_worldwide` (thousand US$, monthly from 1986, not seasonally
+    adjusted) from the "Monthly Data" sheet: a year row (e.g. 1986) followed by region rows,
+    months January to December in columns 1-12."""
+    sid = "wsts:billings_worldwide"
+    if [str(v).strip() for v in sheet.iloc[3, 1:3]] != ["January", "February"]:
+        raise DataError(f"{sid}: layout changed: no month header on row 4")
+    labels = [str(v).strip().removesuffix(".0") for v in sheet.iloc[:, 0]]
+    dates: list[pd.Timestamp] = []
+    values: list[float] = []
+    year: int | None = None
+    for i, label in enumerate(labels):
+        if re.fullmatch(r"\d{4}", label):
+            year = int(label)
+        elif label == "Worldwide" and year is not None:
+            row = pd.to_numeric(sheet.iloc[i, 1:13], errors="coerce").to_numpy(dtype="float64")
+            for month, v in enumerate(row, start=1):
+                if not np.isnan(v):
+                    dates.append(pd.Timestamp(year=year, month=month, day=1))
+                    values.append(float(v))
+    if not dates:
+        raise DataError(f"{sid}: no Worldwide rows found")
+    return {sid: _series(pd.DatetimeIndex(dates), np.asarray(values), sid)}
+
+
+def fetch_wsts(session: requests.Session) -> list[Download]:
+    """Find the current Historical Billings Report link (it changes monthly) and download it."""
+    page = get_bytes(session, WSTS_PAGE).decode("utf-8", errors="replace")
+    match = _WSTS_HREF.search(page)
+    if match is None:
+        raise DataError(f"wsts: no Historical Billings Report link on {WSTS_PAGE}")
+    url = match.group(1)
+    return [Download("wsts", "WSTS-Historical-Billings-Report.xlsx", url, get_bytes(session, url))]
+
+
+def parse_wsts(content: bytes) -> Parsed:
+    """Parse the "Monthly Data" sheet."""
+    return parse_wsts_sheet(_read_sheet(content, "Monthly Data"))
+
+
+# --- NAHB/Wells Fargo housing market index -------------------------------------------------------
+
+
+def parse_nahb_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `nahb:hmi`, the national housing market index (seasonally adjusted, monthly from
+    1985), from table 2: a year in the first column, January to December in columns 1-12."""
+    sid = "nahb:hmi"
+    header = [str(v).strip() for v in sheet.iloc[2, 1:13]]
+    if header[:2] != ["Jan", "Feb"] or len(header) != 12:
+        raise DataError(f"{sid}: layout changed: no month header on row 3")
+    dates: list[pd.Timestamp] = []
+    values: list[float] = []
+    for i in range(3, len(sheet)):
+        label = str(sheet.iloc[i, 0]).strip().removesuffix(".0")
+        if not re.fullmatch(r"\d{4}", label):
+            continue
+        row = pd.to_numeric(sheet.iloc[i, 1:13], errors="coerce").to_numpy(dtype="float64")
+        for month, v in enumerate(row, start=1):
+            if not np.isnan(v):
+                dates.append(pd.Timestamp(year=int(label), month=month, day=1))
+                values.append(float(v))
+    if not dates:
+        raise DataError(f"{sid}: no year rows found")
+    return {sid: _series(pd.DatetimeIndex(dates), np.asarray(values), sid)}
+
+
+def fetch_nahb(session: requests.Session) -> list[Download]:
+    """Find this month's national HMI history file on NAHB's page and download it."""
+    page = get_bytes(session, NAHB_PAGE).decode("utf-8", errors="replace")
+    match = _NAHB_HREF.search(page)
+    if match is None:
+        raise DataError(f"nahb: no national HMI history link on {NAHB_PAGE}")
+    url = "https://www.nahb.org" + match.group(1).replace("&amp;", "&")
+    return [Download("nahb", "t2-national-hmi-history.xls", url, get_bytes(session, url))]
+
+
+def parse_nahb(content: bytes) -> Parsed:
+    """Parse the first sheet of table 2."""
+    return parse_nahb_sheet(_read_sheet(content))
 
 
 # --- NOAA: New York Central Park daily temperature ------------------------------------------------
@@ -891,6 +1019,8 @@ SOURCES: dict[str, tuple[Callable[[requests.Session], list[Download]], Callable[
     "fed_fci": (fetch_fed_fci, parse_fci_g),
     "worldbank": (fetch_worldbank, parse_worldbank),
     "eia": (fetch_eia, parse_eia),
+    "wsts": (fetch_wsts, parse_wsts),
+    "nahb": (fetch_nahb, parse_nahb),
     "noaa": (fetch_noaa, parse_noaa),
     "dol": (fetch_dol, parse_ar539),
     "bls": (fetch_bls, parse_bls),

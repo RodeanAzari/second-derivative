@@ -209,6 +209,19 @@ def test_french_rejects_an_equal_weighted_first_table() -> None:
         files.parse_french_csv(text, "49_Industry_Portfolios_daily")
 
 
+def test_french_annual_be_me_table_dated_january_first() -> None:
+    text = (
+        "  Average Value Weighted Returns -- Annual\n,Agric,Food\n  1926,  10.0,  20.0\n\n"
+        "  Sum of BE / Sum of ME\n,Agric,Food \n  1926,   0.77, -99.99\n  1927,   0.63,   0.59\n"
+        "\n  Value-Weighted Average of BE/ME\n,Agric,Food\n  1926,   9.0,   9.0\n"
+    )
+    out = files.parse_french_csv(text, "49_Industry_Portfolios_be_me")
+    agric = out["french:49_Industry_Portfolios_be_me:Agric"]
+    assert agric.to_dict() == {pd.Timestamp("1926-01-01"): 0.77, pd.Timestamp("1927-01-01"): 0.63}
+    food = out["french:49_Industry_Portfolios_be_me:Food"]
+    assert food.isna().tolist() == [True, False]  # -99.99 is missing, not a ratio
+
+
 def test_french_ragged_row_and_bad_zip_fail_loudly() -> None:
     ragged = FRENCH_FACTORS.replace("19260702,    0.45,", "19260702,")
     with pytest.raises(DataError, match="fields"):

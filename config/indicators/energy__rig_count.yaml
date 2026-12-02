@@ -1,0 +1,42 @@
+# energy__rig_count: pre-registered 2026-12-01 (phase 3b step 3, second batch), before any test.
+# Do not edit signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: energy__rig_count
+name: US oil and gas rigs in operation, year-on-year
+category: macro
+source:
+  provider: eia
+  series: rig_count
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 55
+  history_start: '1973-01-01'
+transform:
+  type: yoy
+scope: sector_specific
+sectors:
+- energy
+feeds: {}
+sector_feeds:
+  energy:
+    sector_correction_risk: 1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: More rigs mean more supply later, which weighs on prices in the medium term.
+citation: spec/09b energy; Baker Hughes rotary rig count via EIA Monthly Energy Review table 5.1
+license_note: ''
+status: phase2
+tier: B
+family: sector_commodity
+hypothesis: Faster growth in rigs = more future supply = more medium-term risk (sign +1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

@@ -29,6 +29,7 @@ from second_derivative.indicators.schema import (
     WindowSpec,
     Yoy,
     ZScore,
+    splice_ref,
 )
 from second_derivative.sectors.registry import DEFAULT_DIR as SECTORS_DIR
 from second_derivative.sectors.registry import load_sectors
@@ -118,7 +119,7 @@ _STORE_PREFIX = {"fred": "fred", "alfred": "fred", "cboe": "cboe", "shiller": "s
                  "goyal": "goyal", "barnichon": "barnichon", "ritter": "ritter",
                  "frbsf": "frbsf", "fed_fci": "fed_fci", "worldbank": "worldbank",
                  "eia": "eia", "noaa": "noaa", "dol": "dol", "bls": "bls",
-                 "oecd": "oecd", "sports": "sports"}  # fmt: skip
+                 "oecd": "oecd", "sports": "sports", "wsts": "wsts", "nahb": "nahb"}  # fmt: skip
 
 
 def store_series_id(ref: SeriesRef) -> str | None:
@@ -138,11 +139,14 @@ Data = pd.Series | pd.DataFrame  # a series, or a panel (every series of a datas
 
 def input_series(spec: IndicatorSpec, data: Mapping[str, Data]) -> Data:
     """Return the series an indicator's transform starts from: its source series, minus
-    `source.minus` (aligned to the source's dates) when given. `data` is keyed by `series_key`;
+    `source.minus` (aligned to the source's dates) when given, or joined after
+    `source.splice` (the older series before it starts) when given. `data` is keyed by `series_key`;
     a panel source (series ending ":*") is a frame with one column per series."""
     refs = [SeriesRef(provider=spec.source.provider, series=spec.source.series)]
     if spec.source.minus is not None:
         refs.append(spec.source.minus)
+    if spec.source.splice is not None:
+        refs.append(splice_ref(spec.source.splice))
     missing = [series_key(r) for r in refs if series_key(r) not in data]
     if missing:
         raise ConfigError(f"{spec.id}: series not supplied: {missing}")
@@ -150,6 +154,11 @@ def input_series(spec: IndicatorSpec, data: Mapping[str, Data]) -> Data:
     tf.check_series(x, spec.id)
     if len(refs) == 1:
         return x
+    if spec.source.splice is not None:
+        old = data[series_key(refs[1])]
+        if isinstance(x, pd.DataFrame) or isinstance(old, pd.DataFrame):
+            raise ConfigError(f"{spec.id}: splice needs single series, not panels")
+        return tf.splice(x, old, ratio=spec.source.splice.method == "ratio")
     y = data[series_key(refs[1])]
     if isinstance(x, pd.DataFrame) or isinstance(y, pd.DataFrame):
         raise ConfigError(f"{spec.id}: source.minus needs single series, not panels")

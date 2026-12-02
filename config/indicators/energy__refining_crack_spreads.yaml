@@ -1,0 +1,50 @@
+# energy__refining_crack_spreads: pre-registered 2026-12-01 (phase 3b step 3, second batch), before any test.
+# Do not edit signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: energy__refining_crack_spreads
+name: 3-2-1 crack spread (New York Harbor), 12-month change
+category: earnings
+source:
+  provider: eia
+  series: gasoline_nyh
+  frequency: daily
+  vintages: false
+  publication_lag_days: 7
+  history_start: '1986-06-02'
+transform:
+  type: custom
+  function: crack_321_change
+  params:
+    days: 365
+  others:
+  - provider: eia
+    series: heating_oil_nyh
+  - provider: fred
+    series: DCOILWTICO
+scope: sector_specific
+sectors:
+- energy
+feeds: {}
+sector_feeds:
+  energy:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 5
+lookahead_risk: false
+evidence: The crack spread is the refining margin; falling margins cut refiners' earnings.
+citation: spec/09b energy; EIA New York Harbor spot gasoline and heating oil, WTI spot
+license_note: ''
+status: phase2
+tier: B
+family: sector_margins
+hypothesis: A larger fall in the refining margin = more energy-sector risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

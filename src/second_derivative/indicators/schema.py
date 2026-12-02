@@ -42,12 +42,12 @@ Provider = Literal[
     "fred", "alfred", "fed_ebp", "shiller", "finra", "cftc", "aaii", "naaim", "ici", "french",
     "prices", "cboe", "sec", "manual", "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw",
     "gfz", "goyal", "barnichon", "ritter", "frbsf", "fed_fci", "worldbank", "eia", "noaa", "dol",
-    "bls", "oecd", "sports", "sector",
+    "bls", "oecd", "sports", "wsts", "nahb", "sector",
 ]  # fmt: skip
 # Provider `sector`: the sector's own total-return index (`total_return`) or the French market's
 # (`market`), built from the Ken French files read with the 1-day proxy lag (spec/09b,
 # spec/decisions.md 2026-12-01). Only sector-scope indicators read it.
-SECTOR_SERIES = ("total_return", "market")
+SECTOR_SERIES = ("total_return", "market", "relative_value")
 Sign = Literal[1, -1]
 
 
@@ -180,6 +180,16 @@ Streak.model_rebuild()
 CountInWindow.model_rebuild()
 
 
+class Splice(_Strict):
+    """An older series read before the main one starts (a discontinued predecessor). `ratio`
+    rescales it to the main series' level on the main series' first date (index levels);
+    `level` joins the values as they are (rates, net percentages)."""
+
+    provider: Provider
+    series: str = Field(min_length=1)
+    method: Literal["ratio", "level"]
+
+
 class Source(_Strict):
     provider: Provider
     series: str = Field(min_length=1)
@@ -190,10 +200,15 @@ class Source(_Strict):
     minus: SeriesRef | None = Field(
         default=None, description="input = series minus this one (aligned), before the transform"
     )
+    splice: Splice | None = Field(
+        default=None, description="before the main series starts, this older one (Splice)"
+    )
 
     @model_validator(mode="after")
     def _sector(self) -> "Source":
         _check_sector_series(self.provider, self.series)
+        if self.splice is not None and (self.minus is not None or self.provider == "sector"):
+            raise ValueError("splice needs a plain stored main series without minus")
         return self
 
 
@@ -257,7 +272,7 @@ class IndicatorSpec(_Strict):
                 raise ValueError("a market indicator needs feeds")
             if self.primary_target.score not in self.feeds:
                 raise ValueError("primary_target.score must be one of the scores in feeds")
-            if any(r.provider == "sector" for r in self._refs()):
+            if any(r.provider == "sector" for r in self.refs()):
                 raise ValueError("only sector-scope indicators read the sector provider")
         else:
             # A sector indicator feeds sector scores only, with a sign per sector (checked
@@ -284,11 +299,20 @@ class IndicatorSpec(_Strict):
             raise ValueError("a panel source (series ending ':*') needs a custom transform")
         return self
 
-    def _refs(self) -> list[SeriesRef]:
+    def refs(self) -> list[SeriesRef]:
+        """Return every series the indicator reads (source, minus, splice, transform inputs),
+        the main source first; repeats possible."""
         refs = [SeriesRef(provider=self.source.provider, series=self.source.series)]
         if self.source.minus is not None:
             refs.append(self.source.minus)
+        if self.source.splice is not None:
+            refs.append(splice_ref(self.source.splice))
         return refs + transform_refs(self.transform)
+
+
+def splice_ref(splice: Splice) -> SeriesRef:
+    """Return the series a splice reads."""
+    return SeriesRef(provider=splice.provider, series=splice.series)
 
 
 def transform_refs(t: Transform) -> list[SeriesRef]:
