@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-12-01._
+_Last updated: 2026-12-01 (late)._
 
 ## Where we are
 
@@ -54,11 +54,18 @@ _Last updated: 2026-12-01._
    vintage are history (lag-stamped), except `model_history` indices; FRED re-ingested.
    Market reports made before then used the old dates (CPI before 1971, GDP before 1960, bank
    credit, mortgage rate); rerunning a market scorecard will differ slightly.
-   Next: **step 4** (sector training scorecards).
-   For **step 4**: building one sector's inputs for one week costs 0.2-0.9 s and
-   `vol_paradox` ~0.8 s; 13 sectors x ~2,600 weeks is hours per indicator if done naively.
-   Build the inputs once per sector-week, or compute once and verify against the live path
-   as `backtest.baselines.weekly_features` does (`tests/test_weekly_features.py`).
+   **Step 4 built** (PR #64, 2026-12-01): `validation/panel.py`, `backtest/sector_scorecards.py`,
+   `backtest/sector_features.py`, `uv run sd sector-scorecards`; test design in
+   `spec/decisions.md` (build, phase 3b step 4), fixed before any real run. **The full run was
+   started 2026-12-01 22:19** from the detached worktree `/home/rodea/sd-run-sector-scorecards`
+   (commit 8264136, `DATA_DIR=/home/rodea/SecondDerivative/data`, 14 workers, log
+   `data/logs/sector-scorecards-run.log`); estimated about 9 hours (the noise line dominates:
+   200 draws x 13 sectors' CPCV skill with 2,000 bootstrap draws). Cards are checkpointed in
+   `data/checkpoints/sector_scorecards/<hash>`: if it dies, rerun the same command in the same
+   worktree and it resumes. It writes `reports/sector_scorecards_v1.md` and `.csv` **into the
+   worktree**: copy them to a branch of this checkout, commit the report on its own, show the
+   owner, then `git worktree remove /home/rodea/sd-run-sector-scorecards`.
+   Next after that: **step 5** (sector scores).
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
@@ -133,5 +140,11 @@ _Last updated: 2026-12-01._
   harmless exit warning, not a failure.
 - **PRs:** wait for CI checks to appear before `gh pr checks --watch`, which exits early on a
   new PR. Merging a green PR is pre-authorised.
+- **Pooled surrogate tests:** cost is dominated by `argsort` in IAAFT and scales with the
+  rows of the calendar the pool spans; pass month-end rows only (`panel.pooled_m3`), not
+  weekly rows with month-end masks (that was 5x slower).
+- **Sector features:** `asof(..., proxy_lag_days=1)` read from a later date keeps the real
+  (75-day) `available_at` and moves only `first_available_at`; date sector periods by
+  `first_available_at`.
 - **Session budget:** global rule 16 sets 500k tokens per session. Stop at a natural break,
   update this file, and start fresh.
