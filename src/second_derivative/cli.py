@@ -134,6 +134,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="sector thresholds, declines and base rates (reports/sectors_v1.md, phase 3b step 1)",
     )
 
+    scards = commands.add_parser(
+        "sector-scorecards",
+        help="training scorecards of the sector indicators and the sector controls "
+        "(reports/sector_scorecards_v1.md, phase 3b step 4)",
+    )
+    scards.add_argument("--workers", type=int, default=4)
+    scards.add_argument("--seed", type=int, default=20261202)
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -991,6 +999,61 @@ def _phase3_gate(args: argparse.Namespace) -> int:
 
 
 SECTORS_REPORT = Path("reports/sectors_v1.md")
+SECTOR_SCORECARDS_REPORT = Path("reports/sector_scorecards_v1.md")
+SECTOR_SCORECARDS_CSV = Path("reports/sector_scorecards_v1.csv")
+
+
+def _sector_scorecards(args: argparse.Namespace) -> int:
+    import os
+
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(var, "1")
+    import pandas as pd
+
+    from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest import sector_scorecards as ss
+    from second_derivative.backtest.scorecards_report import to_csv_frame
+    from second_derivative.backtest.sector_scorecards_report import build_report
+    from second_derivative.indicators.registry import SECTOR, load_indicators
+    from second_derivative.sectors.registry import load_sectors, load_thresholds
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.validation import scorecard as sc
+    from second_derivative.validation.panel import Panel
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    sectors = load_sectors()
+    tested = ss.testable(sectors)
+    thresholds = load_thresholds()
+    g = ss.grid()
+    dates = pd.DatetimeIndex(g)
+    con = connect(db)
+    inputs = ss.load_sector_inputs(con, tested, thresholds, dates)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    con.close()
+    specs = load_indicators(scopes=SECTOR)
+    feats = ss.features(str(db), specs, sectors, g, args.workers)
+    panels: dict[tuple[str, str], Panel | str] = {
+        (i, str(score)): ss.build_panel(spec, score, feats, inputs, dates)
+        for i, spec in specs.items()
+        for score in sorted({k for signs in spec.sector_feeds.values() for k in signs})
+    }
+    settings, by_tier = scs.frozen_settings()
+    code = git_hash()
+    # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
+    checkpoint = None if "-dirty" in code or " " in code else (
+        Settings().data_dir / "checkpoints" / "sector_scorecards" / code
+    )  # fmt: skip
+    cards = ss.run_all(panels, specs, inputs, dates, settings, by_tier, args.seed,
+                       args.workers, checkpoint)  # fmt: skip
+    frame = sc.finish(cards)
+    notes = {k: (v if isinstance(v, str) else v[2]) for k, v in feats.items()}
+    text = build_report(
+        frame, settings, args.seed, by_tier, sectors, thresholds, notes,
+        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-",
+    )  # fmt: skip
+    to_csv_frame(frame).to_csv(SECTOR_SCORECARDS_CSV, index=False, float_format="%.6g")
+    return _write(SECTOR_SCORECARDS_REPORT, text)
 
 
 def _sectors() -> int:
@@ -1095,6 +1158,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _phase3_gate(args)
     if args.command == "sectors":
         return _sectors()
+    if args.command == "sector-scorecards":
+        return _sector_scorecards(args)
     if args.command == "analog":
         return _analog(args)
     if args.command == "m7-pooled":
