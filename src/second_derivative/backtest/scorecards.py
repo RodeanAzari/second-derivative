@@ -9,11 +9,12 @@ after 1999 is scored; labels may look ahead to 2003-01-31 (as for the baselines)
 import hashlib
 import os
 import pickle
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from typing import TypeVar
 
 import duckdb
 import numpy as np
@@ -262,13 +263,16 @@ def _run_one(job: Job) -> sc.Card:
                        status=f"could not be scored: {exc}", control=c.control)  # fmt: skip
 
 
-def job_key(job: Job) -> str:
+J = TypeVar("J")
+
+
+def job_key(job: object) -> str:
     """Return a hash of everything a test's result depends on besides the code: the card,
     sample, pool, windows, Monte Carlo settings and seed. Equal bytes mean equal inputs."""
     return hashlib.sha256(pickle.dumps(job, protocol=5)).hexdigest()
 
 
-def _load_saved(checkpoint: Path, job: Job) -> sc.Card | None:
+def _load_saved(checkpoint: Path, job: object) -> sc.Card | None:
     path = checkpoint / f"{job_key(job)}.pkl"
     if not path.exists():
         return None
@@ -279,17 +283,23 @@ def _load_saved(checkpoint: Path, job: Job) -> sc.Card | None:
     return card
 
 
-def _save(checkpoint: Path, job: Job, card: sc.Card) -> None:
+def _save(checkpoint: Path, job: object, card: sc.Card) -> None:
     path = checkpoint / f"{job_key(job)}.pkl"
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(pickle.dumps(card, protocol=5))
     os.replace(tmp, path)  # a crash mid-write never leaves a half card
 
 
-def run_jobs(jobs: Sequence[Job], workers: int, checkpoint: Path | None = None) -> list[sc.Card]:
-    """Return each job's card, in job order. With `checkpoint` (a folder for one code version),
-    each card is saved as soon as it is measured and a job whose inputs match a saved card is
-    not run again, so an interrupted run resumes where it stopped with identical results."""
+def run_jobs(
+    jobs: Sequence[J],
+    workers: int,
+    checkpoint: Path | None = None,
+    runner: Callable[[J], sc.Card] = _run_one,  # type: ignore[assignment]  # default for Job
+) -> list[sc.Card]:
+    """Return each job's card, in job order, from `runner` (a top-level function, so it can be
+    sent to the worker processes). With `checkpoint` (a folder for one code version), each card
+    is saved as soon as it is measured and a job whose inputs match a saved card is not run
+    again, so an interrupted run resumes where it stopped with identical results."""
     out: list[sc.Card | None] = [None] * len(jobs)
     todo = list(range(len(jobs)))
     if checkpoint is not None:
@@ -298,7 +308,7 @@ def run_jobs(jobs: Sequence[Job], workers: int, checkpoint: Path | None = None) 
         todo = [i for i, c in enumerate(out) if c is None]
     if todo:
         with ProcessPoolExecutor(max_workers=workers) as pool:
-            futures = {pool.submit(_run_one, jobs[i]): i for i in todo}
+            futures = {pool.submit(runner, jobs[i]): i for i in todo}
             for fut in as_completed(futures):
                 i = futures[fut]
                 card = fut.result()

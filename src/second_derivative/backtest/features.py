@@ -180,10 +180,24 @@ def _once_path(
     full = apply_transform(spec.transform, input_series(spec, data), data).dropna()
     if full.empty:
         raise DataError(f"{spec.id}: no values as of {last}")
+    avail = [_availability(con, r, last) for r in refs]
+    fresh = _fresh_once(con, spec, grid, last)
+    return read_weekly(spec, full, avail, grid, fresh)
+
+
+def read_weekly(
+    spec: IndicatorSpec,
+    full: pd.Series,
+    avail: list[pd.Series],
+    grid: list[date],
+    fresh: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (value, pct) on each grid date from the transform computed once (`full`, by
+    period), each input's publication time per period (`avail`, main input first) and the
+    dates whose main source is fresh."""
     periods = pd.DatetimeIndex(full.index)
     # A period's value is known once its main value and, for each other input, that input's
     # newest period on or before it are public.
-    avail = [_availability(con, r, last) for r in refs]
     main = avail[0].reindex(periods)
     if main.isna().any():
         raise DataError(f"{spec.id}: a period has no publication time")
@@ -203,7 +217,6 @@ def _once_path(
     first = periods[0]
     value = np.full(len(grid), np.nan)
     pct = np.full(len(grid), np.nan)
-    fresh = _fresh_once(con, spec, grid, last)
     for i in range(len(grid)):
         if k[i] < 0 or not fresh[i]:
             continue
@@ -291,6 +304,12 @@ def _fresh_once(
     first = pd.concat(
         [asof(con, sid, last)["first_available_at"] for sid in _store_ids(con, main)], axis=1
     ).min(axis=1).sort_index()  # fmt: skip
+    return fresh_from(first, grid, spec.max_staleness_days)
+
+
+def fresh_from(first: pd.Series, grid: list[date], max_staleness_days: int) -> np.ndarray:
+    """Return True on grid dates where the newest period known by that date's cutoff was first
+    published (`first`, by period) within `max_staleness_days` (§5)."""
     first_utc = _utc(first.to_numpy()).as_unit("ns").asi8
     order = np.argsort(first_utc, kind="stable")
     newest = np.maximum.accumulate(order)
@@ -301,7 +320,7 @@ def _fresh_once(
         if k < 0:
             continue
         published = _utc([first.iloc[int(newest[k])]]).tz_convert(NEW_YORK)[0].date()
-        out[i] = (d - published).days <= spec.max_staleness_days
+        out[i] = (d - published).days <= max_staleness_days
     return out
 
 

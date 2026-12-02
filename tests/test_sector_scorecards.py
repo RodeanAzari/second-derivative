@@ -1,0 +1,331 @@
+"""Sector training scorecards (phase 3b step 4): the weekly sector features (once and replayed
+paths against the live path), the sector inputs, the panel scorecard and the controls."""
+
+from dataclasses import replace
+from datetime import UTC, date, datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from second_derivative.backtest import sector_scorecards as ss
+from second_derivative.backtest.sector_features import _live_one, sector_feature
+from second_derivative.conventions.calendar import weekly_grid
+from second_derivative.errors import DataError
+from second_derivative.indicators.registry import SECTOR, load_indicators, store_series_id
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef
+from second_derivative.sectors import inputs as si
+from second_derivative.sectors.registry import SectorConfig
+from second_derivative.store.asof import write_observations
+from second_derivative.store.schema import connect
+from second_derivative.validation import panel as pn
+from second_derivative.validation import scorecard as sc
+
+# --- weekly sector features --------------------------------------------------------------------
+
+INDUSTRIES = ("Oil", "Coal")
+CFG = SectorConfig(id="energy", name="Energy", industries=INDUSTRIES, live="XLE",
+                   experimental=False)  # fmt: skip
+DAYS = pd.bdate_range("1990-01-01", "1993-12-31")
+MONTHS = pd.date_range("1990-01-01", "1993-12-01", freq="MS")
+POSTED = pd.Timedelta(days=75)  # French's posting lag in the store
+
+
+def _rows(series_id: str, values: pd.Series, lag: pd.Timedelta = POSTED) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "series_id": series_id,
+            "period_date": values.index,
+            "available_at": (
+                pd.DatetimeIndex(values.index) + (lag + pd.Timedelta(hours=23))
+            ).tz_localize("UTC"),
+            "value": values.to_numpy(),
+            "vintage": pd.NaT,
+            "source": "synthetic",
+        }
+    )
+
+
+def _store(seed: int = 0) -> object:
+    rng = np.random.default_rng(seed)
+    frames: dict[str, pd.Series] = {}
+    for i, ind in enumerate(INDUSTRIES):
+        frames[f"{si.DAILY}:{ind}"] = pd.Series(rng.normal(0.03, 1.0, len(DAYS)), index=DAYS)
+        frames[f"{si.FIRMS}:{ind}"] = pd.Series(12.0 + i, index=MONTHS)
+        frames[f"{si.SIZE}:{ind}"] = pd.Series(rng.uniform(50, 150, len(MONTHS)), index=MONTHS)
+    frames[f"{si.FACTORS}:Mkt-RF"] = pd.Series(rng.normal(0.02, 0.8, len(DAYS)), index=DAYS)
+    frames[f"{si.FACTORS}:RF"] = pd.Series(0.01, index=DAYS)
+    rows = [_rows(k, v) for k, v in frames.items()]
+    gold = store_series_id(SeriesRef(provider="worldbank", series="gold"))
+    assert gold is not None
+    gold_values = pd.Series(np.exp(np.cumsum(rng.normal(0, 0.03, len(MONTHS)))), index=MONTHS)
+    rows.append(_rows(gold, gold_values, pd.Timedelta(days=20)))
+    con = connect(":memory:")
+    write_observations(con, pd.concat(rows, ignore_index=True), datetime(2026, 1, 1, tzinfo=UTC))
+    return con
+
+
+def _spec(spec_id: str, months: int = 12) -> IndicatorSpec:
+    spec = load_indicators(scopes=SECTOR)[spec_id]
+    return spec.model_copy(update={"min_history_months": months})
+
+
+GRID = weekly_grid(date(1990, 1, 1), date(1993, 12, 31))
+
+
+@pytest.mark.parametrize(
+    ("spec_id", "path"),
+    [
+        ("sg__sector_drawdown_52_week_high", "once"),
+        ("sg__relative_strength_s_p_500_3", "once"),  # sector and market inputs
+        ("sg__explosive_price_test_sector_price", "replay"),  # reads the month in progress
+        ("precious_miners__miners_gold_ratio", "replay"),  # sector input and a FRED-like one
+    ],
+)
+def test_the_weekly_sector_feature_equals_the_live_path_on_every_week(
+    spec_id: str, path: str
+) -> None:
+    con = _store()
+    spec = _spec(spec_id)
+    if getattr(spec.transform, "function", None) == "bsadf":  #: shorter windows for 4 years of data
+        short = spec.transform.model_copy(update={"params": {"min_months": 12, "max_months": 24}})
+        spec = spec.model_copy(update={"transform": short})
+    cfg = CFG if spec.scope == "sector_generic" else replace_id(CFG, "precious_miners")
+    f = sector_feature(con, spec, cfg, GRID)  # type: ignore[arg-type]  # in-memory store
+    assert f.path == path
+    assert f.pct.notna().sum() > 20
+    for i, d in enumerate(GRID):
+        v, p = _live_one(con, spec, cfg, d)  # type: ignore[arg-type]
+        for got, want in ((f.value.iloc[i], v), (f.pct.iloc[i], p)):
+            assert (np.isnan(got) and np.isnan(want)) or got == pytest.approx(want, rel=1e-9)
+
+
+def replace_id(cfg: SectorConfig, sector_id: str) -> SectorConfig:
+    return cfg.model_copy(update={"id": sector_id})
+
+
+def test_a_sector_feature_with_no_data_says_so() -> None:
+    con = _store()
+    spec = _spec("sg__sector_drawdown_52_week_high")
+    with pytest.raises(DataError, match=r"no daily industry returns|no value"):
+        sector_feature(con, spec, CFG, weekly_grid(date(1989, 1, 1), date(1989, 6, 30)))  # type: ignore[arg-type]
+
+
+# --- sector inputs -----------------------------------------------------------------------------
+
+
+def test_sector_inputs_labels_calm_weeks_and_windows() -> None:
+    days = pd.bdate_range("1970-01-01", "1979-12-31")
+    t = np.arange(len(days))
+    # Rises to a peak in 1973, falls 30% by 1974, is back above the peak in 1976, then rises.
+    level = pd.Series(np.interp(t, [0, 900, 1200, 1800, len(t) - 1], [1, 2, 1.4, 2.05, 2.6]),
+                      index=days)  # fmt: skip
+    market = pd.Series(np.linspace(1, 2, len(days)), index=days)
+    dates = pd.DatetimeIndex(weekly_grid(date(1970, 1, 1), date(1979, 12, 31)))
+    s = ss.sector_inputs(level, market, 0.20, dates)
+    crs = pd.Series(s.labels["sector_correction_risk"], index=dates)
+    # A week just before the peak sees the 30% fall within 12 months; a week in 1978
+    # does not; the last year is open.
+    peak = days[900]
+    assert crs.asof(peak - pd.Timedelta(days=14)) == 1.0
+    assert crs.loc["1978-01-01":"1978-06-30"].eq(0.0).all()
+    assert crs.loc["1979-02-01":].isna().all()
+    calm = pd.Series(s.calm["sector_correction_risk"], index=dates)
+    assert calm.asof(peak)
+    assert not calm.asof(days[1200])
+    assert s.calm["sector_relative_risk"].all()
+    assert len(s.windows) == 1
+    w = s.windows[0]
+    assert w.start == peak - pd.Timedelta(weeks=104)
+    assert w.end is not None
+    assert w.end > days[1200]
+    # 200 trading days after the peak: 20% below it, the peak still inside the 52 weeks
+    assert s.drawdown[
+        dates.get_indexer(pd.DatetimeIndex([days[1100]]), method="ffill")[0]
+    ] == pytest.approx(0.2, abs=0.01)
+
+
+# --- the panel scorecard -----------------------------------------------------------------------
+
+FAST = sc.Settings(surrogates=199, boot_reps=40, noise_reps=8, noise_rep_surrogates=19,
+                   alarm_reps=99, iaaft_iter=30)  # fmt: skip
+DATES = pd.date_range("1950-01-06", "1999-12-31", freq="W-FRI")
+
+
+def _ar1(n: int, phi: float, rng: np.random.Generator) -> np.ndarray:
+    x = np.empty(n)
+    x[0] = rng.normal()
+    e = rng.normal(size=n) * np.sqrt(1 - phi**2)
+    for t in range(1, n):
+        x[t] = phi * x[t - 1] + e[t]
+    return x
+
+
+def _pct(v: np.ndarray) -> np.ndarray:
+    return 100.0 * (pd.Series(v).rank(pct=True).to_numpy())
+
+
+def _panel(signal: bool, m: int, seed: int) -> pn.Panel:
+    """m sectors; events = weeks where each sector's persistent hidden state is high. A
+    signal feature sees that state 4 weeks earlier plus noise; a null one is unrelated."""
+    rng = np.random.default_rng(seed)
+    n = len(DATES)
+    xs, ys = [], []
+    for _ in range(m):
+        state = _ar1(n + 4, 0.95, rng)
+        ys.append((state[4:] > 0.5).astype(float))
+        x = state[:-4] + 0.25 * rng.normal(size=n) if signal else _ar1(n, 0.95, rng)
+        xs.append(_pct(x))
+    x = np.column_stack(xs)
+    return pn.Panel(
+        tuple(f"s{j}" for j in range(m)), DATES, x, np.column_stack(ys),
+        np.ones((n, m), dtype=bool), (x >= 80).astype(float), 12,
+        tuple((sc.Window("1980-01", pd.Timestamp("1978-01-01"), pd.Timestamp("1981-12-31")),)
+              for _ in range(m)),
+    )  # fmt: skip
+
+
+def _card(**kw: object) -> sc.Card:
+    base: dict[str, object] = {
+        "indicator": "x", "score": "sector_correction_risk", "tier": "A", "primary": True,
+        "timing": "leading", "lookahead_risk": False,
+    }  # fmt: skip
+    base.update(kw)
+    return sc.Card(**base)  # type: ignore[arg-type]  # test helper
+
+
+def test_a_shared_signal_passes_and_a_null_does_not() -> None:
+    rng = np.random.default_rng(1)
+    good = pn.run_panel_card(_card(), _panel(True, 4, 2), FAST, rng)
+    bad = pn.run_panel_card(_card(), _panel(False, 4, 3), FAST, rng)
+    assert good.status == bad.status == "tested"
+    assert good.pooled
+    assert good.p_hurdle == good.p_pooled
+    assert good.auc_disc > 0.75
+    assert good.p_hurdle < 0.01
+    assert good.replication == 1.0
+    assert good.auc10 > 0.6
+    assert good.bss10 > 0
+    assert set(good.market_aucs) == {"s0", "s1", "s2", "s3"}
+    assert good.stability == 1.0
+    assert good.stability_n == len(good.decade_aucs) + 4
+    assert good.loeo_run
+    assert not good.rests_on_one_episode
+    assert bad.p_hurdle > 0.01
+    assert bad.auc10 < good.auc10
+    g = sc.finish([good, bad])
+    raw = g["raw"].to_numpy(dtype=float)
+    assert raw[0] > float(g["noise_line"].iloc[0])
+    assert raw[0] > raw[1]
+
+
+def test_one_sector_is_a_single_sample_test() -> None:
+    card = pn.run_panel_card(_card(), _panel(True, 1, 5), FAST, np.random.default_rng(2))
+    assert card.status == "tested"
+    assert not card.pooled
+    assert card.p_hurdle < 0.01
+    assert card.stability_n == len(card.decade_aucs)  # one sector: decades only
+
+
+def test_events_are_summed_over_sectors_and_too_few_is_not_scored() -> None:
+    p = _panel(True, 2, 6)
+    y = np.zeros_like(p.y)
+    y[1100:1110, 0] = 1.0  # one spell per sector inside 1971-1989
+    y[1300:1310, 1] = 1.0
+    two = pn.run_panel_card(_card(), replace(p, y=y), FAST, np.random.default_rng(3))
+    assert two.n_events == two.n_events_disc == 2
+    assert two.status == "not enough events before 2000"
+
+
+def test_leave_one_episode_out_drops_a_window_from_its_own_sector_only() -> None:
+    p = _panel(False, 2, 7)
+    rng = np.random.default_rng(8)
+    # Sector 0's feature foretells its events only inside its 1980 window.
+    inside = np.asarray((DATES.year >= 1978) & (DATES.year <= 1981))
+    x = p.x.copy()
+    x[inside, 0] = np.where(p.y[inside, 0] == 1, 99.0, 1.0)
+    windows = ((sc.Window("1980-01", pd.Timestamp("1978-01-01"), pd.Timestamp("1981-12-31")),), ())
+    q = replace(p, x=x, windows=windows)
+    assert pn.pooled_m3(q, pn._rows(q, *pn.DISCOVERY), FAST, rng)[1] < 0.05
+    rests, worst, worst_p = pn.loeo(q, FAST, rng)
+    assert worst == "s0 1980-01"
+    assert worst_p >= sc.LOEO_P
+    assert rests
+
+
+def test_panel_skill_is_the_event_weighted_mean_of_the_sectors() -> None:
+    p = _panel(True, 2, 9)
+    one = [replace(p, codes=(p.codes[j],), x=p.x[:, [j]], y=p.y[:, [j]], calm=p.calm[:, [j]],
+                   flag=p.flag[:, [j]], windows=(p.windows[j],)) for j in range(2)]  # fmt: skip
+    train = pn._years(DATES, *pn.TRAINING)
+    w = [pn.spells(o, train) for o in one]
+    parts = [pn.skill(o, 40, np.random.default_rng(10)).bss for o in one]
+    both = pn.skill(p, 40, np.random.default_rng(10)).bss
+    # bss is deterministic (out-of-fold fits), so the weighted mean is exact
+    assert both == pytest.approx((w[0] * parts[0] + w[1] * parts[1]) / (w[0] + w[1]))
+
+
+def test_a_misshapen_panel_is_rejected() -> None:
+    p = _panel(True, 2, 11)
+    with pytest.raises(DataError, match="shape"):
+        replace(p, y=p.y[:, :1])
+    with pytest.raises(DataError, match="windows"):
+        replace(p, windows=())
+
+
+# --- panels from features, and the controls ----------------------------------------------------
+
+
+def _inputs(codes: tuple[str, ...], seed: int) -> dict[str, ss.SectorInputs]:
+    p = _panel(True, len(codes), seed)
+    return {
+        c: ss.SectorInputs(
+            {s: p.y[:, j] for s in ss.HORIZON}, {s: p.calm[:, j] for s in ss.HORIZON},
+            p.windows[j], np.abs(np.sin(np.arange(len(DATES)) / 50.0)),
+        )
+        for j, c in enumerate(codes)
+    }  # fmt: skip
+
+
+def test_build_panel_turns_each_sector_by_its_sign_and_skips_missing_features() -> None:
+    spec = load_indicators(scopes=SECTOR)["sg__sector_drawdown_52_week_high"]
+    signs = spec.sector_feeds
+    neg = next(s for s, v in signs.items() if v.get("sector_correction_risk") == -1)
+    pos = next((s for s, v in signs.items() if v.get("sector_correction_risk") == 1), None)
+    codes = tuple(sorted({neg, "energy", "staples"} | ({pos} if pos else set())))
+    inputs = _inputs(codes, 12)
+    pct = pd.Series(np.linspace(0, 100, len(DATES)), index=DATES)
+    value = pd.Series(np.linspace(-0.5, 0, len(DATES)), index=DATES)
+    feats: dict[tuple[str, str], tuple[pd.Series, pd.Series, str] | str] = {
+        (spec.id, c): (value, pct, "once") for c in codes if c != "staples"
+    }
+    feats[(spec.id, "staples")] = "no usable data before 2000 (x)"
+    p = ss.build_panel(spec, "sector_correction_risk", feats, inputs, DATES)
+    assert isinstance(p, pn.Panel)
+    assert "staples" not in p.codes
+    j = p.codes.index(neg)
+    assert p.x[-1, j] == pytest.approx(0.0)  # sign -1: the highest percentile is the least risk
+    gone = ss.build_panel(spec, "sector_correction_risk", {}, inputs, DATES)
+    assert isinstance(gone, str)
+    assert "no feature" in gone
+
+
+def test_controls_cover_both_kinds_for_each_control_score() -> None:
+    codes = ("a", "b", "c")
+    inputs = _inputs(codes, 13)
+    templates = {s: ss.template(s, inputs, DATES) for s in ss.CONTROL_SCORES}
+    real_p = replace(templates["sector_correction_risk"], x=_panel(True, 3, 14).x)
+    real = {s: {"ind1": real_p, "ind2": real_p} for s in ss.CONTROL_SCORES}
+    made = ss.build_controls(templates, real, inputs, np.random.default_rng(15))
+    names = {(n.split(":")[0], k, s) for n, k, s, _ in made}
+    for s in ss.CONTROL_SCORES:
+        assert ("control_noisy_outcome", "positive", s) in names
+        assert ("placebo_lagged_24m", "negative", s) in names
+        assert ("placebo_shuffled_dates", "negative", s) in names
+    assert ("control_drawdown_led_12m", "positive", "sector_correction_risk") in names
+    assert ("control_drawdown_led_12m", "positive", "sector_relative_risk") not in names
+    walks = [p for n, _, s, p in made if n.startswith("placebo_random_walk")]
+    assert len(walks) == 2 * 10
+    assert all(p.x.shape == (len(DATES), 3) for p in walks)
+    # each sector's random walk is its own
+    assert not np.allclose(walks[0].x[:, 0], walks[0].x[:, 1], equal_nan=True)

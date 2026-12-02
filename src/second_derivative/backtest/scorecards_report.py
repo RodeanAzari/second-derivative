@@ -20,6 +20,10 @@ SCORE_NAMES = {
     "recession_risk": "Recession Risk",
     "bottoming": "Bottoming",
     "rebound": "Rebound",
+    "sector_correction_risk": "Sector Correction Risk",
+    "sector_relative_risk": "Relative Risk",
+    "sector_bottoming": "Sector Bottoming",
+    "sector_rebound": "Sector Rebound",
 }
 
 

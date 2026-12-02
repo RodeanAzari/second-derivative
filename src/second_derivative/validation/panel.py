@@ -1,0 +1,310 @@
+"""Training scorecards on a panel of samples: the sector indicators (spec/09b; spec/10 §10c.3
+"sector panels", §10c.5; phase 3b step 4).
+
+One test = one sector indicator x one sector score it feeds, over the sectors it has a sign
+for (13 for a generic indicator, one for a sector-specific one). Each sector is a sample, as each
+market is in the market pool (`validation.scorecard`). What is measured, in the order of
+§10c.10, and how it differs from the market scorecard:
+- **Discovery (tier hurdle):** the event-weighted average AUC over the sectors on 1970-1989,
+  with multivariate IAAFT surrogates of every sector's feature at once (cross-sector
+  correlation kept, `scorecard.pooled_p`) over the discovery span only, on month-end weeks
+  (as the market pool). With one sector this is the single-sample M3 test.
+- **Replication:** the same pooled test on 1990-1999 and on the weeks before 1970.
+- **Skill parts:** each sector's out-of-fold CPCV skill on 1970-1999 (`scorecard.skill`),
+  combined as the event-weighted mean (weight = the sector's positive spells). Each part is
+  already a lower 10th percentile, so the mean of them is cautious.
+- **Stability:** share of AUCs above 0.5 over the pooled decades and, with several sectors,
+  each sector's training AUC.
+- **Leave-one-episode-out:** each sector's own declines of T_s (104 weeks before the peak to the
+  recovery), dropped from that sector only.
+- **Noise line:** multivariate surrogates of the panel run through the same score.
+- M2 and M4 are not run on panels (screens shown beside the market tests, not part of the
+  score).
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+import numpy as np
+import pandas as pd
+from numpy.typing import NDArray
+
+from second_derivative.errors import DataError
+from second_derivative.validation import scorecard as sc
+from second_derivative.validation.metrics import auc
+from second_derivative.validation.pooled_study import _spells, pooled_auc
+from second_derivative.validation.surrogates import iaaft
+
+Floats = NDArray[np.float64]
+Bools = NDArray[np.bool_]
+
+DISCOVERY = (1970, 1989)
+TRAINING = (1970, 1999)
+REPLICATION = (("1990s", 1990, 1999), ("pre1970", 0, 1969))
+DECADES = tuple(range(1930, 2000, 10))
+
+
+@dataclass(frozen=True)
+class Panel:
+    """One test's samples on a common weekly calendar: column j is sector `codes[j]`. x: the
+    oriented percentile (100 = more of what the score measures), NaN where not known; y: the
+    sector's label, NaN where open or not graded; calm: its early-warning weeks; flag: the frozen
+    warning flag (0/1, NaN with x); windows: each sector's own episode windows (LOEO)."""
+
+    codes: tuple[str, ...]
+    dates: pd.DatetimeIndex
+    x: Floats
+    y: Floats
+    calm: Bools
+    flag: Floats
+    horizon_months: int
+    windows: tuple[tuple[sc.Window, ...], ...]
+
+    def __post_init__(self) -> None:
+        shape = (len(self.dates), len(self.codes))
+        for name in ("x", "y", "calm", "flag"):
+            if getattr(self, name).shape != shape:
+                raise DataError(f"panel {name} must have shape {shape}")
+        if len(self.windows) != len(self.codes):
+            raise DataError("one tuple of windows per sample")
+
+
+def _years(dates: pd.DatetimeIndex, first: int, last: int) -> Bools:
+    return np.asarray((dates.year >= first) & (dates.year <= last), dtype=bool)
+
+
+def _has(p: Panel) -> Bools:
+    return np.asarray(~np.isnan(p.x) & ~np.isnan(p.y), dtype=bool)
+
+
+def spells(p: Panel, rows: Bools) -> int:
+    """Return the positive spells summed over the samples, on the selected weeks."""
+    has = _has(p)
+    return sum(_spells(p.y[rows & has[:, j], j]) for j in range(len(p.codes)))
+
+
+def _pool(p: Panel, masks: Bools) -> sc.Pool:
+    """Return the samples with a selected week as a `scorecard.Pool`, cut to the weeks from the
+    first to the last selected one (surrogates are drawn over that span only)."""
+    cols = np.flatnonzero(masks.any(axis=0))
+    rows = np.flatnonzero(masks.any(axis=1))
+    if len(cols) == 0:
+        raise DataError("no selected week")
+    sl = slice(int(rows[0]), int(rows[-1]) + 1)
+    return sc.Pool(
+        tuple(p.codes[j] for j in cols),
+        p.dates[sl],
+        p.x[sl][:, cols],
+        p.y[sl][:, cols],
+        masks[sl][:, cols],
+    )
+
+
+def month_ends(dates: pd.DatetimeIndex) -> Bools:
+    """Return True on the last grid week of each month."""
+    m = dates.to_period("M").asi8
+    return np.asarray(np.r_[m[1:] != m[:-1], True], dtype=bool)
+
+
+def pooled_m3(
+    p: Panel, masks: Bools, settings: sc.Settings, rng: np.random.Generator
+) -> tuple[float, float]:
+    """Return (event-weighted AUC, multivariate M3 p) on the selected cells at month ends (as
+    the market pool, `scorecard.pooled_p`: weekly 12-month labels overlap 51 weeks in 52, so
+    month ends lose little, and the surrogates of 13 weekly series would cost about 20 times
+    as much); `DataError` if no sample has both classes there."""
+    me = month_ends(p.dates)
+    monthly = replace(p, dates=p.dates[me], x=p.x[me], y=p.y[me], calm=p.calm[me],
+                      flag=p.flag[me])  # fmt: skip
+    pool = _pool(monthly, (masks & _has(p))[me])
+    return sc.pooled_p(pool, pool.masks, settings, rng)
+
+
+def _rows(p: Panel, first: int, last: int) -> Bools:
+    return np.asarray(_years(p.dates, first, last)[:, None] & _has(p), dtype=bool)
+
+
+def replication(
+    p: Panel, settings: sc.Settings, rng: np.random.Generator
+) -> dict[str, tuple[float, float]]:
+    """Return {sample: (AUC, p)} for each replication span where a sector has both classes."""
+    out: dict[str, tuple[float, float]] = {}
+    for name, first, last in REPLICATION:
+        try:
+            out[name] = pooled_m3(p, _rows(p, first, last), settings, rng)
+        except DataError:
+            continue
+    return out
+
+
+def _wmean(values: Sequence[float], weights: Sequence[float]) -> float:
+    v, w = np.asarray(values, dtype="float64"), np.asarray(weights, dtype="float64")
+    ok = ~np.isnan(v)
+    return float(np.sum(v[ok] * w[ok]) / np.sum(w[ok])) if ok.any() else float("nan")
+
+
+def skill(p: Panel, boot_reps: int, rng: np.random.Generator) -> sc.Skill:
+    """Return the event-weighted mean of the sectors' training skill (module docstring)."""
+    train = _years(p.dates, *TRAINING)
+    has = _has(p)
+    parts: list[sc.Skill] = []
+    weights: list[float] = []
+    for j in range(len(p.codes)):
+        r = train & has[:, j]
+        y = p.y[r, j]
+        n = _spells(y)
+        if n < 1 or not sc._both(y):
+            continue
+        try:
+            sk = sc.skill(p.x[r, j], y, p.calm[r, j], p.flag[r, j], p.dates[r],
+                          p.horizon_months, boot_reps, rng)  # fmt: skip
+        except DataError:
+            continue
+        parts.append(sk)
+        weights.append(float(n))
+    if not parts:
+        raise DataError("no sector could be scored")
+
+    def m(name: str) -> float:
+        return _wmean([float(getattr(s, name)) for s in parts], weights)
+
+    lo = _wmean([s.auc_ci[0] for s in parts], weights)
+    hi = _wmean([s.auc_ci[1] for s in parts], weights)
+    return sc.Skill(auc10=m("auc10"), bss10=m("bss10"), j10=m("j10"), auc_ci=(lo, hi),
+                    bss=m("bss"), log_loss=m("log_loss"), log_loss_base=m("log_loss_base"),
+                    hit=m("hit"), false_alarm=m("false_alarm"))  # fmt: skip
+
+
+def decade_aucs(p: Panel) -> dict[str, float]:
+    """Return the pooled AUC of each decade with an event in some sector."""
+    out: dict[str, float] = {}
+    for start in DECADES:
+        masks = _rows(p, start, start + 9)
+        if spells(p, _years(p.dates, start, start + 9)) < 1:
+            continue
+        try:
+            out[f"{start}s"] = pooled_auc(p.x, p.y, masks)
+        except DataError:
+            continue
+    return out
+
+
+def sector_aucs(p: Panel) -> dict[str, float]:
+    """Return each sector's AUC over its training weeks (1970-1999) with both classes."""
+    rows = _rows(p, *TRAINING)
+    out: dict[str, float] = {}
+    for j, code in enumerate(p.codes):
+        y = p.y[rows[:, j], j]
+        if sc._both(y):
+            out[code] = auc(y, p.x[rows[:, j], j])
+    return out
+
+
+def _stability_aucs(p: Panel) -> list[float]:
+    aucs = list(decade_aucs(p).values())
+    if len(p.codes) > 1:
+        aucs += list(sector_aucs(p).values())
+    return aucs
+
+
+def loeo(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> tuple[bool, str, float]:
+    """Return (rests on one episode, worst window, its p): each sector's own episode windows are
+    dropped from that sector in turn and the discovery p recomputed; a window that misses the
+    sector's discovery weeks cannot change p and is skipped."""
+    disc = _rows(p, *DISCOVERY)
+    worst, worst_p = "", -1.0
+    for j, code in enumerate(p.codes):
+        for w in p.windows[j]:
+            out = np.asarray((p.dates >= w.start) & (p.dates <= w.end), dtype=bool)
+            if not (out & disc[:, j]).any():
+                continue
+            masks = disc.copy()
+            masks[out, j] = False
+            try:
+                pv = pooled_m3(p, masks, settings, rng)[1]
+            except DataError:
+                pv = 1.0  # nothing left to test: the result rested on this episode
+            if pv > worst_p:
+                worst, worst_p = f"{code} {w.name}", pv
+    return worst_p >= sc.LOEO_P, worst, worst_p
+
+
+def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> float:
+    """Return the 95th percentile of the raw Accuracy Score of multivariate IAAFT surrogates of
+    the panel's features (same persistence, same cross-sector correlation, same labels) run
+    through the same score (§10c.7 gate 3)."""
+    known = ~np.isnan(p.x)
+    rows = np.flatnonzero(known.any(axis=1))
+    sl = slice(int(rows[0]), int(rows[-1]) + 1)
+    filled = np.column_stack([sc._mirror_fill(p.x[sl, j]) for j in range(len(p.codes))])
+    # Surrogates keep each column's values, so a cut at the same quantile keeps the real flag's
+    # time in alarm.
+    cuts = np.full(len(p.codes), np.inf)
+    for j in range(len(p.codes)):
+        k = known[:, j]
+        alarm = float(np.mean(p.flag[k, j] == 1)) if k.any() else 0.0
+        if alarm > 0:
+            cuts[j] = float(np.quantile(p.x[k, j], 1.0 - alarm))
+    rep_settings = replace(settings, surrogates=settings.noise_rep_surrogates)
+    scores: list[float] = []
+    for _ in range(settings.noise_reps):
+        sur = iaaft(filled, 1, rng, max_iter=settings.iaaft_iter)[0]
+        xk = p.x.copy()
+        xk[sl] = sur.reshape(xk[sl].shape)
+        xk[~known] = np.nan
+        fk = np.where(known, (xk >= cuts[None, :]).astype("float64"), np.nan)
+        pk = replace(p, x=xk, flag=fk)
+        try:
+            sk = skill(pk, settings.boot_reps, rng)
+        except DataError:
+            continue
+        rep, _ = sc._replication_share(replication(pk, rep_settings, rng))
+        scores.append(sc.raw_score(sk, sc._stability(_stability_aucs(pk)), rep))
+    if not scores:
+        raise DataError("no noise draw could be scored")
+    return float(np.percentile(scores, 95))
+
+
+def run_panel_card(
+    card: sc.Card, p: Panel, settings: sc.Settings, rng: np.random.Generator
+) -> sc.Card:
+    """Measure one panel test (everything except BH, the hurdle and the grade, which
+    `scorecard.finish` applies across tests)."""
+    if card.timing != "leading":
+        raise DataError(f"{card.indicator}: panel tests score leading indicators only")
+    train = _years(p.dates, *TRAINING)
+    card.n_events = spells(p, train)
+    card.n_events_disc = spells(p, _years(p.dates, *DISCOVERY))
+    if card.n_events_disc < sc.MIN_EVENTS or card.n_events < sc.MIN_EVENTS:
+        card.status = "not enough events before 2000"
+        return card
+    t_rows = _rows(p, *TRAINING)
+    card.base_rate = float(np.mean(p.y[t_rows]))
+    card.auc_train = pooled_auc(p.x, p.y, t_rows)
+    # Discovery: the hurdle.
+    card.pooled = len(p.codes) > 1
+    card.auc_disc, card.p_disc_us = pooled_m3(p, _rows(p, *DISCOVERY), settings, rng)
+    card.auc_pooled, card.p_pooled = card.auc_disc, card.p_disc_us
+    card.p_hurdle = card.p_disc_us
+    # Replication.
+    rep = replication(p, settings, rng)
+    if "1990s" in rep:
+        card.auc_rep_1990s, card.p_rep_1990s = rep["1990s"]
+    if "pre1970" in rep:
+        card.auc_rep_pre1970, card.p_rep_pre1970 = rep["pre1970"]
+    card.replication, card.confirm_p = sc._replication_share(rep)
+    # Skill on the training weeks.
+    sk = skill(p, settings.boot_reps, rng)
+    card.auc10, card.bss10, card.j10 = sk.auc10, sk.bss10, sk.j10
+    card.auc_lo, card.auc_hi = sk.auc_ci
+    card.bss, card.log_loss, card.log_loss_base = sk.bss, sk.log_loss, sk.log_loss_base
+    card.hit_rate, card.false_alarm = sk.hit, sk.false_alarm
+    card.decade_aucs = decade_aucs(p)
+    card.market_aucs = sector_aucs(p)  # per sector (the market card's per-market field)
+    aucs = _stability_aucs(p)
+    card.stability, card.stability_n = sc._stability(aucs), len(aucs)
+    if card.p_hurdle < sc.LOEO_CHECK_BELOW:
+        card.loeo_run = True
+        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(p, settings, rng)
+    card.noise_line = noise_line(p, settings, rng)
+    return card
