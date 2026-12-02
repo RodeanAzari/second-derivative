@@ -16,7 +16,7 @@ import pandas as pd
 
 from second_derivative.errors import DataError
 from second_derivative.sectors import history as hist
-from second_derivative.sectors.registry import SectorConfig
+from second_derivative.sectors.registry import FRENCH_49, SectorConfig
 from second_derivative.store.asof import asof
 
 PROXY_LAG_DAYS = 1
@@ -24,6 +24,7 @@ DAILY = "french:49_Industry_Portfolios_daily"
 FIRMS = "french:49_Industry_Portfolios"
 SIZE = "french:49_Industry_Portfolios_avg_size"
 FACTORS = "french:F-F_Research_Data_Factors_daily"
+BE_ME = "french:49_Industry_Portfolios_be_me"
 
 
 def observed(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> pd.DataFrame:
@@ -62,6 +63,46 @@ def market_level(con: duckdb.DuckDBPyConnection, as_of: date) -> pd.Series:
         raise DataError(f"no market returns as of {as_of}")
     returns = hist.market_returns(mkt_rf, _series(con, f"{FACTORS}:RF", as_of))
     return hist.total_return_index(returns).rename("market")
+
+
+def price_to_book_vs_market(
+    firms: pd.DataFrame, size: pd.DataFrame, be_me: pd.DataFrame, industries: tuple[str, ...]
+) -> pd.Series:
+    """Return, per year (dated January 1), the sector's price-to-book over the market's: the
+    market's sum of BE / sum of ME divided by the sector's (above 1 = the sector trades at a
+    premium). Each industry's ME is its number of firms x average size in January of the year
+    (market equity at the end of December, the date of the year's BE/ME); BE = BE/ME x ME.
+    Industries with no BE/ME or no firms that year are left out; NaN when the sector's or the
+    market's book equity is not positive."""
+    years = pd.DatetimeIndex(be_me.index)
+    me = (firms * size).reindex(years)
+    ok = be_me.notna() & (me > 0)
+    be = (be_me * me).where(ok)
+    me = me.where(ok)
+    sector = be[list(industries)].sum(axis=1, min_count=1) / me[list(industries)].sum(
+        axis=1, min_count=1
+    )
+    market = be.sum(axis=1, min_count=1) / me.sum(axis=1, min_count=1)
+    out = (market / sector).where((sector > 0) & (market > 0))
+    return out.dropna().rename("price_to_book_vs_market")
+
+
+def relative_value(con: duckdb.DuckDBPyConnection, cfg: SectorConfig, as_of: date) -> pd.Series:
+    """Return `price_to_book_vs_market` from the data known on `as_of`. Firm counts and sizes
+    (prices) use the proxy lag; BE/ME counts only from its stamped date (July 1 of the year,
+    when the accounts behind it are public), never from the proxy."""
+    firms = _frame(con, FIRMS, FRENCH_49, as_of)
+    size = _frame(con, SIZE, FRENCH_49, as_of)
+    be_me = pd.DataFrame({i: _plain(con, f"{BE_ME}:{i}", as_of) for i in FRENCH_49})
+    if be_me.dropna(how="all").empty:
+        raise DataError(f"{cfg.id}: no BE/ME as of {as_of}")
+    return price_to_book_vs_market(firms, size, be_me.dropna(how="all"), cfg.industries)
+
+
+def _plain(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> pd.Series:
+    s = asof(con, series_id, as_of)["value"]
+    s.index = pd.DatetimeIndex(s.index)
+    return s
 
 
 def freshness_frame(con: duckdb.DuckDBPyConnection, cfg: SectorConfig, as_of: date) -> pd.DataFrame:

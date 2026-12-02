@@ -198,5 +198,17 @@ datasets:
   - {source: worldbank, dataset: copper, frequency: monthly, lag_days: 10, note: "Pink Sheet copper, monthly average $/mt, 1960-; posted early the next month"}
   - {source: eia, dataset: crude_stocks, frequency: weekly, lag_days: 7, note: "EIA weekly US crude stocks excluding SPR (WCESTUS1), week ending Friday, out the next Wednesday; 1982-08-"}
 
+  # --- Sector layer, second batch (phase 3b step 3, owner 2026-12-01) --------------------------
+  - {source: wsts, dataset: billings_worldwide, frequency: monthly, lag_days: 70, note: "WSTS worldwide semiconductor billings (Blue Book), monthly from 1986; SIA announces a month early in the second month after it"}
+  - {source: nahb, dataset: hmi, frequency: monthly, lag_days: 20, note: "NAHB/Wells Fargo housing market index (SA), 1985-; released around the 17th of the month it describes"}
+  - {source: eia, dataset: gasoline_nyh, frequency: daily, lag_days: 7, note: "EIA New York Harbor conventional gasoline spot ($/gal), 1986-06-; EIA posts spot prices weekly"}
+  - {source: eia, dataset: heating_oil_nyh, frequency: daily, lag_days: 7, note: "EIA New York Harbor No. 2 heating oil spot ($/gal), 1986-06-; EIA posts spot prices weekly"}
+  - {source: eia, dataset: rig_count, frequency: monthly, lag_days: 55, note: "Monthly Energy Review table 5.1, rotary rigs in operation (Baker Hughes monthly average), 1973-; MER out late the next month"}
+  - {source: french, dataset: 49_Industry_Portfolios_be_me, frequency: annual, lag_days: 181, note: "Fama-French industry BE/ME for year t (book equity of fiscal years ending in t-1, market equity at December t-1), dated January 1 of t; counted from July 1 of t, when Fama-French assume the accounts are public (spec/decisions.md 2026-12-01)"}
+  - {source: fred, dataset: DTWEXBGS, frequency: daily, lag_days: 8, note: "Fed H.10 broad dollar index, 2006-; H.10 is released weekly on Mondays"}
+  - {source: fred, dataset: DTWEXM, frequency: daily, releases: ended, lag_days: 8, note: "Fed H.10 major-currencies dollar index, 1973-2019 (discontinued); spliced before DTWEXBGS"}
+  - {source: fred, dataset: SUBLPDRCSN, frequency: quarterly, lag_days: 45, note: "Fed SLOOS, net % tightening for nonfarm nonresidential CRE loans, 2013Q4-"}
+  - {source: fred, dataset: DRTSCREL, frequency: quarterly, releases: ended, lag_days: 45, note: "Fed SLOOS, net % tightening for CRE loans, 1990Q3-2013Q3 (discontinued); spliced before SUBLPDRCSN"}
+
   # --- Negative controls (tier N) ---------------------------------------------------------------
   - {source: sports, dataset: super_bowl, frequency: annual, lag_days: 1, note: "Super Bowl winner (1 = original-AFL franchise), dated the game day; the result is known that night. From config/super_bowl.csv (Wikipedia list), one row added after each game"}

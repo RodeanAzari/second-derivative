@@ -308,6 +308,64 @@ def test_eia_crude_stocks_weekly_on_the_friday() -> None:
         academic.parse_eia_crude_sheet(wrong)
 
 
+HEATING_OIL_SERIES = "EER_EPD2F_PF4_Y35NY_DPG"  # an EIA series code, not a credential
+
+
+def test_eia_spot_and_mer_rig_counts() -> None:
+    sheet = _sheet([["Back to Contents", "Data 1: ..."], ["Sourcekey", HEATING_OIL_SERIES],
+                    ["Date", "New York Harbor No. 2 Heating Oil ..."],
+                    [pd.Timestamp("1986-06-02"), 0.42]])  # fmt: skip
+    sid = "eia:heating_oil_nyh"
+    assert academic.parse_eia_spot_sheet(sheet, sid, HEATING_OIL_SERIES)[sid].to_dict() == {
+        pd.Timestamp("1986-06-02"): 0.42
+    }
+    with pytest.raises(DataError, match="EER_EPMRU"):
+        academic.parse_eia_spot_sheet(sheet, sid, "EER_EPMRU_PF4_Y35NY_DPG")
+    csv = (b'"MSN","YYYYMM","Value","Column_Order","Description","Unit"\n'
+           b'"OGNRPUS","197301","1200","8","Rigs","Number"\n'
+           b'"OGNRPUS","197313","1194","8","Rigs","Number"\n'
+           b'"NGNRPUS","197301","500","1","Gas rigs","Number"\n'
+           b'"OGNRPUS","197302","1180","8","Rigs","Number"\n')  # fmt: skip
+    rigs = academic.parse_mer_rigs(csv)["eia:rig_count"]
+    assert rigs.to_dict() == {
+        pd.Timestamp("1973-01-01"): 1200.0,
+        pd.Timestamp("1973-02-01"): 1180.0,
+    }
+    with pytest.raises(DataError, match="OGNRPUS"):
+        academic.parse_mer_rigs(csv.replace(b"OGNRPUS", b"XXXXXXX"))
+
+
+def test_wsts_worldwide_rows_by_year_block() -> None:
+    months = ["January", "February"] + [f"M{i}" for i in range(3, 13)]
+    sheet = _sheet([["Blue Book", *[None] * 12], ["(c)", *[None] * 12], ["1000 US$", *[None] * 12],
+                    [None, *months], [1986, *[None] * 12],
+                    ["Americas", *[1.0] * 12], ["Worldwide", *[float(m) for m in range(1, 13)]],
+                    [1987.0, *[None] * 12], ["Worldwide", 13.0, 14.0, *[None] * 10]])  # fmt: skip
+    s = academic.parse_wsts_sheet(sheet)["wsts:billings_worldwide"]
+    assert len(s) == 14
+    assert s[pd.Timestamp("1986-12-01")] == 12.0
+    assert s[pd.Timestamp("1987-02-01")] == 14.0
+    moved = sheet.copy()
+    moved.iloc[3, 1] = "Jan"
+    with pytest.raises(DataError, match="month header"):
+        academic.parse_wsts_sheet(moved)
+
+
+def test_nahb_history_table() -> None:
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    sheet = _sheet([["Table 2. HMI", *[None] * 12], ["(SA)", *[None] * 12], [None, *months],
+                    [1985, 50, 58, *[54] * 10], [2026.0, 37, 37, *[None] * 10],
+                    ["Source: NAHB", *[None] * 12]])  # fmt: skip
+    s = academic.parse_nahb_sheet(sheet)["nahb:hmi"]
+    assert len(s) == 14
+    assert s[pd.Timestamp("1985-02-01")] == 58.0
+    assert s.index[-1] == pd.Timestamp("2026-02-01")
+    wrong = sheet.copy()
+    wrong.iloc[2, 1] = "January"
+    with pytest.raises(DataError, match="month header"):
+        academic.parse_nahb_sheet(wrong)
+
+
 def test_noaa_mean_temperature_in_degrees() -> None:
     csv = (b'"STATION","DATE","TMAX","TMIN","PRCP"\n'
            b'"USW00094728","1869-01-01","-17","-56","0"\n'

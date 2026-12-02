@@ -1,0 +1,48 @@
+# semis__global_semiconductor_sales_3_month_average: pre-registered 2026-12-01 (phase 3b step 3, second batch), before any test.
+# Do not edit signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: semis__global_semiconductor_sales_3_month_average
+name: 'Global chip sales: change in the year-on-year growth of the 3-month average'
+category: macro
+source:
+  provider: wsts
+  series: billings_worldwide
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 70
+  history_start: '1986-01-01'
+transform:
+  type: custom
+  function: growth_turn
+  params:
+    avg_months: 3
+    change_months: 6
+  others: []
+scope: sector_specific
+sectors:
+- semis
+feeds: {}
+sector_feeds:
+  semis:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Chip sales growth that peaks and rolls over marks the turn of the semiconductor cycle.
+citation: spec/09b semis; WSTS worldwide billings (the SIA's monthly 3-month average)
+license_note: 'WSTS Blue Book data, (c) WSTS Inc., all rights reserved: internal research only, never
+  shown raw.'
+status: phase2
+tier: B
+family: sector_activity
+hypothesis: Year-on-year growth falling over 6 months = cycle rolling over = more risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

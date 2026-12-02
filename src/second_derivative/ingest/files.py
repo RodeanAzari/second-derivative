@@ -194,6 +194,7 @@ def fetch_french(session: requests.Session, dataset: str) -> Download:
 
 _DATE8 = re.compile(r"^\d{8}$")
 _DATE6 = re.compile(r"^\d{6}$")
+_DATE4 = re.compile(r"^\d{4}$")
 FRENCH_MISSING = (-99.99, -999.0)
 # Files from which one named table is kept instead of the first (value-weighted) one.
 FRENCH_TABLES = {
@@ -201,9 +202,16 @@ FRENCH_TABLES = {
     # Average market cap ($ millions) at the end of the previous month: the weight of the row's
     # month, used to value-weight multi-industry sectors (spec/09b).
     "49_Industry_Portfolios_avg_size": "Average Firm Size",
+    # Annual: book equity for the last fiscal year ending in year t-1 over market equity at the
+    # end of December t-1 (Fama-French), summed over the industry's firms; row t is dated
+    # January 1 of t (spec/09b relative valuation).
+    "49_Industry_Portfolios_be_me": "Sum of BE / Sum of ME",
 }
 # Datasets that are another table of a file stored under a different name.
-FRENCH_FILES = {"49_Industry_Portfolios_avg_size": "49_Industry_Portfolios"}
+FRENCH_FILES = {
+    "49_Industry_Portfolios_avg_size": "49_Industry_Portfolios",
+    "49_Industry_Portfolios_be_me": "49_Industry_Portfolios",
+}
 
 
 def _french_table_start(lines: list[str], dataset: str) -> int:
@@ -230,8 +238,8 @@ def parse_french_csv(text: str, dataset: str) -> Parsed:
 
     By default the first table, which must be daily (the value-weighted returns of the industry
     files, in percent; the factor file has one table). For datasets in `FRENCH_TABLES`, the
-    named table instead, daily or monthly; a monthly row (YYYYMM) is dated the month's first
-    day. Missing values (-99.99, -999) are dropped.
+    named table instead, daily, monthly or annual; a monthly row (YYYYMM) is dated the month's
+    first day, an annual row (YYYY) January 1. Missing values (-99.99, -999) are dropped.
     """
     lines = text.splitlines()
     start = _french_table_start(lines, dataset)
@@ -239,7 +247,14 @@ def parse_french_csv(text: str, dataset: str) -> Parsed:
     if not columns or any(c == "" for c in columns):
         raise DataError(f"french:{dataset}: bad header line {lines[start - 1]!r}")
     first = lines[start].split(",")[0].strip()
-    pattern, fmt = (_DATE6, "%Y%m") if _DATE6.match(first) else (_DATE8, "%Y%m%d")
+    pattern, fmt = next(
+        (
+            (p, f)
+            for p, f in ((_DATE8, "%Y%m%d"), (_DATE6, "%Y%m"), (_DATE4, "%Y"))
+            if p.match(first)
+        ),
+        (_DATE8, "%Y%m%d"),
+    )
     rows: list[list[str]] = []
     for line in lines[start:]:
         fields = [f.strip() for f in line.split(",")]

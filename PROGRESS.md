@@ -46,13 +46,15 @@ _Last updated: 2026-12-01._
    series + World Bank copper + EIA weekly crude stocks ingested, `seasonal_gap` transform,
    registry `history_start` filled for all 166 sector rows (sources and URLs in `note`).
    Choices for both steps in `spec/decisions.md` 2026-12-01 (build, phase 3b steps 2 and 3).
-   **Ask the owner before step 4 tests anything:** (a) look over the pre-registration (the
-   explosive-price test on price relative to the market; the leadership-break rule; the 50%
-   run-up line; the French market instead of the S&P 500; the substitute series of step 3);
-   (b) whether to add a second batch first: five free pre-1990 sources need new ingesters
-   (SIA chip sales 1976, EIA rig counts 1973 and crack spreads 1986, NAHB 1985, French
-   book-to-market 1926), plus two splices (broad dollar DTWEXM 1973-2019 + DTWEXBGS; CRE
-   lending survey 1990-2013 + its successor).
+   Owner approved the pre-registration and asked for a second batch (2026-12-01), **built**:
+   12 more indicators (WSTS chip billings, NAHB, EIA crack spread and rig counts, French
+   industry BE/ME for relative valuation, broad dollar and CRE standards via the new
+   `source.splice`); 39 sector-specific, 50 sector indicators in all.
+   **Open for the owner before step 4:** ALFRED's partial early vintages date some FRED
+   history late (DTWEXM 2008-13, so the dollar indicators start 2008; CPI 1947-70 dated 1994;
+   GDP 1947-59 dated 1992; MORTGAGE30US 1971-79 dated 2013). Whether to lag-stamp values for
+   periods before a series' first listed vintage (`spec/decisions.md` 2026-12-01, second batch).
+   Next: **step 4** (sector training scorecards).
    For **step 4**: building one sector's inputs for one week costs 0.2-0.9 s and
    `vol_paradox` ~0.8 s; 13 sectors x ~2,600 weeks is hours per indicator if done naively.
    Build the inputs once per sector-week, or compute once and verify against the live path

@@ -155,6 +155,25 @@ def align(y: pd.Series, dates: pd.DatetimeIndex) -> pd.Series:
     return pd.Series(out, index=dates)
 
 
+def splice(new: pd.Series, old: pd.Series, ratio: bool) -> pd.Series:
+    """Return `old` before `new`'s first observation and `new` from it on. With `ratio`, `old`
+    is first multiplied by new / old on that date (old's last value on or before it), so an
+    index keeps one level; without, the values are joined as they are. Only `old` when `new`
+    has no value yet."""
+    fresh, past = new.dropna(), old.dropna()
+    if fresh.empty:
+        return past
+    start = pd.DatetimeIndex(fresh.index)[0]
+    before = past[pd.DatetimeIndex(past.index) < start]
+    if ratio and len(before):
+        base = float(align(past, pd.DatetimeIndex([start])).iloc[0])
+        if not np.isfinite(base) or base <= 0:
+            raise DataError(f"splice: no positive old value on or before {start:%Y-%m-%d}")
+        before = before * (float(fresh.iloc[0]) / base)
+    joined: pd.Series = pd.concat([before, fresh]).astype("float64")
+    return joined
+
+
 def ratio(x: pd.Series, y: pd.Series) -> pd.Series:
     """Return x / y, with y aligned to x's dates (its last value on or before each)."""
     other = align(y, _dates(x))

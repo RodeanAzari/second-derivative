@@ -1305,6 +1305,33 @@ def seasonal_gap(x: pd.Series, years: int) -> pd.Series:
     return pd.Series(np.where(base > 0, out, np.nan), index=x.index)
 
 
+def crack_321_change(
+    gasoline: pd.Series, heating_oil: pd.Series, crude: pd.Series, days: int
+) -> pd.Series:
+    """Return the change over `days` calendar days of the 3-2-1 crack spread ($ a barrel):
+    (2 x gasoline + 1 x heating oil) / 3, from $ a gallon to $ a barrel (x 42), minus crude.
+    On the gasoline dates, with the other two prices taken on the same date only (spot prices
+    of one trading day); NaN where one is missing."""
+    dates = pd.DatetimeIndex(gasoline.index)
+    ho = heating_oil.reindex(dates).to_numpy(dtype="float64")
+    oil = crude.reindex(dates).to_numpy(dtype="float64")
+    crack = pd.Series(
+        (2.0 * gasoline.to_numpy(dtype="float64") + ho) / 3.0 * 42.0 - oil, index=dates
+    ).dropna()
+    return change(crack, Window(days=days))
+
+
+def growth_turn(x: pd.Series, avg_months: int, change_months: int) -> pd.Series:
+    """Return how much the year-on-year growth of x's `avg_months`-month moving average has
+    changed over `change_months` months, in fraction points (negative = growth rolling over).
+    For monthly data; the average needs `avg_months` consecutive observations."""
+    avg = x.rolling(avg_months).mean()
+    dates = pd.DatetimeIndex(avg.index)
+    values = avg.to_numpy(dtype="float64")
+    growth = values / _take(values, _positions_back(dates, 12)) - 1.0
+    return pd.Series(growth - _take(growth, _positions_back(dates, change_months)), index=x.index)
+
+
 def overnight_minus_intraday(
     close: pd.Series, open_: pd.Series, days: int, start: str
 ) -> pd.Series:
@@ -1454,5 +1481,7 @@ CUSTOM.update(
         "sector_runup_accel": sector_runup_accel,
         "bsadf": bsadf,
         "seasonal_gap": seasonal_gap,
+        "crack_321_change": crack_321_change,
+        "growth_turn": growth_turn,
     }
 )

@@ -1,0 +1,44 @@
+# homebuilders__builder_sentiment: pre-registered 2026-12-01 (phase 3b step 3, second batch), before any test.
+# Do not edit signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: homebuilders__builder_sentiment
+name: Builder sentiment (NAHB/Wells Fargo HMI), 6-month change
+category: sentiment
+source:
+  provider: nahb
+  series: hmi
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 20
+  history_start: '1985-01-01'
+transform:
+  type: change
+  window:
+    days: 182
+scope: sector_specific
+sectors:
+- homebuilders
+feeds: {}
+sector_feeds:
+  homebuilders:
+    sector_correction_risk: -1
+thresholds: []
+phase_tags:
+- top
+- decline
+min_history_months: 60
+max_staleness_days: 93
+lookahead_risk: false
+evidence: Builders' own read of sales and traffic turns before their earnings do.
+citation: spec/09b homebuilders; NAHB national HMI, seasonally adjusted
+license_note: ''
+status: phase2
+tier: B
+family: sector_housing
+hypothesis: A larger fall in builder sentiment = more homebuilder risk (sign -1).
+combination: null
+primary_target:
+  score: sector_correction_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

@@ -23,7 +23,7 @@ from second_derivative.indicators.registry import (
     series_key,
     store_series_id,
 )
-from second_derivative.indicators.schema import IndicatorSpec, SeriesRef, transform_refs
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef, splice_ref
 from second_derivative.sectors import inputs as sector_inputs
 from second_derivative.sectors.registry import SectorConfig
 from second_derivative.store.asof import asof
@@ -32,14 +32,10 @@ PANEL = ":*"
 
 
 def input_refs(spec: IndicatorSpec) -> list[SeriesRef]:
-    """Return every series an indicator reads: its source, `source.minus`, and the second
-    inputs of its transform, without repeats."""
-    refs = [SeriesRef(provider=spec.source.provider, series=spec.source.series)]
-    if spec.source.minus is not None:
-        refs.append(spec.source.minus)
-    refs.extend(transform_refs(spec.transform))
+    """Return every series an indicator reads: its source, `source.minus`, `source.splice`
+    and the second inputs of its transform, without repeats, the main source first."""
     out: dict[str, SeriesRef] = {}
-    for r in refs:
+    for r in spec.refs():
         out.setdefault(series_key(r), r)
     return list(out.values())
 
@@ -62,6 +58,8 @@ def load_input(
             raise DataError(f"{series_key(ref)}: a sector input needs a sector")
         if ref.series == "market":
             return sector_inputs.market_level(con, as_of)
+        if ref.series == "relative_value":
+            return sector_inputs.relative_value(con, sector, as_of)
         return sector_inputs.sector_level(con, sector, as_of)
     sid = store_series_id(ref)
     if sid is None:
@@ -91,10 +89,12 @@ def history_as_of(
     """Return the indicator's transformed values (before normalisation) by period date, from
     data known on `as_of` (module docstring). The main source must have data by then; second
     inputs may not yet, and the transform decides what that means. No value at all is an
-    error. A sector indicator is computed for `sector`."""
+    error. A sector indicator is computed for `sector`. With `source.splice`, the main source
+    may have nothing yet (the older series stands in)."""
     refs = input_refs(spec)
+    main_required = spec.source.splice is None
     data = {
-        series_key(r): load_input(con, r, as_of, required=i == 0, sector=sector)
+        series_key(r): load_input(con, r, as_of, required=i == 0 and main_required, sector=sector)
         for i, r in enumerate(refs)
     }
     out = apply_transform(spec.transform, input_series(spec, data), data).dropna()
@@ -127,9 +127,15 @@ def weekly_values(
         if sid is None or sid.endswith(PANEL):
             raise DataError(f"{spec.id}: weekly values need a single stored main series")
         main = sid
+        old_sid = (
+            None if spec.source.splice is None else store_series_id(splice_ref(spec.source.splice))
+        )
 
         def observed(d: date) -> pd.DataFrame:
-            return asof(con, main, d)
+            frame = asof(con, main, d)
+            if frame.empty and old_sid is not None:
+                return asof(con, old_sid, d)  # before the main series starts
+            return frame
 
     out = np.full(len(grid), np.nan)
     for i, d in enumerate(grid):
