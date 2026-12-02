@@ -5,9 +5,10 @@ failing does not stop the others; every failure is logged and returned so the ca
 non-zero (CLAUDE.md §11 "Every job").
 """
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import duckdb
@@ -82,8 +83,16 @@ def _ingest_fred(ctx: Context, cfg: DatasetConfig, result: DatasetResult) -> Non
         (cfg.dataset, f"fred:{cfg.dataset}")
     ]
     for fred_id, series_id in pairs:
-        pages = [_keep(ctx, p) for p in fred.fetch(ctx.session, fred_id, ctx.fred_api_key)]
-        rows = alfred_rows(series_id, fred.parse(pages), cfg.lag_days)
+        vintages = fred.vintage_dates(ctx.session, fred_id, ctx.fred_api_key)
+        _keep(ctx, Download("fred", f"{fred_id}_vintage_dates.json",
+                            f"{fred.VINTAGE_DATES_URL}?series_id={fred_id}",
+                            json.dumps(vintages).encode()))  # fmt: skip
+        pages = [
+            _keep(ctx, p)
+            for p in fred.fetch(ctx.session, fred_id, ctx.fred_api_key, vintages=vintages)
+        ]
+        coverage = None if cfg.model_history or not vintages else date.fromisoformat(vintages[0])
+        rows = alfred_rows(series_id, fred.parse(pages), cfg.lag_days, coverage_start=coverage)
         result.series += 1
         result.new_periods += int(rows["period_date"].nunique()) if not rows.empty else 0
         result.rows_written += write_observations(ctx.con, rows, ctx.downloaded_at)

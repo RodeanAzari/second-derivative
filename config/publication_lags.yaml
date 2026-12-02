@@ -35,7 +35,7 @@ datasets:
   - {source: fred, dataset: SAHMREALTIME, frequency: monthly, lag_days: 40, note: "computed from the employment report"}
   - {source: fred, dataset: IC4WSA, frequency: weekly, lag_days: 5, note: "week ending Saturday, released the next Thursday"}
   - {source: fred, dataset: CCSA, frequency: weekly, lag_days: 12, note: "week ending Saturday, released the Thursday after next"}
-  - {source: fred, dataset: NFCI, frequency: weekly, lag_days: 5, note: "week ending Friday, released the next Wednesday; re-estimated weekly (lookahead_risk)"}
+  - {source: fred, dataset: NFCI, model_history: true, frequency: weekly, lag_days: 5, note: "week ending Friday, released the next Wednesday; re-estimated weekly (lookahead_risk)"}
   - {source: fred, dataset: USREC, frequency: monthly, lag_days: 640, note: "NBER dates, announced 4-21 months late; labels only, never a feature"}
   # Discovery markets only (config/markets.yaml): held-out markets are never ingested before the
   # frozen test (spec/10 §10c.3). OECD MEI share-price index, monthly average, out with the MEI
@@ -83,12 +83,12 @@ datasets:
   - {source: fred, dataset: HTRUCKSSAAR, frequency: monthly, lag_days: 40, note: "BEA motor vehicle sales, early in the next month"}
   - {source: fred, dataset: A011RL1Q225SBEA, frequency: quarterly, lag_days: 125, note: "advance GDP about 30 days after the quarter ends; vintages only from 2014"}
   - {source: fred, dataset: DEXJPUS, frequency: daily, releases: weekly, lag_days: 10, note: "H.10 posts each week's daily rates the following Monday"}
-  - {source: fred, dataset: CFNAIMA3, frequency: monthly, lag_days: 60, note: "Chicago Fed, about 3-4 weeks after the month ends; re-estimated (lookahead_risk)"}
+  - {source: fred, dataset: CFNAIMA3, model_history: true, frequency: monthly, lag_days: 60, note: "Chicago Fed, about 3-4 weeks after the month ends; re-estimated (lookahead_risk)"}
   - {source: fred, dataset: INDPRO, frequency: monthly, lag_days: 50, note: "Fed G.17, mid next month"}
   # --- Wave 1, batch 3 candidates (pre-registered 2026-11-23) ---------------------------------
   - {source: fred, dataset: CP3M, frequency: monthly, releases: ended, lag_days: 35, note: "3-month commercial paper, monthly average, 1971-04 to 1997-08 (discontinued)"}
   - {source: fred, dataset: CPN3M, frequency: monthly, lag_days: 35, note: "90-day AA nonfinancial commercial paper, monthly average, from 1997"}
-  - {source: fred, dataset: RECPROUSM156N, frequency: monthly, lag_days: 95, note: "Chauvet-Piger smoothed recession probability, posted after the month's four coincident series; re-estimated (lookahead_risk)"}
+  - {source: fred, dataset: RECPROUSM156N, model_history: true, frequency: monthly, lag_days: 95, note: "Chauvet-Piger smoothed recession probability, posted after the month's four coincident series; re-estimated (lookahead_risk)"}
   - {source: fred, dataset: IURSA, frequency: weekly, lag_days: 12, note: "insured unemployment rate, week ending Saturday, released the Thursday after next"}
   - {source: fred, dataset: BOGZ1FL664090005Q, frequency: quarterly, lag_days: 165, note: "Z.1 broker-dealer total financial assets, about 10 weeks after the quarter"}
   - {source: fred, dataset: BOGZ1FL664190005Q, frequency: quarterly, lag_days: 165, note: "Z.1 broker-dealer total liabilities, about 10 weeks after the quarter"}
@@ -163,7 +163,7 @@ datasets:
   - {source: fed_fci, dataset: fci_g_1yr, frequency: monthly, lag_days: 30, note: "Fed FCI-G, one-year lookback; dated month-end, posted the next month"}
 
   # --- Wave 1, batch 6 ------------------------------------------------------------------------
-  - {source: fred, dataset: STATE_PHCI, frequency: monthly, lag_days: 35, note: "Philadelphia Fed state coincident indexes (model-based, revised), 1979-; about 4 weeks after the month", members: [ALPHCI, AKPHCI, AZPHCI, ARPHCI, CAPHCI, COPHCI, CTPHCI, DEPHCI, FLPHCI, GAPHCI, HIPHCI, IDPHCI, ILPHCI, INPHCI, IAPHCI, KSPHCI, KYPHCI, LAPHCI, MEPHCI, MDPHCI, MAPHCI, MIPHCI, MNPHCI, MSPHCI, MOPHCI, MTPHCI, NEPHCI, NVPHCI, NHPHCI, NJPHCI, NMPHCI, NYPHCI, NCPHCI, NDPHCI, OHPHCI, OKPHCI, ORPHCI, PAPHCI, RIPHCI, SCPHCI, SDPHCI, TNPHCI, TXPHCI, UTPHCI, VTPHCI, VAPHCI, WAPHCI, WVPHCI, WIPHCI, WYPHCI]}
+  - {source: fred, dataset: STATE_PHCI, model_history: true, frequency: monthly, lag_days: 35, note: "Philadelphia Fed state coincident indexes (model-based, revised), 1979-; about 4 weeks after the month", members: [ALPHCI, AKPHCI, AZPHCI, ARPHCI, CAPHCI, COPHCI, CTPHCI, DEPHCI, FLPHCI, GAPHCI, HIPHCI, IDPHCI, ILPHCI, INPHCI, IAPHCI, KSPHCI, KYPHCI, LAPHCI, MEPHCI, MDPHCI, MAPHCI, MIPHCI, MNPHCI, MSPHCI, MOPHCI, MTPHCI, NEPHCI, NVPHCI, NHPHCI, NJPHCI, NMPHCI, NYPHCI, NCPHCI, NDPHCI, OHPHCI, OKPHCI, ORPHCI, PAPHCI, RIPHCI, SCPHCI, SDPHCI, TNPHCI, TXPHCI, UTPHCI, VTPHCI, VAPHCI, WAPHCI, WVPHCI, WIPHCI, WYPHCI]}
   - {source: fred, dataset: STATE_UR, frequency: monthly, lag_days: 50, note: "BLS LAUS state unemployment rates, 1976-; about 2.5 weeks after the national release", members: [ALUR, AKUR, AZUR, ARUR, CAUR, COUR, CTUR, DEUR, FLUR, GAUR, HIUR, IDUR, ILUR, INUR, IAUR, KSUR, KYUR, LAUR, MEUR, MDUR, MAUR, MIUR, MNUR, MSUR, MOUR, MTUR, NEUR, NVUR, NHUR, NJUR, NMUR, NYUR, NCUR, NDUR, OHUR, OKUR, ORUR, PAUR, RIUR, SCUR, SDUR, TNUR, TXUR, UTUR, VTUR, VAUR, WAUR, WVUR, WIUR, WYUR]}
   - {source: fred, dataset: OECD_SHARE_PRICES, frequency: monthly, lag_days: 45, note: "OECD MEI share price indexes (monthly averages) for 28 non-US markets, 1950s- for most", members: [SPASTT01AUM661N, SPASTT01ATM661N, SPASTT01BEM661N, SPASTT01CAM661N, SPASTT01DKM661N, SPASTT01FIM661N, SPASTT01FRM661N, SPASTT01DEM661N, SPASTT01GRM661N, SPASTT01IEM661N, SPASTT01ITM661N, SPASTT01JPM661N, SPASTT01KRM661N, SPASTT01LUM661N, SPASTT01NLM661N, SPASTT01NZM661N, SPASTT01NOM661N, SPASTT01PTM661N, SPASTT01ESM661N, SPASTT01SEM661N, SPASTT01CHM661N, SPASTT01GBM661N, SPASTT01ZAM661N, SPASTT01INM661N, SPASTT01MXM661N, SPASTT01BRM661N, SPASTT01ILM661N, SPASTT01TRM661N]}
   - {source: fred, dataset: WPU081, frequency: monthly, lag_days: 45, note: "PPI lumber, mid next month"}

@@ -6,9 +6,14 @@ Two cases (spec/decisions.md 2026-11-15):
   publication is `period_date + lag_days` at 18:00 New York time. Periods not yet due at download
   time are skipped. A value that differs from the stored one is a revision, stamped with the
   download time.
-- **ALFRED.** Each vintage is stamped with its `realtime_start`. Periods already present in the
-  series' first vintage predate ALFRED coverage: their real first release is unknown, so they are
-  stamped `min(period_date + lag, realtime_start)` and carry no vintage date.
+- **ALFRED.** Each vintage is stamped with its `realtime_start`. A period's first value is history
+  from before ALFRED coverage when it is in the series' first vintage, or when the period is
+  dated before the first listed vintage date (`coverage_start`): ALFRED's early records of some
+  series hold only part of the history and add the rest years later (CPI 1947-70 first appears
+  in 1994), although it was published at the time. Its real first release is unknown, so it is
+  stamped `min(period_date + lag, realtime_start)` and carries no vintage date. Not for model
+  indices re-estimated over their history (`model_history`), whose late-added periods keep
+  their vintage date (spec/decisions.md 2026-12-01).
 
 Every publication time that is only a date is placed at 18:00 New York time, so it counts for
 that date and not before (CLAUDE.md §5 "Clock and calendar").
@@ -127,13 +132,18 @@ def _row(
 
 
 def alfred_rows(
-    series_id: str, observations: pd.DataFrame, lag_days: int, source: str = "fred"
+    series_id: str,
+    observations: pd.DataFrame,
+    lag_days: int,
+    source: str = "fred",
+    coverage_start: date | None = None,
 ) -> pd.DataFrame:
     """Return store rows for an ALFRED download.
 
     `observations` has columns `date`, `realtime_start` (datetime64) and `value` (float64, NaN
     where ALFRED gives "."), one row per (period, real-time period) as ALFRED's output type 1
-    returns them.
+    returns them. `coverage_start`: the series' first listed vintage date; periods dated before
+    it are history (module docstring). None for model indices (`model_history`).
     """
     if observations.empty:
         return _empty()
@@ -152,7 +162,10 @@ def alfred_rows(
                 continue  # same value again after a withdrawn ('.') vintage
             previous = float(value)
             vintage_time = published_at(realtime_start.date())
-            if i == 0 and realtime_start == first_vintage:
+            history = realtime_start == first_vintage or (
+                coverage_start is not None and period.date() < coverage_start
+            )
+            if i == 0 and history:
                 available = min(_due_time(period, lag_days), vintage_time)
                 rows.append(_row(series_id, source, period, available, previous, None))
             else:

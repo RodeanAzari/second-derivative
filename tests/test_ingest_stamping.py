@@ -278,3 +278,33 @@ def test_alfred_rejects_duplicate_vintages_and_handles_empty() -> None:
     with pytest.raises(DataError, match="twice"):
         alfred_rows(SID, dup, 10)
     assert alfred_rows(SID, alfred(), 10).empty
+
+
+def test_alfred_periods_before_coverage_added_later_are_history() -> None:
+    # CPI's pattern: listed vintages start 1972-07-21, but ALFRED first holds the 1950 value in
+    # 1994. BLS published it in 1950, so it is history (lag), not a 1994 release.
+    obs = alfred(
+        ("1972-06-01", "1972-07-21", 120.0),  # in the first vintage
+        ("1950-01-01", "1994-02-17", 23.5),  # an older period ALFRED added later
+        ("1950-01-01", "2001-01-01", 23.6),  # and a later revision of it
+        ("1980-01-01", "1980-02-22", 77.8),  # after coverage began: its own vintage
+    )
+    rows = alfred_rows(SID, obs, 50, coverage_start=date(1972, 7, 21))
+    old = rows[rows["period_date"] == pd.Timestamp("1950-01-01")].sort_values("available_at")
+    assert old["available_at"].iloc[0] == pd.Timestamp("1950-02-20 18:00", tz=NEW_YORK)
+    assert pd.isna(old["vintage"].iloc[0])
+    assert old["vintage"].iloc[1] == pd.Timestamp("2001-01-01")  # the revision keeps its date
+    new = rows[rows["period_date"] == pd.Timestamp("1980-01-01")]
+    assert new["vintage"].iloc[0] == pd.Timestamp("1980-02-22")
+    # without a coverage date (a model index), the late-added period keeps its 1994 date
+    model = alfred_rows(SID, obs, 50)
+    late = model[model["period_date"] == pd.Timestamp("1950-01-01")].sort_values("available_at")
+    assert late["available_at"].iloc[0] == pd.Timestamp("1994-02-17 18:00", tz=NEW_YORK)
+
+
+def test_alfred_history_is_never_later_than_alfred_itself() -> None:
+    # A period before coverage whose lag would end after ALFRED first held it: ALFRED's date.
+    obs = alfred(("1972-06-01", "1972-07-21", 1.0), ("1972-07-01", "1972-07-25", 2.0))
+    rows = alfred_rows(SID, obs, 50, coverage_start=date(1972, 8, 1))
+    row = rows[rows["period_date"] == pd.Timestamp("1972-07-01")]
+    assert row["available_at"].iloc[0] == pd.Timestamp("1972-07-25 18:00", tz=NEW_YORK)
