@@ -31,7 +31,7 @@ from second_derivative.indicators.registry import (
     series_key,
     store_series_id,
 )
-from second_derivative.indicators.schema import IndicatorSpec, SeriesRef
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef, splice_ref
 from second_derivative.store.asof import asof
 
 VERIFY_WEEKS = 8
@@ -144,11 +144,19 @@ def _live(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, d: date) -> tuple
 
 
 def _main_fresh(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, d: date) -> bool:
+    """Whether the main source is fresh on `d`; with `source.splice`, before the main series
+    starts, the older series stands in (as in `compute.weekly_values`)."""
     main = SeriesRef(provider=spec.source.provider, series=spec.source.series)
     sid = store_series_id(main)
     if sid is None or sid.endswith(PANEL):
         raise DataError(f"{spec.id}: the live path needs a single stored main series")
-    return latest_value(asof(con, sid, d), d, spec.max_staleness_days) is not None
+    frame = asof(con, sid, d)
+    if frame.empty and spec.source.splice is not None:
+        old = store_series_id(splice_ref(spec.source.splice))
+        if old is None:
+            raise DataError(f"{spec.id}: splice source not ingested")
+        frame = asof(con, old, d)
+    return latest_value(frame, d, spec.max_staleness_days) is not None
 
 
 def _live_path(
@@ -370,7 +378,12 @@ def weekly_feature(
     if not grid:
         raise DataError("empty grid")
     path: Literal["live", "once", "replay"]
-    if computable_once(con, spec, grid[-1]):
+    if spec.source.splice is not None:
+        # The once and replay paths read the main series' publication times, which a splice
+        # lacks before the main series starts: use the live path itself.
+        value, pct = _live_path(con, spec, grid)
+        path = "live"
+    elif computable_once(con, spec, grid[-1]):
         value, pct = _once_path(con, spec, grid)
         _verify(con, spec, grid, value, pct, verify_weeks)
         path = "once"
