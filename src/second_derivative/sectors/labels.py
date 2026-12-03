@@ -73,6 +73,23 @@ def relative_label(sector: pd.Series, market: pd.Series, horizon_months: int = 1
     return hit.rename(f"relative_risk_{horizon_months}m")
 
 
+OPPORTUNITY_GAP = {12: 0.10, 36: 0.20}  # owner 2026-12-02: 10 points in 12 months, 20 in 36
+
+
+def opportunity_label(sector: pd.Series, market: pd.Series, horizon_months: int) -> pd.Series:
+    """Return the Relative Opportunity label on the sector's dates: 1.0 if the sector's total
+    return over the next `horizon_months` beats the market's by `OPPORTUNITY_GAP[horizon]` or
+    more (percentage points of return), 0.0 if not, NaN while open or where the market has no
+    close on t (the mirror of `relative_label`)."""
+    if horizon_months not in OPPORTUNITY_GAP:
+        raise DataError(f"no Relative Opportunity gap for {horizon_months} months")
+    s = forward_return(sector, horizon_months)
+    m = forward_return(market, horizon_months).reindex(s.index)
+    gap = s - m
+    hit = (gap >= OPPORTUNITY_GAP[horizon_months] - _THRESHOLD_TOL).astype("float64")
+    return hit.where(gap.notna()).rename(f"relative_opportunity_{horizon_months}m")
+
+
 def recession_drawdowns(levels: pd.Series, usrec: pd.Series) -> pd.Series:
     """Return, per NBER recession that the levels fully cover, the deepest fall (a negative
     fraction) from a running high inside the recession, from its first month's first day to its

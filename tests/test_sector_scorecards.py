@@ -13,7 +13,7 @@ from second_derivative.backtest.sector_features import _live_one, sector_feature
 from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
 from second_derivative.indicators.registry import SECTOR, load_indicators, store_series_id
-from second_derivative.indicators.schema import IndicatorSpec, SeriesRef
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef, WindowSpec
 from second_derivative.sectors import inputs as si
 from second_derivative.sectors.registry import SectorConfig
 from second_derivative.store.asof import write_observations
@@ -53,6 +53,15 @@ def _store(seed: int = 0) -> object:
         frames[f"{si.DAILY}:{ind}"] = pd.Series(rng.normal(0.03, 1.0, len(DAYS)), index=DAYS)
         frames[f"{si.FIRMS}:{ind}"] = pd.Series(12.0 + i, index=MONTHS)
         frames[f"{si.SIZE}:{ind}"] = pd.Series(rng.uniform(50, 150, len(MONTHS)), index=MONTHS)
+    # Monthly returns with and without dividends, and an industry outside the sector, for the
+    # batch-4b crowding series (the market is every industry stored).
+    for ind in (*INDUSTRIES, "Steel"):
+        price = pd.Series(rng.normal(0.5, 4.0, len(MONTHS)), index=MONTHS)
+        frames[f"{si.EX_DIV_MONTHLY}:{ind}"] = price
+        frames[f"{si.VW_MONTHLY}:{ind}"] = price + rng.uniform(0.1, 0.5, len(MONTHS))
+        if ind == "Steel":
+            frames[f"{si.FIRMS}:{ind}"] = pd.Series(np.arange(20.0, 20.0 + len(MONTHS)), MONTHS)
+            frames[f"{si.SIZE}:{ind}"] = pd.Series(rng.uniform(50, 150, len(MONTHS)), MONTHS)
     frames[f"{si.FACTORS}:Mkt-RF"] = pd.Series(rng.normal(0.02, 0.8, len(DAYS)), index=DAYS)
     frames[f"{si.FACTORS}:RF"] = pd.Series(0.01, index=DAYS)
     rows = [_rows(k, v) for k, v in frames.items()]
@@ -80,6 +89,10 @@ GRID = weekly_grid(date(1990, 1, 1), date(1993, 12, 31))
         ("sg__relative_strength_s_p_500_3", "once"),  # sector and market inputs
         ("sg__explosive_price_test_sector_price", "replay"),  # reads the month in progress
         ("precious_miners__miners_gold_ratio", "replay"),  # sector input and a FRED-like one
+        ("sg__dividend_yield_vs_market", "once"),  # monthly returns at their stamped time
+        ("sg__net_issuance_12m", "once"),
+        ("sg__firm_share_growth_3y", "once"),
+        ("sg__market_value_share_z10y", "once"),
     ],
 )
 def test_the_weekly_sector_feature_equals_the_live_path_on_every_week(
@@ -89,6 +102,9 @@ def test_the_weekly_sector_feature_equals_the_live_path_on_every_week(
     spec = _spec(spec_id)
     if getattr(spec.transform, "function", None) == "bsadf":  #: shorter windows for 4 years of data
         short = spec.transform.model_copy(update={"params": {"min_months": 12, "max_months": 24}})
+        spec = spec.model_copy(update={"transform": short})
+    if spec_id in ss.BATCH2_INDICATORS and hasattr(spec.transform, "window"):  #: 4 years of data
+        short = spec.transform.model_copy(update={"window": WindowSpec(periods=12)})
         spec = spec.model_copy(update={"transform": short})
     cfg = CFG if spec.scope == "sector_generic" else replace_id(CFG, "precious_miners")
     f = sector_feature(con, spec, cfg, GRID)  # type: ignore[arg-type]  # in-memory store

@@ -12,6 +12,7 @@ returns in one calculation).
 from datetime import date
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from second_derivative.errors import DataError
@@ -25,6 +26,10 @@ FIRMS = "french:49_Industry_Portfolios"
 SIZE = "french:49_Industry_Portfolios_avg_size"
 FACTORS = "french:F-F_Research_Data_Factors_daily"
 BE_ME = "french:49_Industry_Portfolios_be_me"
+# Monthly returns are dated the month's first day, so they are read at their stamped publication
+# time, never with the proxy lag (it would count a month's return from its first day).
+VW_MONTHLY = "french:49_Industry_Portfolios_vw_monthly"
+EX_DIV_MONTHLY = "french:49_Industry_Portfolios_Wout_Div_vw_monthly"
 
 
 def observed(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> pd.DataFrame:
@@ -97,6 +102,151 @@ def relative_value(con: duckdb.DuckDBPyConnection, cfg: SectorConfig, as_of: dat
     if be_me.dropna(how="all").empty:
         raise DataError(f"{cfg.id}: no BE/ME as of {as_of}")
     return price_to_book_vs_market(firms, size, be_me.dropna(how="all"), cfg.industries)
+
+
+def _months(*frames: pd.DataFrame) -> pd.DatetimeIndex:
+    """Return every month start from the first to the last row of `frames`."""
+    idx = frames[0].index
+    for f in frames[1:]:
+        idx = idx.union(f.index)
+    return pd.date_range(idx.min(), idx.max(), freq="MS")
+
+
+def _caps(firms: pd.DataFrame, size: pd.DataFrame) -> pd.DataFrame:
+    """Return each industry's market value (firms x average size, $ millions) on each month
+    start, the value at the end of the previous month; 0 with no firms. No ten-firm rule here:
+    a small industry's value is small, and the rule would make a sector's share jump when an
+    industry joins."""
+    months = _months(firms, size)
+    firms, size = firms.reindex(months), size.reindex(months)
+    has = firms.fillna(0.0) > 0
+    bad = has & ~(size > 0)
+    if bad.to_numpy().any():
+        row, col = (int(k[0]) for k in np.nonzero(bad.to_numpy()))
+        raise DataError(f"no average firm size for {bad.columns[col]} in {bad.index[row]:%Y-%m}")
+    return (firms * size).where(has, 0.0)
+
+
+def _vw(returns_pct: pd.DataFrame, caps: pd.DataFrame) -> pd.Series:
+    """Return the value-weighted monthly return (a fraction) of `returns_pct`'s industries with
+    each month's start-of-month values; NaN in a month where an industry with value has no
+    return or no industry has value."""
+    months = returns_pct.index
+    w = caps.reindex(columns=returns_pct.columns).reindex(months).fillna(0.0)
+    r = returns_pct / 100.0
+    gap = (w > 0) & r.isna()
+    total = w.sum(axis=1)
+    out = (w * r.fillna(0.0)).sum(axis=1) / total.where(total > 0)
+    return out.where(~gap.any(axis=1))
+
+
+def dividend_yield_vs_market(
+    with_div: pd.DataFrame,
+    without_div: pd.DataFrame,
+    firms: pd.DataFrame,
+    size: pd.DataFrame,
+    industries: tuple[str, ...],
+) -> pd.Series:
+    """Return, per month (its first day; the month of the last return used), the sector's
+    trailing 12-month dividend yield minus the market's, in fractions: the 12-month sum of the
+    value-weighted gap between returns with and without dividends (each month's dividends over
+    the previous month-end price). The market is all industries in the frames."""
+    months = _months(with_div, without_div)
+    w_, x_ = with_div.reindex(months), without_div.reindex(months)
+    caps = _caps(firms, size)
+    gap = w_ - x_
+    cols = list(industries)
+    sector = _vw(gap[cols], caps[cols]).rolling(12, min_periods=12).sum()
+    market = _vw(gap, caps).rolling(12, min_periods=12).sum()
+    return (sector - market).dropna().rename("dividend_yield")
+
+
+def net_issuance_vs_market(
+    without_div: pd.DataFrame,
+    firms: pd.DataFrame,
+    size: pd.DataFrame,
+    industries: tuple[str, ...],
+) -> pd.Series:
+    """Return, per month K (its first day), the sector's 12-month net issuance minus the
+    market's: the log growth of its market value from the end of K-12 to the end of K, less
+    the log of its value-weighted price return (without dividends) over months K-11..K. New
+    listings, issues and industry reclassifications add value; buybacks and delistings remove
+    it. The value at the end of month K is French's start-of-month K+1 row."""
+    months = _months(without_div)
+    caps = _caps(firms, size)
+    end_caps = caps.shift(-1, freq="MS").reindex(months)  # value at the end of each month
+    price = without_div.reindex(months)
+    cols = list(industries)
+
+    def one(c: list[str]) -> pd.Series:
+        r = _vw(price[c], caps[c].reindex(months))
+        log_price = np.log1p(r).rolling(12, min_periods=12).sum()
+        value = end_caps[c].sum(axis=1, min_count=1)
+        value = value.where(value > 0)
+        growth = pd.Series(np.log(value / value.shift(12)), index=months)
+        out: pd.Series = growth - log_price
+        return out
+
+    return (one(cols) - one(list(price.columns))).dropna().rename("net_issuance")
+
+
+def firm_share(firms: pd.DataFrame, industries: tuple[str, ...]) -> pd.Series:
+    """Return, per month start, the sector's share of all firms in the frame (a fraction)."""
+    total = firms.sum(axis=1, min_count=1)
+    out = firms[list(industries)].sum(axis=1, min_count=1) / total.where(total > 0)
+    return out.dropna().rename("firm_share")
+
+
+def market_value_share(
+    firms: pd.DataFrame, size: pd.DataFrame, industries: tuple[str, ...]
+) -> pd.Series:
+    """Return, per month start, the sector's share of the market's value (a fraction; the
+    values at the end of the previous month)."""
+    caps = _caps(firms, size)
+    total = caps.sum(axis=1)
+    out = caps[list(industries)].sum(axis=1) / total.where(total > 0)
+    return out.dropna().rename("market_value_share")
+
+
+def crowding_series(
+    con: duckdb.DuckDBPyConnection, series: str, cfg: SectorConfig, as_of: date
+) -> pd.Series:
+    """Return one of the batch-4b series (`dividend_yield`, `net_issuance`, `firm_share`,
+    `market_value_share`) from the data known on `as_of`: firm counts and sizes with the proxy
+    lag, monthly returns at their stamped time."""
+    firms = _frame(con, FIRMS, FRENCH_49, as_of)
+    if firms.dropna(how="all").empty:
+        raise DataError(f"{cfg.id}: no firm counts as of {as_of}")
+    if series == "firm_share":
+        return firm_share(firms, cfg.industries)
+    size = _frame(con, SIZE, FRENCH_49, as_of)
+    if series == "market_value_share":
+        return market_value_share(firms, size, cfg.industries)
+    ex_div = pd.DataFrame({i: _plain(con, f"{EX_DIV_MONTHLY}:{i}", as_of) for i in FRENCH_49})
+    if ex_div.dropna(how="all").empty:
+        raise DataError(f"{cfg.id}: no monthly returns as of {as_of}")
+    if series == "net_issuance":
+        return net_issuance_vs_market(ex_div, firms, size, cfg.industries)
+    if series == "dividend_yield":
+        vw = pd.DataFrame({i: _plain(con, f"{VW_MONTHLY}:{i}", as_of) for i in FRENCH_49})
+        return dividend_yield_vs_market(vw, ex_div, firms, size, cfg.industries)
+    raise DataError(f"{series}: not a crowding series")
+
+
+CROWDING = ("dividend_yield", "net_issuance", "firm_share", "market_value_share")
+
+
+def crowding_frames(con: duckdb.DuckDBPyConnection, series: str, as_of: date) -> list[pd.DataFrame]:
+    """Return the stored frames a crowding series is built from, as `crowding_series` reads
+    them (for when each period was public)."""
+    frames = [observed(con, f"{d}:{i}", as_of) for d in (FIRMS,) for i in FRENCH_49]
+    if series != "firm_share":
+        frames += [observed(con, f"{SIZE}:{i}", as_of) for i in FRENCH_49]
+    if series in ("net_issuance", "dividend_yield"):
+        frames += [asof(con, f"{EX_DIV_MONTHLY}:{i}", as_of) for i in FRENCH_49]
+    if series == "dividend_yield":
+        frames += [asof(con, f"{VW_MONTHLY}:{i}", as_of) for i in FRENCH_49]
+    return [f for f in frames if len(f)]
 
 
 def _plain(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> pd.Series:
