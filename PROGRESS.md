@@ -56,33 +56,38 @@ _Last updated: 2026-12-01 (late)._
    credit, mortgage rate); rerunning a market scorecard will differ slightly.
    **Step 4 built** (PR #64, 2026-12-01): `validation/panel.py`, `backtest/sector_scorecards.py`,
    `backtest/sector_features.py`, `uv run sd sector-scorecards`; test design in
-   `spec/decisions.md` (build, phase 3b step 4), fixed before any real run. **The full run was
-   started 2026-12-01 22:19** from the detached worktree `/home/rodea/sd-run-sector-scorecards`
-   (commit 8264136, `DATA_DIR=/home/rodea/SecondDerivative/data`, 14 workers, log
-   `data/logs/sector-scorecards-run.log`); estimated about 9 hours (the noise line dominates:
-   200 draws x 13 sectors' CPCV skill with 2,000 bootstrap draws). Cards are checkpointed in
-   `data/checkpoints/sector_scorecards/<hash>`: if it dies, rerun the same command in the same
-   worktree and it resumes. It writes `reports/sector_scorecards_v1.md` and `.csv` **into the
-   worktree**: copy them to a branch of this checkout, commit the report on its own, show the
-   owner, then `git worktree remove /home/rodea/sd-run-sector-scorecards`.
-   **The 9-hour estimate was wrong** (measured 2026-12-02 under full load): per pooled test
-   about 10 min discovery, 25 min replication, **5 h noise line** (200 draws x 90 s), and when
-   the discovery p is below 0.10 a **leave-one-episode-out of ~124 sector windows x 10 min
-   (~20 h)**. A quick 999-surrogate check (not the frozen run) put 6 of the 13 real pooled
-   tests below 0.10. By 2026-12-02 22:00 workers had ~14 h CPU each and no pooled card was
-   saved (29 single-sector cards were, by 22:49 on 12-01); the PC also slept ~9 h. Expect
-   1.5-3 more days; owner chose to keep it running. For batch 2 only, LOEO stops at the first
-   window with p >= 0.10, most discovery positives first (owner, 2026-12-03; same gate, the
-   report names the first breaking window, not the worst).
+   `spec/decisions.md` (build, phase 3b step 4), fixed before any real run. The first full run
+   (started 2026-12-01, commit 8264136) **crashed on 2026-12-03 12:10** after ~38 h: a CPCV
+   fold purged to no training rows raised a numpy error, which stopped the whole run and lost
+   every unsaved pooled card. Fixed in PR #69, with: one failing test no longer discards the
+   others (they finish and are saved, then the run fails listing every error); spliced
+   indicators (broad dollar, CRE lending) are read from the older series before the main one
+   starts (they were wrongly "no usable data before 2000"). A tiny-size run of every batch-1
+   (101) and batch-2 (84) test went through with no crash before the restart.
+   Both batches stop LOEO at the first window with p >= 0.10, most discovery positives first
+   (owner, 2026-12-03; same gate, the report names the first breaking window, not the worst).
+   **Both runs restarted 2026-12-03 ~14:15 at commit 6feb518, side by side:**
+   - **Batch 1** (step 4) on this PC: detached worktree `/home/rodea/sd-run-sector-scorecards`,
+     `DATA_DIR=/home/rodea/SecondDerivative/data`, 14 workers, log
+     `data/logs/sector-scorecards-v1-run.log`, checkpoints `data/checkpoints/sector_scorecards/<hash>`.
+     Writes `reports/sector_scorecards_v1.md` and `.csv` into the worktree.
+   - **Batch 2** (step 4b) on the owner's second desktop (`ssh desktop`, Ryzen 5 5600, 12
+     threads, WSL capped at 30 GB): its own copy `~/SecondDerivative` synced by rsync (no
+     `.env`; store copied 2026-12-03, sha256 checked), 11 workers, log
+     `~/SecondDerivative/data/logs/sector-scorecards-v2-run.log`, checkpoints
+     `~/SecondDerivative/data/checkpoints/sector_scorecards_v2/<hash>`. Writes
+     `reports/sector_scorecards_v2.md` and `.csv` there: copy them back with rsync.
+   Each report names its machine. If a run dies, rerun the same command in the same place and
+   it resumes from its checkpoints. Per pooled test: ~10 min discovery, 25 min replication,
+   5 h noise line, plus LOEO when the discovery p is below 0.10 (now stopping early). Expect
+   1.5-3 days each. When each finishes: copy the report and CSV to a branch here, commit the
+   report on its own, PR, merge, show the owner (did the controls behave?). After batch 1:
+   `git worktree remove /home/rodea/sd-run-sector-scorecards`.
    **Step 4b** (owner, 2026-12-02; CLAUDE.md §13, `spec/decisions.md` 2026-12-02 and 12-03):
    pre-registered in PR #66 (two Relative Opportunity scores, 12 months/10 points and 36
    months/20 points; five crowding and valuation indicators; new-score signs on relative
-   strength and the run-up). Data and code on branch `feat/sector-batch-4b-data` (French
-   monthly returns with and without dividends ingested; `sectors/inputs.py` crowding series;
-   `opportunity_label`; `sd sector-scorecards --batch 2`). Run batch 2 **after** the step-4 run
-   finishes (both need the whole machine); it is about 26 real pooled tests and about 60
-   controls; the LOEO early stop (adopted 2026-12-03) cuts the tests that rest on one
-   episode, so expect roughly 1.5-3 days.
+   strength and the run-up); data and code in PR #67 (French monthly returns with and without
+   dividends; crowding series; `opportunity_label`; `sd sector-scorecards --batch 2`).
    Next after that: **step 5** (sector scores, now six per sector).
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
