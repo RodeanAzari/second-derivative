@@ -134,7 +134,8 @@ class OutOfFold:
 
 def out_of_fold(x: ArrayLike, y: ArrayLike, splits: list[Split], firth: bool = False) -> OutOfFold:
     """Return the mean out-of-fold probability and training base rate for every row that some
-    split tests (§10c.3 CPCV). Splits whose training rows hold one class only are skipped."""
+    split tests (§10c.3 CPCV). Splits whose training rows hold one class only, or none at all
+    (a short sample purged away around its test blocks), are skipped."""
     xx = np.asarray(x, dtype="float64")
     yy = np.asarray(y, dtype="float64")
     total = np.zeros(len(xx))
@@ -142,7 +143,7 @@ def out_of_fold(x: ArrayLike, y: ArrayLike, splits: list[Split], firth: bool = F
     count = np.zeros(len(xx))
     for s in splits:
         ytr = yy[s.train]
-        if ytr.min() == ytr.max():
+        if len(ytr) == 0 or ytr.min() == ytr.max():
             continue
         fit = fit_logit(xx[s.train], ytr, firth=firth)
         total[s.test] += fit.predict(xx[s.test])

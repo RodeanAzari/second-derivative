@@ -1045,10 +1045,10 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
         if ss.in_batch(i, str(score), args.batch)
     }
     settings, by_tier = scs.frozen_settings()
-    if args.batch == 2:  # owner, 2026-12-03: stop the LOEO check at the first breaking window
-        import dataclasses
+    # Owner, 2026-12-03: both sector batches stop the LOEO check at the first breaking window.
+    import dataclasses
 
-        settings = dataclasses.replace(settings, loeo_first_break=True)
+    settings = dataclasses.replace(settings, loeo_first_break=True)
     code = git_hash()
     # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
     name = "sector_scorecards" if args.batch == 1 else f"sector_scorecards_v{args.batch}"

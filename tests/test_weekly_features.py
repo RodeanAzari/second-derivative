@@ -128,3 +128,39 @@ def test_inputs_published_with_different_delays_take_the_live_path() -> None:
     np.testing.assert_allclose(replay_v, live_v, rtol=1e-12, equal_nan=True)
     np.testing.assert_allclose(replay_p, live_p, rtol=1e-12, equal_nan=True)
     assert ft.weekly_feature(con, spec, grid).path == "replay"
+
+
+def test_a_spliced_indicator_is_read_from_the_older_series_before_the_main_one_starts() -> None:
+    """Regression (2026-12-03): the backtest feature required the main series of a spliced
+    indicator (the broad dollar, from 2006) and listed its sector tests as having no data
+    before 2000. Before the main series starts the older one stands in, as on the live path,
+    and its staleness decides freshness."""
+    con = connect(":memory:")
+    months = pd.date_range("1990-01-01", "1999-06-01", freq="MS")
+    old = np.arange(len(months), dtype="float64") + 100.0
+    keep = ~((months >= pd.Timestamp("1997-01-01")) & (months < pd.Timestamp("1997-07-01")))
+    new_months = pd.date_range("1998-01-01", "1999-06-01", freq="MS")
+    rows = [
+        _rows("fred:OLD", months[keep], old[keep], 20),
+        _rows("fred:NEW", new_months, np.full(len(new_months), 7.0), 20),
+    ]
+    write_observations(con, pd.concat(rows, ignore_index=True), datetime(2026, 1, 1, tzinfo=UTC))
+    spec = _spec(
+        source={"provider": "fred", "series": "NEW", "frequency": "monthly", "vintages": False,
+                "publication_lag_days": 20, "history_start": None,
+                "splice": {"provider": "fred", "series": "OLD", "method": "level"}},
+        transform={"type": "level"},
+    )  # fmt: skip
+    grid = _grid()
+    feat = ft.weekly_feature(con, spec, grid)
+    assert feat.path == "live"
+    v = feat.value
+    # 1995-06-30 reads May 1995 (June's value is published on 1995-06-21 at 21:00 UTC, so
+    # June is known too): the older series, as is.
+    assert v.loc["1995-06-30"] == old[months.get_loc(pd.Timestamp("1995-06-01"))]
+    # The older series' six-month gap makes it stale in mid 1997 (limit 70 days).
+    assert v.loc["1997-05-02":"1997-06-27"].isna().all()
+    # Once the main series is public it is read (as is, method level).
+    assert v.loc["1999-03-26"] == 7.0
+    # Before any data, nothing.
+    assert v.loc[:"1990-01-19"].isna().all()

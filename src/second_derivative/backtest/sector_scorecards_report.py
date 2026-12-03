@@ -1,6 +1,7 @@
 """`reports/sector_scorecards_v1.md`: training scorecards of the pre-registered sector indicators
 and the sector controls (phase 3b step 4)."""
 
+import platform
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
@@ -55,7 +56,8 @@ def build_report(
         + ("`" if batch == 1 else f" --batch {batch}`")
         + ". Do not edit by hand.",
         "",
-        f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`; seed {seed}",
+        f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`; seed {seed}; "
+        f"machine `{platform.node()}` (results can differ in the last decimals across CPUs)",
         f"- Data snapshot (latest ingestion, UTC): {snapshot}",
         f"- Libraries: {libs}",
         f"- Monte Carlo: {_surrogate_text(settings, surrogates_by_tier)} IAAFT surrogates per "

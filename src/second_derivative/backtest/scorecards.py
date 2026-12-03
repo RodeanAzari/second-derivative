@@ -19,6 +19,7 @@ from typing import TypeVar
 import duckdb
 import numpy as np
 import pandas as pd
+import structlog
 import yaml
 
 from second_derivative.analog.events import declines_from_highs
@@ -36,6 +37,8 @@ from second_derivative.store.asof import asof
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.international import IntlConfig, market_version
 from second_derivative.validation.markets import MarketsConfig
+
+log = structlog.get_logger(__name__)
 
 LABEL_AS_OF = bl.LABEL_AS_OF
 HURDLES = Path("config/hurdles.yaml")
@@ -299,7 +302,9 @@ def run_jobs(
     """Return each job's card, in job order, from `runner` (a top-level function, so it can be
     sent to the worker processes). With `checkpoint` (a folder for one code version), each card
     is saved as soon as it is measured and a job whose inputs match a saved card is not run
-    again, so an interrupted run resumes where it stopped with identical results."""
+    again, so an interrupted run resumes where it stopped with identical results. A job that
+    raises does not stop the others: they finish and are saved, then the run fails with every
+    error (a crash in one test must not discard days of work on the rest)."""
     out: list[sc.Card | None] = [None] * len(jobs)
     todo = list(range(len(jobs)))
     if checkpoint is not None:
@@ -309,12 +314,22 @@ def run_jobs(
     if todo:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(runner, jobs[i]): i for i in todo}
+            failed: list[tuple[int, BaseException]] = []
             for fut in as_completed(futures):
                 i = futures[fut]
+                exc = fut.exception()
+                if exc is not None:
+                    failed.append((i, exc))
+                    log.error("test_failed", job=i, error=repr(exc))
+                    continue
                 card = fut.result()
                 out[i] = card
                 if checkpoint is not None:
                     _save(checkpoint, jobs[i], card)
+        if failed:
+            failed.sort(key=lambda t: t[0])
+            what = "; ".join(f"job {i}: {exc!r}" for i, exc in failed)
+            raise DataError(f"{len(failed)} tests failed: {what}") from failed[0][1]
     done = [c for c in out if c is not None]
     if len(done) != len(jobs):
         raise DataError(f"{len(jobs) - len(done)} tests returned no card")

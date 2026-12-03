@@ -341,6 +341,41 @@ def test_panel_skill_is_the_event_weighted_mean_of_the_sectors() -> None:
     assert both == pytest.approx((w[0] * parts[0] + w[1] * parts[1]) / (w[0] + w[1]))
 
 
+def test_a_split_with_no_training_rows_is_skipped_not_fatal() -> None:
+    """Regression (step-4 run, 2026-12-03): a fold purged down to no training rows crashed the
+    whole run with numpy's 'zero-size array' error. It must be skipped like a one-class fold."""
+    from second_derivative.validation.cv import Split
+    from second_derivative.validation.mapping import out_of_fold
+
+    x = np.linspace(0.0, 1.0, 20)
+    y = np.array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1], dtype=float)
+    every = np.arange(20)
+    empty = Split("empty", np.array([], dtype=np.int64), every[:10])
+    ok = Split("ok", every, every[10:])
+    out = out_of_fold(x, y, [empty, ok])
+    assert list(out.rows) == list(every[10:])
+    with pytest.raises(DataError, match="no split could be fitted"):
+        out_of_fold(x, y, [empty])
+
+
+def test_a_sector_too_short_for_cross_validation_does_not_stop_the_panel() -> None:
+    """A sector known for only about a year inside 1970-1999 has every CPCV fold purged away
+    (12-month horizon): it drops out of the skill mean, the other sectors are still scored."""
+    p = _panel(True, 2, 13)
+    x = p.x.copy()
+    short = np.asarray(DATES.year != 1985)
+    x[short, 1] = np.nan
+    y = p.y.copy()
+    k = np.flatnonzero(~short)
+    y[k, 1] = 0.0
+    y[k[10:20], 1] = 1.0
+    q = replace(p, x=x, y=y)
+    alone = replace(p, codes=p.codes[:1], x=p.x[:, :1], y=p.y[:, :1], calm=p.calm[:, :1],
+                    flag=p.flag[:, :1], windows=p.windows[:1])  # fmt: skip
+    got = pn.skill(q, 40, np.random.default_rng(14))
+    assert got.bss == pn.skill(alone, 40, np.random.default_rng(14)).bss
+
+
 def test_a_misshapen_panel_is_rejected() -> None:
     p = _panel(True, 2, 11)
     with pytest.raises(DataError, match="shape"):
