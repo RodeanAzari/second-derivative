@@ -60,6 +60,8 @@ def load_input(
             return sector_inputs.market_level(con, as_of)
         if ref.series == "relative_value":
             return sector_inputs.relative_value(con, sector, as_of)
+        if ref.series in sector_inputs.CROWDING:
+            return sector_inputs.crowding_series(con, ref.series, sector, as_of)
         return sector_inputs.sector_level(con, sector, as_of)
     sid = store_series_id(ref)
     if sid is None:

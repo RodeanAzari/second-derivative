@@ -24,6 +24,8 @@ SCORE_NAMES = {
     "sector_relative_risk": "Relative Risk",
     "sector_bottoming": "Sector Bottoming",
     "sector_rebound": "Sector Rebound",
+    "sector_relative_opportunity": "Relative Opportunity",
+    "sector_long_run_opportunity": "Long-run Relative Opportunity",
 }
 
 

@@ -137,9 +137,14 @@ def build_parser() -> argparse.ArgumentParser:
     scards = commands.add_parser(
         "sector-scorecards",
         help="training scorecards of the sector indicators and the sector controls "
-        "(reports/sector_scorecards_v1.md, phase 3b step 4)",
+        "(reports/sector_scorecards_v1.md, phase 3b step 4; --batch 2: v2, step 4b)",
     )
     scards.add_argument("--workers", type=int, default=4)
+    scards.add_argument(
+        "--batch", type=int, choices=(1, 2), default=1,
+        help="1: the step-4 tests; 2: the crowding and valuation indicators and the Relative "
+        "Opportunity scores, a family of their own (reports/sector_scorecards_v2.md)",
+    )  # fmt: skip
     scards.add_argument("--seed", type=int, default=20261202)
 
     report = commands.add_parser("report", help="generate a report into reports/")
@@ -999,8 +1004,8 @@ def _phase3_gate(args: argparse.Namespace) -> int:
 
 
 SECTORS_REPORT = Path("reports/sectors_v1.md")
-SECTOR_SCORECARDS_REPORT = Path("reports/sector_scorecards_v1.md")
-SECTOR_SCORECARDS_CSV = Path("reports/sector_scorecards_v1.csv")
+SECTOR_SCORECARDS_REPORT = Path("reports/sector_scorecards_v{batch}.md")
+SECTOR_SCORECARDS_CSV = Path("reports/sector_scorecards_v{batch}.csv")
 
 
 def _sector_scorecards(args: argparse.Namespace) -> int:
@@ -1037,23 +1042,26 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
         (i, str(score)): ss.build_panel(spec, score, feats, inputs, dates)
         for i, spec in specs.items()
         for score in sorted({k for signs in spec.sector_feeds.values() for k in signs})
+        if ss.in_batch(i, str(score), args.batch)
     }
     settings, by_tier = scs.frozen_settings()
     code = git_hash()
     # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
+    name = "sector_scorecards" if args.batch == 1 else f"sector_scorecards_v{args.batch}"
     checkpoint = None if "-dirty" in code or " " in code else (
-        Settings().data_dir / "checkpoints" / "sector_scorecards" / code
+        Settings().data_dir / "checkpoints" / name / code
     )  # fmt: skip
     cards = ss.run_all(panels, specs, inputs, dates, settings, by_tier, args.seed,
-                       args.workers, checkpoint)  # fmt: skip
+                       args.workers, checkpoint, ss.BATCH_CONTROL_SCORES[args.batch])  # fmt: skip
     frame = sc.finish(cards)
     notes = {k: (v if isinstance(v, str) else v[2]) for k, v in feats.items()}
     text = build_report(
         frame, settings, args.seed, by_tier, sectors, thresholds, notes,
-        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-",
+        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", args.batch,
     )  # fmt: skip
-    to_csv_frame(frame).to_csv(SECTOR_SCORECARDS_CSV, index=False, float_format="%.6g")
-    return _write(SECTOR_SCORECARDS_REPORT, text)
+    csv_path = Path(str(SECTOR_SCORECARDS_CSV).format(batch=args.batch))
+    to_csv_frame(frame).to_csv(csv_path, index=False, float_format="%.6g")
+    return _write(Path(str(SECTOR_SCORECARDS_REPORT).format(batch=args.batch)), text)
 
 
 def _sectors() -> int:

@@ -206,11 +206,17 @@ FRENCH_TABLES = {
     # end of December t-1 (Fama-French), summed over the industry's firms; row t is dated
     # January 1 of t (spec/09b relative valuation).
     "49_Industry_Portfolios_be_me": "Sum of BE / Sum of ME",
+    # Monthly value-weighted returns (%), with and without dividends: their gap is the dividend
+    # yield, the second the price return for net issuance (phase 3b step 4b).
+    "49_Industry_Portfolios_vw_monthly": "Average Value Weighted Returns -- Monthly",
+    "49_Industry_Portfolios_Wout_Div_vw_monthly": "Average Value Weighted Returns -- Monthly",
 }
 # Datasets that are another table of a file stored under a different name.
 FRENCH_FILES = {
     "49_Industry_Portfolios_avg_size": "49_Industry_Portfolios",
     "49_Industry_Portfolios_be_me": "49_Industry_Portfolios",
+    "49_Industry_Portfolios_vw_monthly": "49_Industry_Portfolios",
+    "49_Industry_Portfolios_Wout_Div_vw_monthly": "49_Industry_Portfolios_Wout_Div",
 }
 
 

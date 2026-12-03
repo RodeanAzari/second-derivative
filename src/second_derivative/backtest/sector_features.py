@@ -50,6 +50,8 @@ def _frames(
     if ref.series == "relative_value":
         frames = [asof(con, f"{si.BE_ME}:{i}", last) for i in FRENCH_49]
         return [f for f in frames if len(f)]
+    if ref.series in si.CROWDING:
+        return si.crowding_frames(con, ref.series, last)
     raise DataError(f"{series_key(ref)}: unknown sector series")
 
 

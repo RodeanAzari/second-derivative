@@ -29,7 +29,7 @@ from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.sectors import inputs as si
-from second_derivative.sectors.labels import drop_label, relative_label
+from second_derivative.sectors.labels import drop_label, opportunity_label, relative_label
 from second_derivative.sectors.registry import SectorConfig
 from second_derivative.validation import montecarlo as mc
 from second_derivative.validation import panel as pn
@@ -41,8 +41,26 @@ TRAINING_END = date(1999, 12, 31)
 # read, so a rerun sees the same history.
 LABEL_DATE = date(2026, 12, 1)
 HORIZON = {"sector_correction_risk": 12, "sector_relative_risk": 12, "sector_bottoming": 3,
-           "sector_rebound": 12}  # fmt: skip
+           "sector_rebound": 12, "sector_relative_opportunity": 12,
+           "sector_long_run_opportunity": 36}  # fmt: skip
 CONTROL_SCORES = ("sector_correction_risk", "sector_relative_risk")
+# Batch 2 (phase 3b step 4b, owner 2026-12-02): the crowding and valuation indicators and every
+# test of the two Relative Opportunity scores, a family of its own with controls on those scores.
+NEW_SCORES = ("sector_relative_opportunity", "sector_long_run_opportunity")
+BATCH2_INDICATORS = frozenset({
+    "sg__dividend_yield_vs_market", "sg__relative_valuation_vs_market", "sg__net_issuance_12m",
+    "sg__firm_share_growth_3y", "sg__market_value_share_z10y",
+})  # fmt: skip
+BATCH_CONTROL_SCORES = {1: CONTROL_SCORES, 2: NEW_SCORES}
+
+
+def in_batch(indicator: str, score: str, batch: int) -> bool:
+    """Return True if the test (indicator x score) belongs to `batch`: 2 = a batch-2 indicator
+    or a Relative Opportunity score, 1 = every other test (the step-4 run)."""
+    second = indicator in BATCH2_INDICATORS or score in NEW_SCORES
+    return second if batch == 2 else not second
+
+
 CONTROL_STREAM = 7  # SeedSequence entropy word for the sector controls
 WINDOW_BEFORE_WEEKS = 104
 
@@ -77,10 +95,12 @@ def sector_inputs(
 
     Labels (phase 3b step 1): Correction Risk = a fall of T_s within 12 months; Relative Risk =
     trailing the market's total return by 10+ points over 12 months; Bottoming and Rebound =
-    the §10 definitions with T_s as the episode depth. Early-warning weeks: for Correction Risk
-    the sector within T_s / 2 of its 52-week high (the market's 5% for a 10% threshold, scaled);
-    every week for the others (Bottoming and Rebound condition on the episode already; Relative
-    Risk has no "already under way" state of its own). Episode windows: each decline of T_s
+    the §10 definitions with T_s as the episode depth; Relative Opportunity = beating the
+    market by 10+ points over 12 months, Long-run by 20+ over 36 (step 4b). Early-warning
+    weeks: for Correction Risk the sector within T_s / 2 of its 52-week high (the market's 5%
+    for a 10% threshold, scaled); every week for the others (Bottoming and Rebound condition on
+    the episode already; Relative Risk has no "already under way" state of its own). Episode
+    windows: each decline of T_s
     from a high, recovered by 1999, from 104 weeks before its peak to its recovery."""
     lv, mk = _cut(level), _cut(market)
     labels = {
@@ -88,6 +108,8 @@ def sector_inputs(
         "sector_relative_risk": relative_label(lv, mk, 12),
         "sector_bottoming": bottoming_label(lv, threshold),
         "sector_rebound": rebound_label(lv, threshold),
+        "sector_relative_opportunity": opportunity_label(lv, mk, 12),
+        "sector_long_run_opportunity": opportunity_label(lv, mk, 36),
     }
     on = {k: v.reindex(dates).to_numpy(dtype="float64") for k, v in labels.items()}
     dd = 1.0 - lv / lv.rolling("365D").max()
@@ -239,9 +261,7 @@ def build_controls(
     and lagged 24 months; positive: a noisy copy of each sector's outcome, and (Correction
     Risk) each sector's drawdown from its 52-week high moved 52 weeks earlier."""
     out: list[tuple[str, str, str, pn.Panel]] = []
-    for score in CONTROL_SCORES:
-        if score not in templates:
-            continue
+    for score in templates:
         t = templates[score]
         n, m = t.x.shape
         for i in range(ctl.PER_KIND):
@@ -293,8 +313,10 @@ def run_all(
     seed: int,
     workers: int,
     checkpoint: Path | None = None,
+    control_scores: Sequence[str] = CONTROL_SCORES,
 ) -> list[sc.Card]:
-    """Return one card per (indicator, score) in `panels` and per control. Seeds come from one
+    """Return one card per (indicator, score) in `panels` and per control (on
+    `control_scores`). Seeds come from one
     SeedSequence over the sorted tests (and their own stream for the controls), so results do
     not depend on `workers`; each test uses its tier's frozen surrogate count (tier N uses tier
     A's)."""
@@ -316,7 +338,7 @@ def run_all(
         jobs.append(PanelJob(card, p, own, int(sd)))
         real.setdefault(score, {})[ind] = p
     build_seed, run_seed = np.random.SeedSequence([seed, CONTROL_STREAM]).spawn(2)
-    templates = {s: template(s, inputs, dates) for s in CONTROL_SCORES}
+    templates = {s: template(s, inputs, dates) for s in control_scores}
     made = build_controls(templates, real, inputs, np.random.default_rng(build_seed))
     c_seeds = run_seed.generate_state(len(made), dtype=np.uint32)
     own = replace(settings, surrogates=surrogates_by_tier[scs.CONTROL_SURROGATES_FROM])
