@@ -362,6 +362,22 @@ def test_a_saved_card_is_used_only_for_identical_inputs(tmp_path: Path) -> None:
     assert job_key(_jobs()[0]) == job_key(j)
 
 
+def _fails_on_x1(job: Job) -> sc.Card:
+    if job.card.indicator == "x1":
+        raise ValueError("boom")
+    return _run_one(job)
+
+
+def test_a_failing_test_does_not_discard_the_others(tmp_path: Path) -> None:
+    """Regression (step-4 run, 2026-12-03): one test's crash used to stop the run and lose
+    every test still running. The others must finish and be saved, then the run fails loudly."""
+    jobs = _jobs()
+    with pytest.raises(DataError, match=r"1 tests failed: job 1: ValueError\('boom'\)"):
+        run_jobs(jobs, 2, tmp_path, runner=_fails_on_x1)
+    saved = {p.stem for p in tmp_path.glob("*.pkl")}
+    assert saved == {job_key(jobs[0]), job_key(jobs[2])}
+
+
 def test_a_corrupt_saved_file_fails_loudly(tmp_path: Path) -> None:
     j = _jobs()[0]
     (tmp_path / f"{job_key(j)}.pkl").write_bytes(pickle.dumps({"not": "a card"}))
