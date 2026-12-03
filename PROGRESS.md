@@ -71,9 +71,9 @@ _Last updated: 2026-12-01 (late)._
    (~20 h)**. A quick 999-surrogate check (not the frozen run) put 6 of the 13 real pooled
    tests below 0.10. By 2026-12-02 22:00 workers had ~14 h CPU each and no pooled card was
    saved (29 single-sector cards were, by 22:49 on 12-01); the PC also slept ~9 h. Expect
-   1.5-3 more days; owner chose to keep it running. Possible design-neutral speed-up (not
-   done): stop LOEO at the first window with p >= 0.10 (same gate, but the report names the
-   first such window, not the worst).
+   1.5-3 more days; owner chose to keep it running. For batch 2 only, LOEO stops at the first
+   window with p >= 0.10, most discovery positives first (owner, 2026-12-03; same gate, the
+   report names the first breaking window, not the worst).
    **Step 4b** (owner, 2026-12-02; CLAUDE.md §13, `spec/decisions.md` 2026-12-02 and 12-03):
    pre-registered in PR #66 (two Relative Opportunity scores, 12 months/10 points and 36
    months/20 points; five crowding and valuation indicators; new-score signs on relative
@@ -81,8 +81,8 @@ _Last updated: 2026-12-01 (late)._
    monthly returns with and without dividends ingested; `sectors/inputs.py` crowding series;
    `opportunity_label`; `sd sector-scorecards --batch 2`). Run batch 2 **after** the step-4 run
    finishes (both need the whole machine); it is about 26 real pooled tests and about 60
-   controls, so expect several days unless the LOEO speed-up is adopted first (decide before
-   the batch-2 run, since it is that run's design).
+   controls; the LOEO early stop (adopted 2026-12-03) cuts the tests that rest on one
+   episode, so expect roughly 1.5-3 days.
    Next after that: **step 5** (sector scores, now six per sector).
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.

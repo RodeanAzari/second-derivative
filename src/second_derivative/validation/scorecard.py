@@ -61,6 +61,10 @@ class Settings:
     noise_rep_surrogates: int = 199  # M3 inside each noise draw (its replication part)
     alarm_reps: int = 999  # M4
     iaaft_iter: int = 50
+    # Sector panels only (spec/decisions.md 2026-12-03): stop the leave-one-episode-out check at
+    # the first window that pushes p to LOEO_P, trying the windows with the most discovery
+    # positives first. Same pass/fail; the window named is the first that breaks it.
+    loeo_first_break: bool = False
 
 
 @dataclass(frozen=True)

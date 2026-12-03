@@ -269,6 +269,66 @@ def test_leave_one_episode_out_drops_a_window_from_its_own_sector_only() -> None
     assert rests
 
 
+def _three_windows(p: pn.Panel) -> pn.Panel:
+    """Sector 0: windows A (1972-73) and B (1984-85); sector 1: window C (1976-77); window D
+    (1950s) misses discovery. Discovery positives: A 10 weeks, B 30, C 20."""
+    y = np.zeros_like(p.y)
+    for j, start, n in ((0, "1972-03-03", 10), (0, "1984-03-02", 30), (1, "1976-03-05", 20)):
+        i = int(np.searchsorted(DATES, pd.Timestamp(start)))
+        y[i : i + n, j] = 1.0
+    w = sc.Window
+    windows = ((w("A", pd.Timestamp("1972-01-01"), pd.Timestamp("1973-12-31")),
+                w("B", pd.Timestamp("1984-01-01"), pd.Timestamp("1985-12-31"))),
+               (w("C", pd.Timestamp("1976-01-01"), pd.Timestamp("1977-12-31")),
+                w("D", pd.Timestamp("1955-01-01"), pd.Timestamp("1956-12-31"))))  # fmt: skip
+    return replace(p, y=y, windows=windows)
+
+
+def _fake_m3(p: pn.Panel, p_by_window: dict[str, float], tried: list[str]):  # type: ignore[no-untyped-def]  # test helper
+    """A deterministic pooled_m3: p is set by which window the masks dropped."""
+    full = pn._rows(p, *pn.DISCOVERY)
+    names = {(j, w.name): w for j in range(len(p.codes)) for w in p.windows[j]}
+
+    def m3(_p, masks, _s, _r):  # type: ignore[no-untyped-def]
+        for (j, name), w in names.items():
+            inside = (p.dates >= w.start) & (p.dates <= w.end)
+            if not masks[inside, j].any() and full[inside, j].any():
+                tried.append(name)
+                return 0.7, p_by_window[name]
+        raise AssertionError("no window dropped")
+
+    return m3
+
+
+@pytest.mark.parametrize(
+    ("p_by_window", "first", "expect", "tried"),
+    [
+        # Two windows break: the full scan names the worst (A), the early stop the one with the
+        # most discovery positives (B) after one test. Both say it rests on one episode.
+        ({"A": 0.40, "B": 0.20, "C": 0.03}, False, (True, "s0 A", 0.40), ["A", "B", "C"]),
+        ({"A": 0.40, "B": 0.20, "C": 0.03}, True, (True, "s0 B", 0.20), ["B"]),
+        # Only C breaks: tried second (20 positives), after B.
+        ({"A": 0.02, "B": 0.05, "C": 0.15}, True, (True, "s1 C", 0.15), ["B", "C"]),
+        # Nothing breaks: every window is tried and the worst is the same either way.
+        ({"A": 0.02, "B": 0.05, "C": 0.04}, False, (False, "s0 B", 0.05), ["A", "B", "C"]),
+        ({"A": 0.02, "B": 0.05, "C": 0.04}, True, (False, "s0 B", 0.05), ["B", "C", "A"]),
+    ],
+)
+def test_leave_one_episode_out_can_stop_at_the_first_window_that_breaks_it(
+    monkeypatch: pytest.MonkeyPatch,
+    p_by_window: dict[str, float],
+    first: bool,
+    expect: tuple[bool, str, float],
+    tried: list[str],
+) -> None:
+    p = _three_windows(_panel(False, 2, 12))
+    seen: list[str] = []
+    monkeypatch.setattr(pn, "pooled_m3", _fake_m3(p, p_by_window, seen))
+    out = pn.loeo(p, replace(FAST, loeo_first_break=first), np.random.default_rng(0))
+    assert out == expect
+    assert seen == tried  # window D (no discovery weeks) is never tested
+
+
 def test_panel_skill_is_the_event_weighted_mean_of_the_sectors() -> None:
     p = _panel(True, 2, 9)
     one = [replace(p, codes=(p.codes[j],), x=p.x[:, [j]], y=p.y[:, [j]], calm=p.calm[:, [j]],

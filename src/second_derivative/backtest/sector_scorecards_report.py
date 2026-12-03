@@ -137,12 +137,21 @@ def build_report(
         lines.append(f"| {tier} | {len(t)} | {n_pass} | at most {FDR_Q * n_pass:.1f} |")
     lines += ["", f"Not tested: {int((frame.status != 'tested').sum())} indicator x score "
               "pairs (listed below).", ""]  # fmt: skip
+    loeo_head = "LOEO first break, else worst" if settings.loeo_first_break else "LOEO worst"
+    loeo_note = (
+        " LOEO: the windows are tried most discovery positives first and the check stops at "
+        "the first window that pushes p to 0.10 or above (owner, 2026-12-03), so a window named "
+        "with p >= 0.10 is the first that breaks the result, not necessarily the worst; "
+        "with p < 0.10 every window was tried and it is the worst."
+        if settings.loeo_first_break
+        else ""
+    )
     lines += ["## Every test", "",
               "Events = positive label spells summed over the sectors, training 1970-1999 "
               "(discovery 1970-1989). Rep = replication AUC and p. Raw = Accuracy Score before "
-              "gates; noise = 95th percentile of the null score.", "",
+              "gates; noise = 95th percentile of the null score." + loeo_note, "",
               "| Indicator | Score | Tier | Sectors | Events (disc.) | AUC disc. | p | q "
-              "| Rep 1990s | Rep pre-1970 | AUC10 | BSS10 | J10 | S | LOEO worst | Noise | Raw "
+              f"| Rep 1990s | Rep pre-1970 | AUC10 | BSS10 | J10 | S | {loeo_head} | Noise | Raw "
               "| Accuracy | Grade | Gates |",
               "|" + "---|" * 20]  # fmt: skip
     for _, r in tested.sort_values(["score", "grade", "indicator"]).iterrows():
