@@ -36,6 +36,8 @@ Adding a sector = one `config/sectors/<id>.yaml` (name, live series or basket ru
 | **Relative Risk** | P(sector trails the S&P 500 total return by ≥10 percentage points over the next 12 months) — captures "the selloff hits this sector much harder than the market" |
 | **Sector Bottoming** | Same definition as market BTS (§10), applied to the sector during an active drawdown ≥ T_s |
 | **Sector Rebound** | Same definition as market RBS (§10), applied to the sector |
+| **Relative Opportunity** (added 2026-12-02) | P(sector beats the market total return by ≥10 percentage points over the next 12 months): the mirror of Relative Risk, for "cheap and ignored" sectors |
+| **Long-run Relative Opportunity** (added 2026-12-02) | P(sector beats the market total return by ≥20 percentage points over the next 36 months); research finds the cheap-and-unloved effect mostly at 3-5 years, so both horizons are tested and reported side by side |
 
 No per-sector recession score: show each sector's **recession sensitivity** as a fact (median drawdown during past NBER recessions) next to the market Recession Risk.
 
@@ -53,6 +55,8 @@ Prior weights: market 40%, generic sector 30%, sector-specific 30%; calibration 
 **Consistency check (warning, not a constraint):** the market-cap-weighted average of sector Correction Risk at the 10% threshold should broadly track market CRS; log large gaps for review.
 
 **Sector analogs (phase 3b step 7):** shown as history, not as a forecast, labelled "no forecast skill" beside the equal-weight benchmark, as the market analogs are (owner, 2026-12-01). Build a per-sector event library (sector declines ≥ T_s/2) and run the same snapshot + trendline matching (§9) on sector layers. Example matches for AI infrastructure: 2000 internet hardware, 2018 semis, 2022 semis, Jul 2024 AI pullback.
+
+**Crowding and valuation, batch 4b (2026-12-02).** Tested from the French files: dividend yield and price-to-book against the market, net share issuance, the sector's share of listed firms and of the market's value. **Trading volume and option activity by sector** have no free history before 2000, so they are live-only context: from sector-ETF volume and options once the data vendor is chosen (§0 decision 3), each against its own history, grade U until a live record exists. The sector page shows them on one chart with the sector's valuation over time (owner, 2026-12-02); the shown valuation needs a licensed source, since French data is never shown.
 
 ### Generic sector layer (computed for every sector)
 | Indicator | Source | Raises sector correction risk when |
