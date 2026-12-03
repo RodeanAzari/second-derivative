@@ -210,22 +210,31 @@ def _stability_aucs(p: Panel) -> list[float]:
 def loeo(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> tuple[bool, str, float]:
     """Return (rests on one episode, worst window, its p): each sector's own episode windows are
     dropped from that sector in turn and the discovery p recomputed; a window that misses the
-    sector's discovery weeks cannot change p and is skipped."""
+    sector's discovery weeks cannot change p and is skipped. With `settings.loeo_first_break`
+    the windows are tried in order of their discovery positive weeks (most first, ties in the
+    usual order) and the check stops at the first p >= LOEO_P, which is the window returned."""
     disc = _rows(p, *DISCOVERY)
-    worst, worst_p = "", -1.0
-    for j, code in enumerate(p.codes):
+    order: list[tuple[int, int, sc.Window, Bools]] = []
+    for j in range(len(p.codes)):
         for w in p.windows[j]:
             out = np.asarray((p.dates >= w.start) & (p.dates <= w.end), dtype=bool)
-            if not (out & disc[:, j]).any():
-                continue
-            masks = disc.copy()
-            masks[out, j] = False
-            try:
-                pv = pooled_m3(p, masks, settings, rng)[1]
-            except DataError:
-                pv = 1.0  # nothing left to test: the result rested on this episode
-            if pv > worst_p:
-                worst, worst_p = f"{code} {w.name}", pv
+            hit = out & disc[:, j]
+            if hit.any():
+                order.append((int(np.sum(p.y[hit, j] == 1)), j, w, out))
+    if settings.loeo_first_break:
+        order.sort(key=lambda t: -t[0])  # stable: ties keep the usual order
+    worst, worst_p = "", -1.0
+    for _, j, w, out in order:
+        masks = disc.copy()
+        masks[out, j] = False
+        try:
+            pv = pooled_m3(p, masks, settings, rng)[1]
+        except DataError:
+            pv = 1.0  # nothing left to test: the result rested on this episode
+        if pv > worst_p:
+            worst, worst_p = f"{p.codes[j]} {w.name}", pv
+        if settings.loeo_first_break and pv >= sc.LOEO_P:
+            break
     return worst_p >= sc.LOEO_P, worst, worst_p
 
 
