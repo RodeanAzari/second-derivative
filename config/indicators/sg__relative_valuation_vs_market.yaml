@@ -1,0 +1,117 @@
+# sg__relative_valuation_vs_market: pre-registered 2026-12-02 (phase 3b step 4b), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__relative_valuation_vs_market
+name: Sector price-to-book relative to the market
+category: valuation
+source:
+  provider: sector
+  series: relative_value
+  frequency: annual
+  vintages: false
+  publication_lag_days: 181
+  history_start: null
+transform:
+  type: level
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  big_tech:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  energy:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  financials:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  healthcare:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  homebuilders:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  industrials:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  metals_materials:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  precious_miners:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  reits:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  retail_discretionary:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  semis:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  software:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  staples:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  utilities:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 400
+lookahead_risk: false
+evidence: Industries priced at a record premium to the market have further to fall and tend to lag it
+  over the following years.
+citation: Asness, Moskowitz & Pedersen 2013; Fama-French industry BE/ME (annual, December market equity,
+  accounts assumed public by July); generic version of the step-3 relative-valuation rows
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_valuation
+hypothesis: A higher price-to-book premium over the market = expensive and crowded = more correction and
+  relative risk (+1), less relative opportunity (-1, both horizons).
+combination: null
+primary_target:
+  score: sector_long_run_opportunity
+  horizon_months: 36
+  statistic: auc
+timing: leading
+role: null

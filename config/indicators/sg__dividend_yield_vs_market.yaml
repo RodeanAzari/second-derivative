@@ -1,0 +1,104 @@
+# sg__dividend_yield_vs_market: pre-registered 2026-12-02 (phase 3b step 4b), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__dividend_yield_vs_market
+name: Sector dividend yield minus the market's
+category: valuation
+source:
+  provider: sector
+  series: dividend_yield
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: level
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  big_tech:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  energy:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  financials:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  healthcare:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  homebuilders:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  industrials:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  metals_materials:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  precious_miners:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  reits:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  retail_discretionary:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  semis:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  software:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  staples:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+  utilities:
+    sector_relative_risk: -1
+    sector_relative_opportunity: 1
+    sector_long_run_opportunity: 1
+thresholds: []
+phase_tags:
+- bottom
+- recovery
+min_history_months: 60
+max_staleness_days: 100
+lookahead_risk: false
+evidence: Cheap industries (high yield or book-to-market) beat expensive ones, mostly over several years;
+  over 12 months momentum can work against it.
+citation: Asness, Moskowitz & Pedersen 2013 (value everywhere); Cohen, Polk & Vuolteenaho 2003 (value
+  spread); French 49 industries with and without dividends (yield = trailing 12-month sum of the return
+  gap)
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_valuation
+hypothesis: A higher yield than the market's, against the sector's own history, = cheap = more chance
+  to beat the market (relative opportunity +1, both horizons) and less to trail it (relative risk -1).
+combination: null
+primary_target:
+  score: sector_long_run_opportunity
+  horizon_months: 36
+  statistic: auc
+timing: leading
+role: null

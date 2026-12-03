@@ -1,0 +1,118 @@
+# sg__net_issuance_12m: pre-registered 2026-12-02 (phase 3b step 4b), before any test. Do not edit
+# signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+id: sg__net_issuance_12m
+name: Sector net share issuance over 12 months, minus the market's
+category: sentiment
+source:
+  provider: sector
+  series: net_issuance
+  frequency: monthly
+  vintages: false
+  publication_lag_days: 1
+  history_start: null
+transform:
+  type: level
+scope: sector_generic
+sectors: []
+feeds: {}
+sector_feeds:
+  ai_infra:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  big_tech:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  energy:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  financials:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  healthcare:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  homebuilders:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  industrials:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  metals_materials:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  precious_miners:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  reits:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  retail_discretionary:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  semis:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  software:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  staples:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+  utilities:
+    sector_correction_risk: 1
+    sector_relative_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
+thresholds: []
+phase_tags:
+- top
+min_history_months: 60
+max_staleness_days: 100
+lookahead_risk: false
+evidence: Firms issue shares when their stock is dear; heavy net issuance predicts low returns, for stocks
+  and for industries and factors.
+citation: Pontiff & Woodgate 2008; Greenwood & Hanson 2012 (share issuance and factor timing); Loughran
+  & Ritter 1995. From French industry firm counts x average size (market value) against the industry's
+  return without dividends
+license_note: 'Ken French Data Library: internal research and backtests only, never shown raw (owner,
+  2026-12-01).'
+status: phase2
+tier: A
+family: sector_issuance
+hypothesis: More net issuance than the market = supply meeting crowded demand = more correction and relative
+  risk (+1), less relative opportunity (-1, both horizons).
+combination: null
+primary_target:
+  score: sector_relative_risk
+  horizon_months: 12
+  statistic: auc
+timing: leading
+role: null

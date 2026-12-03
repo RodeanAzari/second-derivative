@@ -36,8 +36,9 @@ Category = Literal[
 ]
 Score = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
 SectorScore = Literal[
-    "sector_correction_risk", "sector_relative_risk", "sector_bottoming", "sector_rebound"
-]
+    "sector_correction_risk", "sector_relative_risk", "sector_bottoming", "sector_rebound",
+    "sector_relative_opportunity", "sector_long_run_opportunity",
+]  # fmt: skip
 Provider = Literal[
     "fred", "alfred", "fed_ebp", "shiller", "finra", "cftc", "aaii", "naaim", "ici", "french",
     "prices", "cboe", "sec", "manual", "iacoviello", "epu", "philly_fed", "ludvigson", "fed_gsw",
@@ -46,8 +47,14 @@ Provider = Literal[
 ]  # fmt: skip
 # Provider `sector`: the sector's own total-return index (`total_return`) or the French market's
 # (`market`), built from the Ken French files read with the 1-day proxy lag (spec/09b,
-# spec/decisions.md 2026-12-01). Only sector-scope indicators read it.
-SECTOR_SERIES = ("total_return", "market", "relative_value")
+# spec/decisions.md 2026-12-01). Only sector-scope indicators read it. `relative_value`: the
+# market's price-to-book over the sector's (annual). Batch 4b (2026-12-02), monthly from the same
+# files: `dividend_yield` (the sector's trailing 12-month dividend yield minus the market's),
+# `net_issuance` (12-month growth of the sector's market value beyond its price return, minus the
+# market's), `firm_share` (the sector's share of all firms) and `market_value_share` (its share
+# of the market's value).
+SECTOR_SERIES = ("total_return", "market", "relative_value", "dividend_yield", "net_issuance",
+                 "firm_share", "market_value_share")  # fmt: skip
 Sign = Literal[1, -1]
 
 
@@ -222,7 +229,7 @@ class Threshold(_Strict):
 
 class PrimaryTarget(_Strict):
     score: Score | SectorScore
-    horizon_months: int = Field(ge=1, le=24)
+    horizon_months: int = Field(ge=1, le=36)  # 36: Long-run Relative Opportunity (2026-12-02)
     statistic: Literal["auc", "brier", "ic", "detection_speed"]
 
 

@@ -1,5 +1,7 @@
 # sg__sector_run_up_net_market_2: pre-registered 2026-12-01 (phase 3b step 2), before any test. Do not edit
 # signs, thresholds or the target after testing starts (CLAUDE.md §2 rules 3-4).
+# 2026-12-02 (phase 3b step 4b, before any test of these scores): signs added for sector_relative_opportunity
+# and sector_long_run_opportunity; existing signs unchanged.
 id: sg__sector_run_up_net_market_2
 name: Sector run-up over two years, raw and net of the market
 category: theme
@@ -24,34 +26,64 @@ feeds: {}
 sector_feeds:
   ai_infra:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   big_tech:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   energy:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   financials:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   healthcare:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   homebuilders:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   industrials:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   metals_materials:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   precious_miners:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   reits:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   retail_discretionary:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   semis:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   software:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   staples:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
   utilities:
     sector_correction_risk: 1
+    sector_relative_opportunity: -1
+    sector_long_run_opportunity: -1
 thresholds:
 - name: runup_50
   value: 0.5

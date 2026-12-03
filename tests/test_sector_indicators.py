@@ -48,7 +48,7 @@ def test_real_sector_indicators_load_apart_from_the_market_ones() -> None:
     market = load_indicators()
     sector = load_indicators(scopes=SECTOR)
     generic = {k: v for k, v in sector.items() if v.scope == "sector_generic"}
-    assert len(generic) == 11
+    assert len(generic) == 16  # 11 of step 2 + 5 crowding and valuation of step 4b (2026-12-02)
     assert not set(market) & set(sector)
     assert all(s.scope == "market" for s in market.values())
     sector_ids = {c.id for c in load_sectors()}
