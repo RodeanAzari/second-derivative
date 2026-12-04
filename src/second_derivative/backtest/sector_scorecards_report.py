@@ -24,6 +24,11 @@ SCORES = ("sector_correction_risk", "sector_relative_risk", "sector_bottoming", 
           "sector_relative_opportunity", "sector_long_run_opportunity")  # fmt: skip
 
 
+# How a weekly feature can be computed (`features.weekly_feature`); any other note is the reason
+# a sector has no feature.
+PATHS = ("once", "replay", "live")
+
+
 def _short(name: str) -> str:
     return name.removeprefix("sg__")
 
@@ -42,8 +47,8 @@ def build_report(
 ) -> str:
     """Return the report text. `frame` is `scorecard.finish` output for the sector tests and
     controls; `feature_notes` maps (indicator, sector) to how its weekly feature was computed
-    ("once", "replay") or why it has none. `batch` 2 = the crowding and valuation indicators and
-    the Relative Opportunity scores (step 4b), a family apart from batch 1."""
+    ("once", "replay", "live") or why it has none. `batch` 2 = the crowding and valuation
+    indicators and the Relative Opportunity scores (step 4b), a family apart from batch 1."""
     libs = ", ".join(f"{k} {v}" for k, v in library_versions().items())
     controls = frame[frame.control != ""]
     frame = frame[frame.control == ""]
@@ -183,12 +188,12 @@ def build_report(
         lines += ["", "## Not tested", "", "| Indicator | Score | Why |", "|---|---|---|"]
         lines += [f"| {r.indicator} | {SCORE_NAMES[r.score]} | {r.status} |"
                   for _, r in nt.sort_values(["indicator", "score"]).iterrows()]  # fmt: skip
-    missing = {k: v for k, v in feature_notes.items() if v not in ("once", "replay")}
+    missing = {k: v for k, v in feature_notes.items() if v not in PATHS}
     if missing:
         lines += ["", "Sectors left out of a test (no usable feature before 2000):", ""]
         lines += [f"- {i} x {s}: {why}" for (i, s), why in sorted(missing.items())]
     lines += controls_section(controls)
-    paths = pd.Series({k: v for k, v in feature_notes.items() if v in ("once", "replay")})
+    paths = pd.Series({k: v for k, v in feature_notes.items() if v in PATHS})
     lines += ["", "## How each feature was computed", "",
               f"{int((paths == 'once').sum())} indicator x sector features were computed once "
               "and read week by week, "
@@ -196,7 +201,9 @@ def build_report(
               "reapplied on each week's data: the explosive-price test, which reads the month "
               "in progress, and indicators mixing sector prices with another source); every one "
               "was checked against the live path on 16 sampled weeks "
-              "(`backtest/sector_features.py`).", ""]  # fmt: skip
+              "(`backtest/sector_features.py`); "
+              f"{int((paths == 'live').sum())} were read on the live path itself, week by week "
+              "(series with revised vintages, and spliced series).", ""]  # fmt: skip
     lines += [
         "## Limits",
         "",
