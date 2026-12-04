@@ -440,3 +440,18 @@ def test_controls_cover_both_kinds_for_each_control_score() -> None:
     assert all(p.x.shape == (len(DATES), 3) for p in walks)
     # each sector's random walk is its own
     assert not np.allclose(walks[0].x[:, 0], walks[0].x[:, 1], equal_nan=True)
+
+
+def test_the_report_counts_a_live_path_feature_as_computed_not_left_out() -> None:
+    from second_derivative.backtest.sector_scorecards_report import build_report
+
+    card = pn.run_panel_card(_card(), _panel(True, 1, 5), FAST, np.random.default_rng(2))
+    notes = {("x", "energy"): "once", ("y", "energy"): "replay", ("z", "energy"): "live",
+             ("w", "energy"): "no usable data before 2000"}  # fmt: skip
+    text = build_report(sc.finish([card]), FAST, 1, {"A": 10}, [CFG], {"energy": 0.1}, notes,
+                        datetime(2026, 12, 4, tzinfo=UTC), "snap")  # fmt: skip
+    left_out = text.split("Sectors left out of a test")[1].split("##")[0]
+    assert "w x energy: no usable data before 2000" in left_out
+    assert "z x energy" not in left_out
+    assert "1 were read on the live path itself" in text
+    assert "1 indicator x sector features were computed once" in text
