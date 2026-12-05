@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-12-01 (late)._
+_Last updated: 2026-12-04._
 
 ## Where we are
 
@@ -66,23 +66,26 @@ _Last updated: 2026-12-01 (late)._
    (101) and batch-2 (84) test went through with no crash before the restart.
    Both batches stop LOEO at the first window with p >= 0.10, most discovery positives first
    (owner, 2026-12-03; same gate, the report names the first breaking window, not the worst).
-   **Both runs restarted 2026-12-03 ~14:15 at commit 6feb518, side by side:**
-   - **Batch 1** (step 4) on this PC: detached worktree `/home/rodea/sd-run-sector-scorecards`,
-     `DATA_DIR=/home/rodea/SecondDerivative/data`, 14 workers, log
-     `data/logs/sector-scorecards-v1-run.log`, checkpoints `data/checkpoints/sector_scorecards/<hash>`.
-     Writes `reports/sector_scorecards_v1.md` and `.csv` into the worktree.
-   - **Batch 2** (step 4b) on the owner's second desktop (`ssh desktop`, Ryzen 5 5600, 12
-     threads, WSL capped at 30 GB): its own copy `~/SecondDerivative` synced by rsync (no
-     `.env`; store copied 2026-12-03, sha256 checked), 11 workers, log
-     `~/SecondDerivative/data/logs/sector-scorecards-v2-run.log`, checkpoints
-     `~/SecondDerivative/data/checkpoints/sector_scorecards_v2/<hash>`. Writes
-     `reports/sector_scorecards_v2.md` and `.csv` there: copy them back with rsync.
-   Each report names its machine. If a run dies, rerun the same command in the same place and
-   it resumes from its checkpoints. Per pooled test: ~10 min discovery, 25 min replication,
-   5 h noise line, plus LOEO when the discovery p is below 0.10 (now stopping early). Expect
-   1.5-3 days each. When each finishes: copy the report and CSV to a branch here, commit the
-   report on its own, PR, merge, show the owner (did the controls behave?). After batch 1:
-   `git worktree remove /home/rodea/sd-run-sector-scorecards`.
+   **Batch 1 done** (2026-12-04, PR #72, `reports/sector_scorecards_v1.md`): 44 tests, one
+   grade C (`sector_drawdown_52_week_high` for Sector Bottoming), every Sector Correction Risk
+   and Relative Risk test grade U; controls behave (0 of 46 negatives pass, 3 of 3 positives).
+   The full run was at 6feb518; the report was regenerated at c9a31a9 from its saved cards
+   after a text fix (PR #71: the 9 live-path features had been listed as "left out"); the CSV
+   is byte-identical. Worktree removed. Shown to the owner 2026-12-04.
+   **Batch 2** (step 4b) runs on the owner's second desktop (`ssh desktop`, Ryzen 5 5600, 12
+   threads, WSL capped at 30 GB) since 2026-12-03 at commit 6feb518: its own copy
+   `~/SecondDerivative` synced by rsync (no `.env`; store copied 2026-12-03, sha256 checked),
+   11 workers, log `~/SecondDerivative/data/logs/sector-scorecards-v2-run.log`, checkpoints
+   `~/SecondDerivative/data/checkpoints/sector_scorecards_v2/<hash>`. Windows Update restarted
+   the desktop 2026-12-04 01:29; resumed from its checkpoints at 11:16 (30 cards saved by
+   20:00, of about 84). If it dies, rerun the same command there and it resumes. **When it
+   finishes**, its report has the same "left out" text bug (6feb518 predates PR #71): rsync
+   the code at current `main` to the desktop (code only, never `data/` or `.env`), copy the
+   checkpoint folder `sector_scorecards_v2/6feb518...` to `sector_scorecards_v2/<new hash>`,
+   rerun `uv run sd sector-scorecards --batch 2 --workers 11` there (features rebuild ~15 min,
+   every card is reused, nothing is retested; check the folder does not grow), rsync
+   `reports/sector_scorecards_v2.md` and `.csv` back, commit the report on its own, PR,
+   merge, show the owner (did the controls behave?).
    **Step 4b** (owner, 2026-12-02; CLAUDE.md §13, `spec/decisions.md` 2026-12-02 and 12-03):
    pre-registered in PR #66 (two Relative Opportunity scores, 12 months/10 points and 36
    months/20 points; five crowding and valuation indicators; new-score signs on relative
