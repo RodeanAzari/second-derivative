@@ -14,6 +14,7 @@ from second_derivative.errors import DataError
 from second_derivative.validation import montecarlo as mc
 from second_derivative.validation import surrogates as sg
 from second_derivative.validation.metrics import auc
+from second_derivative.validation.pooled_study import pooled_auc
 
 Floats = np.typing.NDArray[np.float64]
 
@@ -133,6 +134,48 @@ def test_multivariate_iaaft_keeps_cross_correlation() -> None:
     # Each column alone run through IAAFT loses the link between columns.
     alone = np.column_stack([sg.iaaft(x[:, j], 1, rng)[0] for j in range(2)])
     assert abs(np.corrcoef(alone.T)[0, 1]) < 0.5 * target[0, 1]
+
+
+def test_multivariate_iaaft_is_not_pinned_by_a_constant_column() -> None:
+    # A constant column (a sample known for one value only, mirror-filled to the pool's span)
+    # has no spectrum outside frequency 0. In Schreiber & Schmitz (2000) each column's say in
+    # the common phase turn is weighted by its Fourier amplitude, so it has none here. With
+    # equal votes, two constant columns pinned the turn at 0 and every surrogate converged back
+    # to the original series (sector batch 2: pre-1970 replication p of 0.998-1.000).
+    rng = np.random.default_rng(8)
+    live = np.column_stack([ar1(450, 0.98, rng) for _ in range(10)])
+    x = np.column_stack([live, np.full(450, 3.0), np.full(450, 7.0)])
+    s = sg.iaaft(x, 20, rng)
+    np.testing.assert_array_equal(s[:, :, 10:], np.broadcast_to(x[:, 10:], (20, 450, 2)))
+    corr = [np.corrcoef(d[:, j], x[:, j])[0, 1] for d in s for j in range(10)]
+    # Persistent series keep some likeness to the original, far from a copy of it.
+    assert np.median(corr) < 0.6
+    assert not any(np.array_equal(d[:, :10], live) for d in s)
+    # The same columns without the constant ones give surrogates just as unlike the original.
+    s0 = sg.iaaft(live, 20, np.random.default_rng(8))
+    corr0 = [np.corrcoef(d[:, j], live[:, j])[0, 1] for d in s0 for j in range(10)]
+    assert abs(np.median(corr) - np.median(corr0)) < 0.15
+
+
+def test_pooled_surrogate_test_holds_its_size_with_a_constant_sample() -> None:
+    # Pooled M3 as the panels run it: four persistent, cross-correlated samples whose labels are
+    # unrelated to the indicator, plus a sample with one known value (constant) and a few
+    # labelled months. p must be about uniform: 60 runs of 99 surrogates, rejection at 10%
+    # about 6 (99.9% binomial range 0-15). Before the amplitude-weighted vote every null
+    # collapsed onto the observed AUC and p was 1 in every run.
+    rng = np.random.default_rng(21)
+    n = 360
+    p_values = []
+    for _ in range(60):
+        common = ar1(n, 0.97, rng)
+        x = np.column_stack([common + ar1(n, 0.97, rng) for _ in range(4)] + [np.full(n, 50.0)])
+        y = np.column_stack([(ar1(n, 0.97, rng) > 0.8).astype(float) for _ in range(5)])
+        masks = np.ones((n, 5), dtype=bool)
+        masks[: n - 6, 4] = False
+        null = np.array([pooled_auc(s, y, masks) for s in sg.iaaft(x, 99, rng, max_iter=50)])
+        p_values.append(mc.mc_test(pooled_auc(x, y, masks), null).p)
+    assert sum(p <= 0.10 for p in p_values) <= 15
+    assert np.median(p_values) < 0.8
 
 
 def test_iaaft_of_differences_rebuilds_a_trending_series() -> None:
