@@ -77,11 +77,13 @@ def iaaft(
     for _ in range(max_iter):
         f = np.fft.rfft(cur, axis=1)
         # New phases = original phases turned by one common angle per frequency, the angle
-        # closest to the current phases: alpha = atan2(sum sin(phi - phi0), sum cos(phi - phi0)).
-        # Relative phases between columns (their cross-spectrum) stay the original's; with one
-        # column this keeps the current phases unchanged.
-        d = np.angle(f) - phase0[None]
-        alpha = np.arctan2(np.sin(d).sum(axis=2), np.cos(d).sum(axis=2))
+        # closest to the current phases, each column weighted by its current amplitude
+        # (Schreiber & Schmitz 2000): alpha = arg(sum |F| exp(i(phi - phi0))). Relative phases
+        # between columns (their cross-spectrum) stay the original's; with one column this
+        # keeps the current phases unchanged. Unweighted, a constant column (no amplitude
+        # outside frequency 0, phi = phi0 = 0) voted for alpha = 0 at every frequency and
+        # pulled the surrogates back to the original.
+        alpha = np.angle(np.sum(f * np.exp(-1j * phase0[None]), axis=2))
         ph = phase0[None] + alpha[:, :, None]
         cur = np.fft.irfft(amp[None] * np.exp(1j * ph), n=n, axis=1)
         cur = _rank_remap(cur, sorted_x)

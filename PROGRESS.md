@@ -77,12 +77,14 @@ _Last updated: 2026-12-07._
    Opportunity and Long-run Relative Opportunity (q 0.028) but fails the 1990s replication and
    sits at or below the noise line. Controls behave (0 of 56 negatives, 2 of 2 positives). Run
    on this PC (worktree `/home/rodea/sd-run-sector-scorecards-v2`, removed).
-   **Open item before step 5:** `relative_valuation_vs_market` (and its shuffled-dates control)
-   shows pre-1970 replication p of 0.998-0.9999 with AUCs of 0.55-0.63, which a fair null
-   should not give; every other indicator and the lagged control look normal. Suspect the
-   pre-1970 surrogate null for the yearly BE/ME feature (ties or mirror fill). No grade can
-   change (replication already fails, all U), but find out whether the replication test has
-   a bug before reusing it.
+   **Open item resolved (2026-12-07):** the implausible pre-1970 replication p (0.998-1.000)
+   of `relative_valuation_vs_market` was a bug in the multivariate IAAFT: an unweighted phase
+   vote let a constant column (healthcare and precious miners have one annual value before
+   1970) pull every surrogate back to the original. Fixed with the amplitude-weighted vote of
+   Schreiber & Schmitz 2000 (`spec/decisions.md` 2026-12-07). Only those 5 pre-1970 p values
+   (4 tests + 1 control) were affected, no grade changes; `reports/sector_scorecards_v2.md`
+   is left as generated (its 5 values are wrong until any rerun; owner to decide whether a
+   ~38 h rerun is worth it).
    **Second desktop:** a copy of batch 2 there crashed three times (two numpy segfaults, one
    impossible index; different points in identical deterministic jobs), while this PC ran
    batches 1 and 2 with no fault. Its 64 results that overlap matched every grade (6 noise
@@ -94,7 +96,7 @@ _Last updated: 2026-12-07._
    months/20 points; five crowding and valuation indicators; new-score signs on relative
    strength and the run-up); data and code in PR #67 (French monthly returns with and without
    dividends; crowding series; `opportunity_label`; `sd sector-scorecards --batch 2`).
-   Next after that: **step 5** (sector scores, now six per sector).
+   **Next: step 5** (sector scores, now six per sector).
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
