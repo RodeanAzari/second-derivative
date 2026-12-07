@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-12-04._
+_Last updated: 2026-12-07._
 
 ## Where we are
 
@@ -72,20 +72,23 @@ _Last updated: 2026-12-04._
    The full run was at 6feb518; the report was regenerated at c9a31a9 from its saved cards
    after a text fix (PR #71: the 9 live-path features had been listed as "left out"); the CSV
    is byte-identical. Worktree removed. Shown to the owner 2026-12-04.
-   **Batch 2** (step 4b) runs on the owner's second desktop (`ssh desktop`, Ryzen 5 5600, 12
-   threads, WSL capped at 30 GB) since 2026-12-03 at commit 6feb518: its own copy
-   `~/SecondDerivative` synced by rsync (no `.env`; store copied 2026-12-03, sha256 checked),
-   11 workers, log `~/SecondDerivative/data/logs/sector-scorecards-v2-run.log`, checkpoints
-   `~/SecondDerivative/data/checkpoints/sector_scorecards_v2/<hash>`. Windows Update restarted
-   the desktop 2026-12-04 01:29; resumed from its checkpoints at 11:16 (30 cards saved by
-   20:00, of about 84). If it dies, rerun the same command there and it resumes. **When it
-   finishes**, its report has the same "left out" text bug (6feb518 predates PR #71): rsync
-   the code at current `main` to the desktop (code only, never `data/` or `.env`), copy the
-   checkpoint folder `sector_scorecards_v2/6feb518...` to `sector_scorecards_v2/<new hash>`,
-   rerun `uv run sd sector-scorecards --batch 2 --workers 11` there (features rebuild ~15 min,
-   every card is reused, nothing is retested; check the folder does not grow), rsync
-   `reports/sector_scorecards_v2.md` and `.csv` back, commit the report on its own, PR,
-   merge, show the owner (did the controls behave?).
+   **Batch 2 done** (2026-12-07, PR #74, `reports/sector_scorecards_v2.md`): 26 tests, all
+   grade U; `dividend_yield_vs_market` passes the tier-A hurdle on Relative Risk, Relative
+   Opportunity and Long-run Relative Opportunity (q 0.028) but fails the 1990s replication and
+   sits at or below the noise line. Controls behave (0 of 56 negatives, 2 of 2 positives). Run
+   on this PC (worktree `/home/rodea/sd-run-sector-scorecards-v2`, removed).
+   **Open item before step 5:** `relative_valuation_vs_market` (and its shuffled-dates control)
+   shows pre-1970 replication p of 0.998-0.9999 with AUCs of 0.55-0.63, which a fair null
+   should not give; every other indicator and the lagged control look normal. Suspect the
+   pre-1970 surrogate null for the yearly BE/ME feature (ties or mirror fill). No grade can
+   change (replication already fails, all U), but find out whether the replication test has
+   a bug before reusing it.
+   **Second desktop:** a copy of batch 2 there crashed three times (two numpy segfaults, one
+   impossible index; different points in identical deterministic jobs), while this PC ran
+   batches 1 and 2 with no fault. Its 64 results that overlap matched every grade (6 noise
+   lines differ, all on the 36-month score: AVX-512 here vs AVX2 there). Likely hardware
+   (memory or CPU overclock); owner asked to run a memory test. Don't use it for runs whose
+   numbers matter until that checks out.
    **Step 4b** (owner, 2026-12-02; CLAUDE.md §13, `spec/decisions.md` 2026-12-02 and 12-03):
    pre-registered in PR #66 (two Relative Opportunity scores, 12 months/10 points and 36
    months/20 points; five crowding and valuation indicators; new-score signs on relative
