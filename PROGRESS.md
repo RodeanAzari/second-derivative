@@ -122,8 +122,8 @@ _Last updated: 2026-12-08 (phase 3c-i steps 1-4)._
    `model.py`, `engine.py`, `margin.py`, `replay.py`; `uv run sd portfolio history`,
    `outlook --as-of`, `replay` (pre-2000 dates only; each a few seconds). Build choices in
    `spec/decisions.md` 2026-12-08 (build, phase 3c-i steps 1-4). **Next: step 5, the gate.**
-   Write its test design in `spec/decisions.md` first (origins, Kupiec/Christoffersen, the
-   volatility-scaling benchmark, the conditioned variant), get it merged, then run it.
+   Its test design is pre-registered (`spec/decisions.md` 2026-12-08, build, phase 3c-i step
+   5): build exactly that and run it; change nothing in the engine for the gate.
    Note for step 5: Correction Risk's walk-forward probability comes from the phase-1 gate's
    mapping (`backtest/baselines.walk_forward`); the conditioned variant reweights bootstrap
    blocks, so `engine.block_indices` needs weights.
