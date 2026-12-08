@@ -118,12 +118,12 @@ _Last updated: 2026-12-08 (phase 3c-i steps 1-4)._
 2. **Phase 3c-i approved** (owner, 2026-12-08): plan in CLAUDE.md §13 "Phase 3c-i work
    breakdown", choices in `spec/decisions.md` 2026-12-08 (proxies, two portfolios hidden,
    look-through moved to 3c-ii, gate on pre-2000 origins only, conditioning must earn its place).
-   **Steps 1-4 built** (2026-12-08, PRs #85-#88, merged on local runs): `portfolio/returns.py`,
+   **Steps 1-4 built** (2026-12-08, merged on local runs: #85, #87 (with step 2's #86), #90 (= #88)): `portfolio/returns.py`,
    `model.py`, `engine.py`, `margin.py`, `replay.py`; `uv run sd portfolio history`,
    `outlook --as-of`, `replay` (pre-2000 dates only; each a few seconds). Build choices in
    `spec/decisions.md` 2026-12-08 (build, phase 3c-i steps 1-4). **Next: step 5, the gate.**
-   Write its test design in `spec/decisions.md` first (origins, Kupiec/Christoffersen, the
-   volatility-scaling benchmark, the conditioned variant), get it merged, then run it.
+   Its test design is pre-registered (`spec/decisions.md` 2026-12-08, build, phase 3c-i step
+   5): build exactly that and run it; change nothing in the engine for the gate.
    Note for step 5: Correction Risk's walk-forward probability comes from the phase-1 gate's
    mapping (`backtest/baselines.walk_forward`); the conditioned variant reweights bootstrap
    blocks, so `engine.block_indices` needs weights.
@@ -220,6 +220,9 @@ _Last updated: 2026-12-08 (phase 3c-i steps 1-4)._
   harmless exit warning, not a failure.
 - **PRs:** wait for CI checks to appear before `gh pr checks --watch`, which exits early on a
   new PR. Merging a green PR is pre-authorised.
+- **Stacked PRs:** never merge with `--delete-branch` while another PR uses that branch as
+  its base: GitHub closes the dependent PR instead of retargeting it (#86, #88 on 2026-12-08).
+  Retarget the next PR to `main` first, or merge the top of the stack once.
 - **Pooled surrogate tests:** cost is dominated by `argsort` in IAAFT and scales with the
   rows of the calendar the pool spans; pass month-end rows only (`panel.pooled_m3`), not
   weekly rows with month-end masks (that was 5x slower).
