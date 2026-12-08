@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-12-08._
+_Last updated: 2026-12-08 (gate)._
 
 ## Where we are
 
@@ -104,12 +104,22 @@ _Last updated: 2026-12-08._
    Relative, Bottoming, Rebound and Opportunity scores sit at 64-70% coverage by design (no
    sector-specific layer). Sector Correction Risk tracks the market's closely (0.90), so
    expect step 6 to find little beyond market Correction Risk x beta.
-   **Next: step 6** (phase-3b gate: pre-2000 walk-forward per sector against base rate,
-   200-day rule and market Correction Risk x sector beta). **Show owner** after it.
+   **Step 6 done: gate not met** (2026-12-08, `reports/phase3b_gate.md`, `sd phase3b-gate`,
+   ~1 min; design pre-registered in PR #80, code PR #81). Sector Correction Risk beats base
+   rate, 200-day rule and market CRS x beta in 0 of 13 sectors (0 of 13 against base rate and
+   200-day alone; none in either sub-sample). Only gold miners and software had years with no
+   fit (separation / late start; decisions addendum 2026-12-08).
+   **Next: show the owner and wait.** Kill criteria: the owner chooses for the sector scores
+   (all 13 failed: "experimental", hidden, or the narrower product) before step 7 (sector
+   analogs as history). Don't start step 7 until the owner answers.
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
 ## Waiting on the owner
+
+- **Phase-3b gate not met** (`reports/phase3b_gate.md`, 2026-12-08): the owner chooses under
+  the kill criteria what happens to the sector scores (all 13 tested sectors failed) and
+  whether step 7 (sector analogs as history) goes ahead.
 
 - **Price quotes for sector volume and option data** (2026-12-02): drafts for CRSP and Cboe
   DataShop were given to the owner to send; nothing was sent by Claude. Without them, sector
