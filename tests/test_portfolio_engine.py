@@ -168,7 +168,8 @@ def test_outlook_is_reproducible_ordered_and_never_below_the_end_loss() -> None:
     # Worse with every horizon, and with leverage.
     p90 = [h.drawdown_quantiles[0.9] for h in a.horizons.values()]
     assert p90 == sorted(p90)
-    lev = en.outlook(assets, _portfolio({"sp500": 1.0}, 1.5), 5.0, as_of, SMALL, seed=5)
+    lev = en.outlook(assets, _portfolio({"sp500": 1.0}, 1.5), 5.0, as_of, SMALL, seed=5,
+                     excursion_pool=np.array([0.5]))  # fmt: skip
     one = en.outlook(assets, _portfolio({"sp500": 1.0}), 0.0, as_of, SMALL, seed=5)
     assert lev.horizons["1y"].drawdown_quantiles[0.9] > one.horizons["1y"].drawdown_quantiles[0.9]
 

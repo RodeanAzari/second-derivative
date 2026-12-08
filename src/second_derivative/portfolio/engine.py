@@ -24,6 +24,7 @@ import pandas as pd
 
 from second_derivative.conventions.calendar import trading_days
 from second_derivative.errors import DataError
+from second_derivative.portfolio import margin as mg
 from second_derivative.portfolio.config import ModelPortfolio
 from second_derivative.portfolio.model import complete_stretch
 
@@ -67,6 +68,7 @@ class Outlook:
     history_end: pd.Timestamp  # last day with every asset's return known
     paths: int
     horizons: dict[str, HorizonOutlook]
+    margin: mg.MarginOutlook | None = None
 
 
 def ewma_variance(r: np.ndarray, lam: float, warmup: int) -> np.ndarray:
@@ -118,6 +120,14 @@ def simulate_returns(
     """Return simulated daily returns, shape (paths, horizon, k), from the historical returns
     `history` (T, k): standardised by their EWMA forecast, block-bootstrapped jointly, and
     rescaled by a volatility that starts at the forecast for the day after the history."""
+    return simulate(history, horizon, settings, rng)[0]
+
+
+def simulate(
+    history: np.ndarray, horizon: int, settings: EngineSettings, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (simulated returns, each day's volatility forecast), both (paths, horizon, k);
+    see `simulate_returns`."""
     z, var = standardised(history, settings)
     if len(z) < settings.min_history_days:
         raise DataError(
@@ -126,12 +136,14 @@ def simulate_returns(
     idx = block_indices(len(z), settings.paths, horizon, settings.mean_block_days, rng)
     lam = settings.ewma_lambda
     out = np.empty((settings.paths, horizon, history.shape[1]))
+    vol = np.empty_like(out)
     v = np.broadcast_to(var[-1], (settings.paths, history.shape[1])).copy()
     for t in range(horizon):
-        r = np.sqrt(v) * z[idx[:, t]]
+        vol[:, t] = np.sqrt(v)
+        r = vol[:, t] * z[idx[:, t]]
         out[:, t] = r
         v = lam * v + (1.0 - lam) * r**2
-    return out
+    return out, vol
 
 
 def future_month_ends(as_of: date, horizon: int) -> np.ndarray:
@@ -151,12 +163,24 @@ def portfolio_path_returns(
     loan_daily_growth: float,
     resets: np.ndarray,
 ) -> np.ndarray:
+    """Return the portfolio's daily returns on equity along each path; see `simulate_account`."""
+    return simulate_account(asset_paths, weights, leverage, loan_daily_growth, resets)[0]
+
+
+def simulate_account(
+    asset_paths: np.ndarray,
+    weights: np.ndarray,
+    leverage: float,
+    loan_daily_growth: float,
+    resets: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the portfolio's daily returns on equity along each path, shape (paths, horizon).
 
     Holdings start at `weights` x leverage of equity 1 with a loan of leverage - 1 (the
     portfolio as rebalanced at the as-of close), drift with the asset
     returns, and are reset at each `resets` day's close. A path whose equity reaches zero
-    returns -100% that day and 0% after."""
+    returns -100% that day and 0% after. Also returns the holdings' value at each close
+    (before any reset) and the loan, both (paths, horizon), in units of the starting equity."""
     n_paths, horizon, _ = asset_paths.shape
     target = weights * leverage
     holdings = np.broadcast_to(target, (n_paths, len(weights))).copy()
@@ -164,10 +188,14 @@ def portfolio_path_returns(
     equity = np.ones(n_paths)
     alive = np.ones(n_paths, dtype=bool)
     out = np.zeros((n_paths, horizon))
+    long_close = np.zeros((n_paths, horizon))
+    loans = np.zeros((n_paths, horizon))
     for t in range(horizon):
         holdings = holdings * (1.0 + asset_paths[:, t])
         loan = loan * (1.0 + loan_daily_growth)
-        new_equity = holdings.sum(axis=1) - loan
+        long_close[:, t] = holdings.sum(axis=1)
+        loans[:, t] = loan
+        new_equity = long_close[:, t] - loan
         dead = alive & (new_equity <= 0.0)
         ret = np.where(alive, new_equity / np.where(equity > 0, equity, 1.0) - 1.0, 0.0)
         ret[dead] = -1.0
@@ -177,7 +205,7 @@ def portfolio_path_returns(
         if resets[t]:
             holdings = target[None, :] * equity[:, None]
             loan = (leverage - 1.0) * equity
-    return out
+    return out, long_close, loans
 
 
 def drawdowns(path_returns: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -229,11 +257,16 @@ def outlook(
     as_of: date,
     settings: EngineSettings | None = None,
     seed: int = DEFAULT_SEED,
+    excursion_pool: np.ndarray | None = None,
 ) -> Outlook:
     """Return the unconditioned outlook for `portfolio` from the asset returns known on
     `as_of` (`returns.asset_returns(con, as_of)`), rebalanced at the as-of close. A margin
     loan pays `loan_rate_pct` (the bill rate known on `as_of` plus the spread, percent a year)
-    over 252 trading days a year for the whole horizon."""
+    over 252 trading days a year for the whole horizon. A leveraged portfolio (one stock
+    asset only, for now) also gets the margin outlook, which needs `excursion_pool`: past
+    intraday excursions below the close in volatilities (`margin.excursions`), drawn
+    independently for each simulated day. A breach does not stop the drawdown paths: they show
+    the account as if it were never sold out."""
     settings = settings or EngineSettings()
     if len(assets) and assets.index[-1] > pd.Timestamp(as_of):
         raise DataError(f"asset returns after the as-of date {as_of} were passed")
@@ -241,15 +274,24 @@ def outlook(
     hist = complete_stretch(assets[names], portfolio.id)
     horizon = max(HORIZONS.values())
     rng = np.random.default_rng(seed)
-    paths = simulate_returns(hist.to_numpy(dtype="float64"), horizon, settings, rng)
+    paths, vol = simulate(hist.to_numpy(dtype="float64"), horizon, settings, rng)
     growth = (1.0 + loan_rate_pct / 100.0) ** (1.0 / 252.0) - 1.0
-    port = portfolio_path_returns(
+    port, long_close, loan = simulate_account(
         paths,
         np.array([portfolio.weights[n] for n in names]),
         portfolio.leverage,
         growth,
         future_month_ends(as_of, horizon),
     )
+    margin = None
+    if portfolio.leverage > 1.0:
+        if len(names) != 1:
+            raise DataError(f"{portfolio.id}: margin is modelled for one stock asset only")
+        if excursion_pool is None or len(excursion_pool) == 0:
+            raise DataError(f"{portfolio.id}: a leveraged portfolio needs intraday excursions")
+        draws = excursion_pool[rng.integers(0, len(excursion_pool), long_close.shape)]
+        margin = mg.margin_outlook(long_close, loan, vol[:, :, 0], draws, portfolio.leverage,
+                                   HORIZONS)  # fmt: skip
     return Outlook(
         portfolio=portfolio.id,
         as_of=as_of,
@@ -257,4 +299,5 @@ def outlook(
         history_end=pd.Timestamp(hist.index[-1]),
         paths=settings.paths,
         horizons=summarise(port, HORIZONS),
+        margin=margin,
     )

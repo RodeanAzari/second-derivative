@@ -1475,9 +1475,11 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
     from second_derivative.backtest.sector_scorecards import TRAINING_END
     from second_derivative.errors import DataError
     from second_derivative.portfolio import engine as en
+    from second_derivative.portfolio import margin as mg
     from second_derivative.portfolio import returns as pr
     from second_derivative.portfolio.config import ModelPortfolio, load_model_portfolios
     from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
     from second_derivative.store.schema import connect
 
     if args.as_of > TRAINING_END:
@@ -1488,6 +1490,9 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
     try:
         assets = pr.asset_returns(con, args.as_of)
         bill = pr.bill_rate_pct(con, args.as_of)
+        lows = mg.excursions(asof(con, pr.SP500, args.as_of)["value"],
+                             asof(con, pr.SP500_LOW, args.as_of)["value"], args.as_of,
+                             en.EngineSettings().ewma_lambda)  # fmt: skip
     except DataError as exc:
         print(f"error: {exc}")
         return 1
@@ -1503,7 +1508,7 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
     for p in (*cfg.shown(), index):
         rate = bill + spread if p.leverage > 1.0 else 0.0
         try:
-            o = en.outlook(assets, p, rate, args.as_of)
+            o = en.outlook(assets, p, rate, args.as_of, excursion_pool=lows)
         except DataError as exc:
             print(f"  {p.id:<14} not computed: {exc}")
             continue
@@ -1514,9 +1519,19 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
             print(f"    {name:>2}: {q[0.5]:5.1%} / {q[0.75]:5.1%} / {q[0.9]:5.1%} / {q[0.95]:5.1%}"
                   f"   P(20%+) {h.prob_drawdown_at_least[0.2]:5.1%} "
                   f"(+/- {1.96 * h.prob_standard_error[0.2]:.1%})")  # fmt: skip
+        if o.margin is not None:
+            m = o.margin
+            for req, label in ((mg.MAINTENANCE, "normal"), (mg.HOUSE_STRESS, "house stress")):
+                chances = ", ".join(f"{n} {v:.1%}" for n, v in m.prob_liquidation[req].items())
+                warn, liq = m.fall_to_warning[req], m.fall_to_liquidation[req]
+                print(f"    margin, {label} ({req:.0%} maintenance): a {warn:.1%} fall from a "
+                      f"month start brings the warning, {liq:.1%} liquidation; chance of "
+                      f"liquidation {chances}")  # fmt: skip
     if any(p.leverage > 1.0 for p in cfg.shown()):
-        print(f"Margin loan at the 3-month bill ({bill:.2f}%) + {spread} points, an assumption; "
-              "margin calls are not modelled yet (phase 3c-i step 3)")  # fmt: skip
+        print(f"Margin loan at the 3-month bill ({bill:.2f}%) + {spread} points, an assumption. "
+              "Liquidation is tested at each simulated day's intraday low; the drawdown figures "
+              "show the account as if it were never sold out. Broker margin rules can change "
+              "without notice; your broker's own figures are authoritative.")  # fmt: skip
     print("Information only. Not investment advice.")
     return 0
 

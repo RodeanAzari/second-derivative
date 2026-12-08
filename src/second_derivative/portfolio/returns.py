@@ -27,6 +27,7 @@ from second_derivative.store.asof import asof
 NY = "America/New_York"
 DAYS_PER_YEAR = 365.25
 SP500 = "yahoo:^GSPC:close"
+SP500_LOW = "yahoo:^GSPC:low"
 NASDAQ = "yahoo:^IXIC:close"
 DIVIDEND = "shiller:dividend"
 BILL = "fred:TB3MS"
