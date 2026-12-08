@@ -173,6 +173,10 @@ def build_parser() -> argparse.ArgumentParser:
         "outlook", help="each shown model portfolio's simulated drawdowns (unconditioned engine)"
     )
     port_out.add_argument("--as-of", type=date.fromisoformat, required=True)
+    port_rep = port_cmd.add_parser(
+        "replay", help="past S&P 500 declines of 10%%+ replayed on each shown model portfolio"
+    )
+    port_rep.add_argument("--as-of", type=date.fromisoformat, default=date(1999, 12, 31))
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
@@ -1471,6 +1475,56 @@ def _write(path: Path, text: str) -> int:
     return 0
 
 
+def _portfolio_replay(args: argparse.Namespace) -> int:
+    from second_derivative.backtest.sector_scorecards import TRAINING_END
+    from second_derivative.errors import DataError
+    from second_derivative.portfolio import margin as mg
+    from second_derivative.portfolio import replay as rp
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.portfolio.config import load_model_portfolios
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    if args.as_of > TRAINING_END:
+        print(f"error: --as-of must be on or before {TRAINING_END} (the holdout is closed)")
+        return 2
+    cfg = load_model_portfolios()
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    try:
+        assets = pr.asset_returns(con, args.as_of)
+        close = asof(con, pr.SP500, args.as_of)["value"]
+        low = asof(con, pr.SP500_LOW, args.as_of)["value"]
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    finally:
+        con.close()
+    spread = cfg.financing.loan_spread_pct_points
+    print(f"Past S&P 500 declines of 10%+ (from a high, recovered by {args.as_of}) replayed on "
+          "each model portfolio, set up at the peak close and run to the trough; training "
+          "data only")  # fmt: skip
+    for p in cfg.shown():
+        reps = rp.replay_all(assets, p, spread, close, low, args.as_of)
+        print(f"  {p.id} ({p.name}): {len(reps)} declines its history covers")
+        for x in reps:
+            line = (f"    {x.peak:%Y-%m-%d} to {x.trough:%Y-%m-%d}  S&P 500 -{x.index_depth:4.1%}"
+                    f"  portfolio worst {x.worst_drawdown:5.1%}, "
+                    f"at the trough {x.end_return:+6.1%}")  # fmt: skip
+            if x.first_breach_day:
+                parts = []
+                for m in (mg.MAINTENANCE, mg.HOUSE_STRESS):
+                    day = x.first_breach_day[m]
+                    hit = f"liquidated day {day}" if day is not None else "no liquidation"
+                    parts.append(f"{m:.0%}: {hit}, lowest cushion {x.lowest_cushion[m]:.0%}")
+                line += "  |  " + "; ".join(parts)
+                if not x.intraday_lows:
+                    line += " (closes only, before 1962)"
+            print(line)
+    print("Information only. Not investment advice.")
+    return 0
+
+
 def _portfolio_outlook(args: argparse.Namespace) -> int:
     from second_derivative.backtest.sector_scorecards import TRAINING_END
     from second_derivative.errors import DataError
@@ -1635,6 +1689,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "portfolio":
         if args.portfolio_command == "outlook":
             return _portfolio_outlook(args)
+        if args.portfolio_command == "replay":
+            return _portfolio_replay(args)
         return _portfolio_history(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
