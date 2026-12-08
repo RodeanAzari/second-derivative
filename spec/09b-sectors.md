@@ -54,6 +54,8 @@ Prior weights: market 40%, generic sector 30%, sector-specific 30%; calibration 
 
 **Consistency check (warning, not a constraint):** the market-cap-weighted average of sector Correction Risk at the 10% threshold should broadly track market CRS; log large gaps for review.
 
+**Display after the phase-3b gate (owner, 2026-12-08):** the gate was not met in any sector (`reports/phase3b_gate.md`), so the six sector scores and Theme Stress are computed, cached and logged but **not shown**. Sectors appear as history: base rates, past declines and the sector analogs below. A sector score returns to display only by passing a new pre-registered gate (`spec/decisions.md`).
+
 **Sector analogs (phase 3b step 7):** shown as history, not as a forecast, labelled "no forecast skill" beside the equal-weight benchmark, as the market analogs are (owner, 2026-12-01). Build a per-sector event library (sector declines ≥ T_s/2) and run the same snapshot + trendline matching (§9) on sector layers. Example matches for AI infrastructure: 2000 internet hardware, 2018 semis, 2022 semis, Jul 2024 AI pullback.
 
 **Crowding and valuation, batch 4b (2026-12-02).** Tested from the French files: dividend yield and price-to-book against the market, net share issuance, the sector's share of listed firms and of the market's value. **Trading volume and option activity by sector** have no free history before 2000, so they are live-only context: from sector-ETF volume and options once the data vendor is chosen (§0 decision 3), each against its own history, grade U until a live record exists. The sector page shows them on one chart with the sector's valuation over time (owner, 2026-12-02); the shown valuation needs a licensed source, since French data is never shown.
