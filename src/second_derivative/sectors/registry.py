@@ -1,12 +1,14 @@
 """Load the sector configs in `config/sectors/<id>.yaml` (spec/09b, phase 3b step 1)."""
 
 from pathlib import Path
+from typing import Literal, get_args
 
 import pydantic
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from second_derivative.errors import ConfigError
+from second_derivative.indicators.schema import Category, SectorScore
 
 DEFAULT_DIR = Path("config/sectors")
 
@@ -32,6 +34,23 @@ class SectorConfig(BaseModel):
     # Loose proxies: listed in the reports, never tested (phase 3b plan).
     experimental: bool
     note: str = ""
+    # Market layer (spec/09b, phase 3b step 5): fixed sign per sector score and market category
+    # (0 = left out). `load_sectors` requires every score for a tested sector; experimental
+    # sectors have none.
+    market_exposures: dict[SectorScore, dict[Category, Literal[-1, 0, 1]]] = Field(
+        default_factory=dict
+    )
+
+    @pydantic.model_validator(mode="after")
+    def _exposures(self) -> "SectorConfig":
+        if self.experimental:
+            if self.market_exposures:
+                raise ValueError("an experimental sector is not scored: no market_exposures")
+            return self
+        for score, signs in self.market_exposures.items():
+            if not any(signs.values()):
+                raise ValueError(f"market_exposures.{score}: every sign is 0")
+        return self
 
     @pydantic.field_validator("industries")
     @classmethod
@@ -62,6 +81,9 @@ def load_sectors(directory: Path = DEFAULT_DIR) -> list[SectorConfig]:
             raise ConfigError(f"{path}: {exc}") from exc
         if cfg.id != path.stem:
             raise ConfigError(f"{path}: id {cfg.id!r} does not match the file name")
+        missing = sorted(set(get_args(SectorScore)) - set(cfg.market_exposures))
+        if not cfg.experimental and missing:
+            raise ConfigError(f"{path}: market_exposures missing for {missing}")
         out.append(cfg)
     return out
 
