@@ -122,6 +122,9 @@ def build_parser() -> argparse.ArgumentParser:
     analog.add_argument("--as-of", type=date.fromisoformat, required=True)
     analog.add_argument("--blend", type=float, default=None, help="snapshot share, 0-1")
     analog.add_argument("--min-similarity", type=float, default=None)
+    analog.add_argument(
+        "--sector", default=None, help="a tested sector id: its analogs, as history (3b step 7)"
+    )
 
     gate3 = commands.add_parser(
         "phase3-gate",
@@ -916,6 +919,109 @@ def _analog(args: argparse.Namespace) -> int:
     return 0
 
 
+def _sector_analog(args: argparse.Namespace) -> int:
+    import duckdb
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.analog import forecast as fc
+    from second_derivative.analog import gate as gt
+    from second_derivative.analog import library as lib
+    from second_derivative.analog import sector as sa
+    from second_derivative.backtest import sector_scorecards as scs
+    from second_derivative.errors import DataError
+    from second_derivative.indicators.registry import SECTOR, load_indicators
+    from second_derivative.indicators.schema import SectorScore
+    from second_derivative.provenance import matching_cache
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.sectors import inputs as si
+    from second_derivative.sectors import labels as sl
+    from second_derivative.sectors import scores as ss
+    from second_derivative.sectors.registry import load_sectors, load_thresholds
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    if args.as_of > scs.TRAINING_END:
+        print(f"error: --as-of must be on or before {scs.TRAINING_END} (the holdout is closed)")
+        return 2
+    by_id = {c.id: c for c in scs.testable(load_sectors())}
+    cfg_sector = by_id.get(args.sector)
+    if cfg_sector is None:
+        print(f"error: --sector must be one of the tested sectors: {', '.join(sorted(by_id))}")
+        return 2
+    blend = fc.DEFAULT_BLEND if args.blend is None else args.blend
+    min_sim = fc.DEFAULT_MIN_SIMILARITY if args.min_similarity is None else args.min_similarity
+    settings = Settings()
+    derived = settings.data_dir / "derived"
+    mk_dir = matching_cache(derived / "scores", lib.SCORE_CACHE_INPUTS)
+    sec_dir = matching_cache(derived / "sector_scores",
+                             (*lib.SCORE_CACHE_INPUTS, *SECTOR_SCORE_CACHE_INPUTS))  # fmt: skip
+    if mk_dir is None or sec_dir is None:
+        print("error: no score cache matches the current code: run `uv run sd readouts` and "
+              "`uv run sd sector-scores`")  # fmt: skip
+        return 1
+    specs = load_indicators(scopes=SECTOR)
+    cfg = ss.load_config(specs)
+    table = load_categories()
+    market = lib.read_score_cache(mk_dir, ("correction_risk", "bottoming", "rebound"))
+    designs = {}
+    for score in sa.SECTOR_SCORES:
+        frame_cols = duckdb.read_parquet(str(sec_dir / f"{args.sector}__{score}.parquet")).columns
+        own = [c.removeprefix("pct:") for c in frame_cols
+               if c.startswith("pct:") and not c.startswith("pct:market:")]  # fmt: skip
+        source = ss.MARKET_SOURCE[score]
+        cats = [c.removeprefix("market:") for c in ss.market_inputs(market, source).columns]
+        s: SectorScore = score  # type: ignore[assignment]  # one of SECTOR_SCORES
+        designs[score] = ss.design(cfg_sector, s, cfg, specs, cats, table.weights(source), own)
+    features, dropped = sa.snapshot_features(designs)
+    threshold = load_thresholds()[args.sector]
+    con = connect(settings.data_dir / "second_derivative.duckdb")
+    try:
+        levels = si.sector_level(con, cfg_sector, args.as_of)
+        usrec = asof(con, "fred:USREC", args.as_of)["value"]
+    except DataError as exc:
+        print(f"error: {args.sector}: no sector history as of {args.as_of} ({exc})")
+        return 1
+    finally:
+        con.close()
+    levels.index = pd.DatetimeIndex(levels.index).as_unit("s")
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    try:
+        panel = sa.read_sector_cache(sec_dir, args.sector)
+        sa.check_duplicates(panel, dropped)
+        grid = pd.DatetimeIndex(scs.grid()).as_unit("s")
+        grid = grid[grid <= pd.Timestamp(args.as_of)]
+        as_of = pd.Timestamp(grid[-1])
+        episodes = sa.known_sector_episodes(args.sector, levels, usrec, as_of, grid,
+                                            threshold / 2)  # fmt: skip
+        cands = fc.candidate_matches(panel, as_of, episodes, grid, features, sa.SECTOR_SCORES)
+        cutoff = load_scores(load_indicators(), table).readouts.fragile_cutoff_pct
+        label = sa.weekly_label(sl.drop_label(levels, threshold, 12), grid)
+        score_crs = panel["sector_correction_risk"].loc[:as_of]
+        runs = lib.warning_runs(score_crs, label.reindex(score_crs.index), cutoff)
+        forecast = fc.build_forecast(
+            cands, episodes, {args.sector: levels}, grid, blend, min_sim,
+            sa.no_tags(episodes), fc.near_miss_weeks(runs, grid),
+        )  # fmt: skip
+        diffs = (fc.differences(panel, as_of, list(forecast.matches["week"]), features=features)
+                 if forecast else [])  # fmt: skip
+        in_cands = set(cands["episode"])
+        pool = [e for e in episodes if e.id in in_cands]
+        benchmark = gt.base_quantiles(
+            [e.id for e in pool], {e.id: gt.episode_base_outcomes(e, levels, grid) for e in pool}
+        )
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    bench = benchmark if np.isfinite(benchmark).all() else None
+    subject = (f"{cfg_sector.name} total return, declines of {100 * threshold / 2:.1f}%+; "
+               "French industry history")  # fmt: skip
+    print(fc.render(forecast, as_of, len(cands), blend, min_sim, diffs, bench, subject,
+                    sa.NO_SKILL, decline_types=False))  # fmt: skip
+    return 0
+
+
 # Code the cached analog candidate rows depend on, besides the score cache's inputs.
 ANALOG_ROWS_INPUTS = (
     "src/second_derivative/analog/events.py",
@@ -1391,7 +1497,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "phase3b-gate":
         return _phase3b_gate()
     if args.command == "analog":
-        return _analog(args)
+        return _sector_analog(args) if args.sector else _analog(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":

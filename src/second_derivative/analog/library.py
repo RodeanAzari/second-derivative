@@ -64,9 +64,11 @@ class Episode:
 
     `recession` is True when an NBER recession month falls between the peak's month and the
     trough. `id` is stable: index, kind and peak date (a leg's peak can equal its episode's).
+    `index` is "spx" or "ixic" for the market library, a sector id for a sector's (phase 3b
+    step 7).
     """
 
-    index: IndexId
+    index: str
     kind: Kind
     decline: Decline
     recession: bool

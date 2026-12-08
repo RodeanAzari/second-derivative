@@ -27,8 +27,9 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from second_derivative.analog.library import WEEKS_AFTER_TROUGH, Episode, WarningRun
+from second_derivative.analog.library import SCORES, WEEKS_AFTER_TROUGH, Episode, WarningRun
 from second_derivative.analog.snapshot import (
+    SNAPSHOT_FEATURES,
     known_percentiles,
     last_known_window_end,
     snapshot_matches,
@@ -69,15 +70,18 @@ def candidate_matches(
     as_of: pd.Timestamp,
     episodes: Sequence[Episode],
     grid: pd.DatetimeIndex,
+    features: Sequence[str] = SNAPSHOT_FEATURES,
+    scores: Sequence[str] = SCORES,
 ) -> pd.DataFrame:
     """Return one row per episode with both a snapshot and a trendline match as of `as_of`.
 
     Columns: `episode`, the clock `week` (the snapshot's) with its `weeks_from_peak` and
     `weeks_from_trough`, `snapshot_similarity`, `trend_similarity` and `speed_ratio` (means over
     the lengths in `LENGTHS` that matched). `panel` holds the four scores and the category scores
-    (`library.read_score_cache`); `episodes` must be known as of `as_of`.
+    (`library.read_score_cache`); `episodes` must be known as of `as_of`. `features` and
+    `scores`: the panel columns of the snapshot and of the trendline match.
     """
-    snap = snapshot_matches(panel, as_of, episodes, grid)
+    snap = snapshot_matches(panel, as_of, episodes, grid, features)
     cols = [
         "episode", "week", "weeks_from_peak", "weeks_from_trough",
         "snapshot_similarity", "trend_similarity", "speed_ratio",
@@ -90,8 +94,8 @@ def candidate_matches(
     known = panel.index[panel.index <= limit]
     parts = []
     for length in LENGTHS:
-        costs = stretch_costs(panel, as_of, length, pd.DatetimeIndex(known))
-        trend = trendline_matches(panel, as_of, episodes, grid, length, costs=costs)
+        costs = stretch_costs(panel, as_of, length, pd.DatetimeIndex(known), scores)
+        trend = trendline_matches(panel, as_of, episodes, grid, length, costs, scores)
         sim = trend_similarity(costs["cost"].to_numpy(), trend["cost"].to_numpy(dtype="float64"))
         parts.append(
             pd.DataFrame(
@@ -301,12 +305,16 @@ def build_forecast(
 
 
 def differences(
-    panel: pd.DataFrame, as_of: pd.Timestamp, weeks: Sequence[pd.Timestamp], top: int = 3
+    panel: pd.DataFrame,
+    as_of: pd.Timestamp,
+    weeks: Sequence[pd.Timestamp],
+    top: int = 3,
+    features: Sequence[str] = SNAPSHOT_FEATURES,
 ) -> list[list[tuple[str, float]]]:
     """Return, for each match week, the `top` category scores that differ most between today
     and that week: (feature, today minus the match in percentile points among the weeks known
     as of `as_of`), largest gap first. Features missing on either side are left out."""
-    pct = known_percentiles(panel, as_of)
+    pct = known_percentiles(panel, as_of, features)
     names = list(pct.columns)
     today = pct.loc[as_of].to_numpy(dtype="float64")
     out = []
@@ -345,14 +353,19 @@ def render(
     min_similarity: float,
     diffs: Sequence[Sequence[tuple[str, float]]] = (),
     benchmark: np.ndarray | None = None,
+    subject: str = "S&P 500",
+    notice: str = NO_SKILL,
+    decline_types: bool = True,
 ) -> str:
     """Return the matches and what followed them as plain text for `sd analog`. Shown as
     history, not as a forecast (owner, 2026-12-01): `benchmark` holds the `QUANTILES` of the
-    further decline over every week of the same episodes, equally weighted."""
+    further decline over every week of the same episodes, equally weighted. `subject` names the
+    index the episodes and outcomes come from; `notice` is the no-skill line; `decline_types`
+    False leaves out the decline-type line (sector declines carry no trigger tags)."""
     head = [
-        f"Past weeks like {as_of:%Y-%m-%d}, and what followed (S&P 500; blend {blend:.2f}, "
+        f"Past weeks like {as_of:%Y-%m-%d}, and what followed ({subject}; blend {blend:.2f}, "
         f"minimum similarity {min_similarity:.0f}; {n_candidates} candidate episodes)",
-        NO_SKILL,
+        notice,
     ]
     if fc is None:
         return "\n".join([*head, "No close historical match."])
@@ -406,7 +419,10 @@ def render(
         f"  chance of a further 10% / 20% fall: within 6 months {100 * ch['fall_10_6m']:.0f}% / "
         f"{100 * ch['fall_20_6m']:.0f}%, within 12 months {100 * ch['fall_10_12m']:.0f}% / "
         f"{100 * ch['fall_20_12m']:.0f}%",
-        "Decline type (share of matches carrying each tag, entered with hindsight): "
-        + ", ".join(f"{t} {100 * s:.0f}%" for t, s in fc.decline_type.items()),
     ]
+    if decline_types:
+        lines.append(
+            "Decline type (share of matches carrying each tag, entered with hindsight): "
+            + ", ".join(f"{t} {100 * s:.0f}%" for t, s in fc.decline_type.items())
+        )
     return "\n".join(lines)

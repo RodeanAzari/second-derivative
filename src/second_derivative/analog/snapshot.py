@@ -106,10 +106,12 @@ def window_weeks(e: Episode, grid: pd.DatetimeIndex) -> pd.DataFrame:
     )
 
 
-def known_percentiles(panel: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
-    """Return the panel's weeks up to `as_of`, each column as the percentile (0-100) of its value
-    among that column's values in those weeks (average rank for ties; NaN stays NaN)."""
-    known = panel.loc[:as_of, list(SNAPSHOT_FEATURES)].astype("float64")
+def known_percentiles(
+    panel: pd.DataFrame, as_of: pd.Timestamp, features: Sequence[str] = SNAPSHOT_FEATURES
+) -> pd.DataFrame:
+    """Return the panel's weeks up to `as_of`, each of `features` as the percentile (0-100) of
+    its value among that column's values in those weeks (average rank for ties; NaN stays NaN)."""
+    known = panel.loc[:as_of, list(features)].astype("float64")
     out: pd.DataFrame = known.rank(pct=True, method="average") * 100.0
     return out
 
@@ -163,20 +165,23 @@ def similarity(d2: np.ndarray, k: np.ndarray) -> np.ndarray:
 
 
 def week_similarity(
-    panel: pd.DataFrame, as_of: pd.Timestamp, weeks: pd.DatetimeIndex
+    panel: pd.DataFrame,
+    as_of: pd.Timestamp,
+    weeks: pd.DatetimeIndex,
+    features: Sequence[str] = SNAPSHOT_FEATURES,
 ) -> pd.DataFrame:
     """Return, for each of `weeks` (all on or before `as_of`), its squared distance `d2`, shared
     feature count `k` and `similarity` to the week `as_of`, from the panel's values known as of
     `as_of`. Features the as-of week lacks are not used at all; a week sharing fewer than
-    `MIN_SHARED` of the rest gets NaN."""
+    `MIN_SHARED` of the rest gets NaN. `features`: the panel columns compared."""
     if len(weeks) and weeks.max() > as_of:
         raise DataError("candidate weeks must be on or before the match date")
-    pct = known_percentiles(panel, as_of)
+    pct = known_percentiles(panel, as_of, features)
     if as_of not in pct.index:
         raise DataError(f"{as_of:%Y-%m-%d} is not a week of the panel")
     today_all = pct.loc[as_of].to_numpy(dtype="float64")
     use = np.isfinite(today_all)
-    if use.sum() < max(2, int(np.ceil(MIN_SHARED * len(SNAPSHOT_FEATURES)))):
+    if use.sum() < max(2, int(np.ceil(MIN_SHARED * len(features)))):
         raise DataError(f"{as_of:%Y-%m-%d}: too few category scores to match")
     x = pct.to_numpy(dtype="float64")[:, use]
     complete = x[np.isfinite(x).all(axis=1)]
@@ -216,7 +221,11 @@ def known_episodes(
 
 
 def snapshot_matches(
-    panel: pd.DataFrame, as_of: pd.Timestamp, episodes: Sequence[Episode], grid: pd.DatetimeIndex
+    panel: pd.DataFrame,
+    as_of: pd.Timestamp,
+    episodes: Sequence[Episode],
+    grid: pd.DatetimeIndex,
+    features: Sequence[str] = SNAPSHOT_FEATURES,
 ) -> pd.DataFrame:
     """Return one row per episode that has a comparable week: its id, the best-matching week of
     its window (the clock position, the earliest on a tie), that week's `weeks_from_peak` and
@@ -234,7 +243,7 @@ def snapshot_matches(
     if not windows:
         return pd.DataFrame(columns=cols)
     all_weeks = pd.DatetimeIndex(sorted({w for _, win in windows for w in win.index}))
-    sims = week_similarity(panel, as_of, all_weeks)
+    sims = week_similarity(panel, as_of, all_weeks, features)
     rows = []
     for e, win in windows:
         s = sims.loc[win.index]
