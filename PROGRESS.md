@@ -114,9 +114,11 @@ _Last updated: 2026-12-08 (phase 3b step 7)._
    `analog/sector.py`, `sd analog --sector <id> --as-of`, a few seconds per call): matches
    for any 1990s week in every tested sector; early weeks error where a sector's scores or
    prices have not started (e.g. healthcare and gold miners in 1975, software before its 1980 start).
-   Choices in `spec/decisions.md` 2026-12-08. **Phase 3b closed.** Next: phase 3c-i
-   (portfolio engine and model portfolios, spec/09c); ask the owner before starting it.
-2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
+   Choices in `spec/decisions.md` 2026-12-08. **Phase 3b closed.**
+2. **Phase 3c-i approved** (owner, 2026-12-08): plan in CLAUDE.md §13 "Phase 3c-i work
+   breakdown", choices in `spec/decisions.md` 2026-12-08 (proxies, two portfolios hidden,
+   look-through moved to 3c-ii, gate on pre-2000 origins only, conditioning must earn its place).
+3. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
 ## Waiting on the owner
@@ -153,6 +155,10 @@ _Last updated: 2026-12-08 (phase 3b step 7)._
   ALFRED delays to review; owner review of the baselines.
 
 ## Operations you must not break
+
+- **CI is blocked by GitHub billing** (since 2026-12-08). Owner: merge on local runs meanwhile
+  (CLAUDE.md §15.4): ruff, format check, mypy and full pytest on the head commit, stated in
+  the PR. Remove this line when CI runs again.
 
 - **Scheduled jobs** run from this checkout: Windows Task Scheduler at weekdays 18:30 and
   Saturdays 10:00 Eastern (`ops/run-job.sh`, `docs/operations.md`).
