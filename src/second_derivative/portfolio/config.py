@@ -10,7 +10,7 @@ from second_derivative.errors import ConfigError
 
 DEFAULT_PATH = Path("config/model_portfolios.yaml")
 # Assets with a return history (`portfolio.returns`); the others are named for hidden portfolios.
-AVAILABLE = ("sp500", "nasdaq", "treasury_10y")
+AVAILABLE = ("sp500", "nasdaq", "treasury_10y", "sp500_price")
 KNOWN = (*AVAILABLE, "world_equity", "ca_equity", "ca_bonds")
 
 

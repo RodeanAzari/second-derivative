@@ -18,6 +18,18 @@ def month_ends(index: pd.DatetimeIndex) -> np.ndarray:
     return last
 
 
+def complete_stretch(frame: pd.DataFrame, label: str) -> pd.DataFrame:
+    """Return the longest run of rows with no missing value that ends at the last complete
+    row; `DataError` naming `label` if no row is complete."""
+    complete = frame.notna().all(axis=1).to_numpy()
+    if not complete.any():
+        raise DataError(f"{label}: no day on which every asset has a return")
+    end = int(np.flatnonzero(complete)[-1])
+    gaps = np.flatnonzero(~complete[: end + 1])
+    start = int(gaps[-1]) + 1 if len(gaps) else 0
+    return frame.iloc[start : end + 1]
+
+
 def portfolio_returns(
     assets: pd.DataFrame, portfolio: ModelPortfolio, loan_spread_pct_points: float
 ) -> pd.Series:
@@ -35,14 +47,7 @@ def portfolio_returns(
     missing = [c for c in need if c not in assets.columns]
     if missing:
         raise DataError(f"{portfolio.id}: no returns for {missing}")
-    frame = assets[need]
-    complete = frame.notna().all(axis=1).to_numpy()
-    if not complete.any():
-        raise DataError(f"{portfolio.id}: no day on which every asset has a return")
-    end = int(np.flatnonzero(complete)[-1])
-    gaps = np.flatnonzero(~complete[: end + 1])
-    start = int(gaps[-1]) + 1 if len(gaps) else 0
-    frame = frame.iloc[start : end + 1]
+    frame = complete_stretch(assets[need], portfolio.id)
     r = frame[names].to_numpy(dtype="float64")
     target = np.array([portfolio.weights[n] for n in names]) * portfolio.leverage
     if portfolio.leverage > 1.0:

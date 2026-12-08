@@ -27,12 +27,13 @@ from second_derivative.store.asof import asof
 NY = "America/New_York"
 DAYS_PER_YEAR = 365.25
 SP500 = "yahoo:^GSPC:close"
+SP500_LOW = "yahoo:^GSPC:low"
 NASDAQ = "yahoo:^IXIC:close"
 DIVIDEND = "shiller:dividend"
 BILL = "fred:TB3MS"
 GSW = "fed_gsw:feds200628"
 GSW_PARAMS = ("BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2")
-ASSETS = ("sp500", "nasdaq", "treasury_10y", "bill")
+ASSETS = ("sp500", "nasdaq", "treasury_10y", "bill", "sp500_price")
 
 
 def close_of(days: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -155,6 +156,15 @@ def returns_on_days(level_dates: pd.Series, days: pd.DatetimeIndex) -> pd.Series
     return out.astype("float64")
 
 
+def bill_rate_pct(con: duckdb.DuckDBPyConnection, as_of: date) -> float:
+    """Return the 3-month bill rate (percent a year) known at 18:00 on `as_of`."""
+    day = pd.DatetimeIndex([pd.Timestamp(as_of)])
+    rate = float(known_on(asof(con, BILL, as_of), day).iloc[0])
+    if np.isnan(rate):
+        raise DataError(f"no bill rate known on {as_of}")
+    return rate
+
+
 def asset_returns(con: duckdb.DuckDBPyConnection, as_of: date) -> pd.DataFrame:
     """Return the daily returns (fractions) of every available asset on the S&P 500's trading
     days up to `as_of`, from the data known on `as_of`. Columns `ASSETS`; NaN where an asset has
@@ -176,5 +186,7 @@ def asset_returns(con: duckdb.DuckDBPyConnection, as_of: date) -> pd.DataFrame:
             "nasdaq": price_return(nasdaq),
             "treasury_10y": bond,
             "bill": accrual_return(bill),
+            # The market drawdown outlook (spec/07) is in index points, as the labels are (§5).
+            "sp500_price": price_return(close),
         }
     )
