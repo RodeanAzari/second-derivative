@@ -27,6 +27,53 @@ def test_real_sector_configs_load() -> None:
     assert {s.id for s in sectors if s.experimental} == {"ai_infra", "big_tech"}
 
 
+def test_real_market_exposures_follow_the_preregistered_rules() -> None:
+    # Owner, 2026-12-08 (spec/decisions.md): a market sell-off raises every sector's Correction
+    # Risk (monetary left out for energy and gold miners); Bottoming and Rebound follow the
+    # market's; Opportunity is the mirror of Relative Risk at both horizons; defensives trail the
+    # market less when credit is stressed.
+    for c in (s for s in load_sectors() if not s.experimental):
+        e = c.market_exposures
+        corr = e["sector_correction_risk"]
+        assert corr.pop("monetary") == (0 if c.id in ("energy", "precious_miners") else 1)
+        assert set(corr.values()) == {1}
+        assert set(e["sector_bottoming"].values()) == set(e["sector_rebound"].values()) == {1}
+        rel = e["sector_relative_risk"]
+        for opp in ("sector_relative_opportunity", "sector_long_run_opportunity"):
+            assert e[opp] == {k: -v for k, v in rel.items()}
+        if c.id in ("staples", "healthcare", "utilities", "precious_miners"):
+            assert rel["credit"] == -1
+        if c.id in ("semis", "software"):
+            assert set(rel.values()) == {1}
+
+
+@pytest.mark.parametrize(
+    ("exposures", "match"),
+    [
+        ("{}", "market_exposures missing"),
+        ("{sector_rebound: {credit: 2}}", "market_exposures"),
+        ("{sector_rebound: {weather: 1}}", "market_exposures"),
+        ("{sector_rebound: {credit: 0}}", "every sign is 0"),
+    ],
+)
+def test_config_rejects_bad_market_exposures(tmp_path: Path, exposures: str, match: str) -> None:
+    (tmp_path / "x.yaml").write_text(
+        "id: x\nname: X\nindustries: [Oil]\nlive: XLE\nexperimental: false\n"
+        f"market_exposures: {exposures}\n"
+    )
+    with pytest.raises(ConfigError, match=match):
+        load_sectors(tmp_path)
+
+
+def test_experimental_sector_takes_no_market_exposures(tmp_path: Path) -> None:
+    (tmp_path / "x.yaml").write_text(
+        "id: x\nname: X\nindustries: [Oil]\nlive: XLE\nexperimental: true\n"
+        "market_exposures: {sector_rebound: {credit: 1}}\n"
+    )
+    with pytest.raises(ConfigError, match="experimental"):
+        load_sectors(tmp_path)
+
+
 def test_config_rejects_unknown_industry_and_wrong_id(tmp_path: Path) -> None:
     (tmp_path / "x.yaml").write_text(
         "id: x\nname: X\nindustries: [Chipz]\nlive: none\nexperimental: false\n"

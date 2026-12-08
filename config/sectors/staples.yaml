@@ -4,3 +4,15 @@ industries: [Food, Soda, Beer, Smoke, Hshld]   # Ken French 49 industries (histo
 live: "XLP"   # noted only; live series wait on §0 decision 3
 experimental: false   # true: listed, not tested
 note: "Defensive."
+# Market layer (spec/09b, phase 3b step 5): this sector's fixed sign on each market category
+# score, pre-registered 2026-12-08 before any sector score was computed (owner approved the
+# rules: spec/decisions.md 2026-12-08). Correction, Relative Risk and both Opportunity scores
+# read the market Correction Risk composite's categories; Bottoming and Rebound read the market
+# Bottoming and Rebound composites'. 0 = the category does not enter this sector's score.
+market_exposures:
+  sector_correction_risk: {breadth: 1, credit: 1, monetary: 1, sentiment: 1, theme: 1, valuation: 1}
+  sector_relative_risk: {breadth: -1, credit: -1, monetary: 0, sentiment: -1, theme: 0, valuation: 0}
+  sector_relative_opportunity: {breadth: 1, credit: 1, monetary: 0, sentiment: 1, theme: 0, valuation: 0}
+  sector_long_run_opportunity: {breadth: 1, credit: 1, monetary: 0, sentiment: 1, theme: 0, valuation: 0}
+  sector_bottoming: {breadth: 1, credit: 1, leverage: 1, sentiment: 1}
+  sector_rebound: {breadth: 1, credit: 1}
