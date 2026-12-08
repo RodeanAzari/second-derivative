@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-12-07._
+_Last updated: 2026-12-08._
 
 ## Where we are
 
@@ -96,7 +96,16 @@ _Last updated: 2026-12-07._
    months/20 points; five crowding and valuation indicators; new-score signs on relative
    strength and the run-up); data and code in PR #67 (French monthly returns with and without
    dividends; crowding series; `opportunity_label`; `sd sector-scorecards --batch 2`).
-   **Next: step 5** (sector scores, now six per sector).
+   **Step 5 built** (2026-12-08): exposure signs pre-registered (owner; PR #78), then
+   `sectors/scores.py`, `uv run sd sector-scores` (13 min), `reports/sector_scores_v1.md`;
+   choices in `spec/decisions.md` 2026-12-08. Outputs cached in
+   `data/derived/sector_scores/<commit>/<sector>__<score>.parquet` (read with
+   `sectors.scores.load`); the market layer reads the market cache rebuilt at b510cd0.
+   Relative, Bottoming, Rebound and Opportunity scores sit at 64-70% coverage by design (no
+   sector-specific layer). Sector Correction Risk tracks the market's closely (0.90), so
+   expect step 6 to find little beyond market Correction Risk x beta.
+   **Next: step 6** (phase-3b gate: pre-2000 walk-forward per sector against base rate,
+   200-day rule and market Correction Risk x sector beta). **Show owner** after it.
 2. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
@@ -165,6 +174,12 @@ _Last updated: 2026-12-07._
   `DATA_DIR=/home/rodea/SecondDerivative/data` (its own `uv sync`) if you keep working.
 - **CLI output:** `sd` prints its JSON log lines to the same stdout as the result. Filter them
   with `grep -v '^{'`, and in tests match on the summary line.
+- **Market score cache:** keyed by commit over `analog.library.SCORE_CACHE_INPUTS`
+  (`config/indicators`, `src/.../indicators`, ...). Any indicator YAML or transform change
+  invalidates it: rebuild with `sd readouts` from a clean worktree before anything that
+  reads it (`sd analog`, `sd sector-scores`). Keep sector code out of those paths.
+- **Pipes hide exit codes:** `pytest ... | tail` reports tail's exit code; send the log to a
+  file and check pytest's own code and summary line.
 - **Date indexes:** the grid uses `datetime64[s]` and the Parquet caches return `[us]`.
   Normalise with `.as_unit("s")` before comparing.
 - **Multi-line edits:** for multi-line replacements, use Python with an `assert old in s`

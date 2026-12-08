@@ -147,6 +147,13 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     scards.add_argument("--seed", type=int, default=20261202)
 
+    sscores = commands.add_parser(
+        "sector-scores",
+        help="each tested sector's six scores on the training weeks, cached by commit "
+        "(reports/sector_scores_v1.md, phase 3b step 5)",
+    )
+    sscores.add_argument("--workers", type=int, default=4)
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1068,6 +1075,97 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     return _write(Path(str(SECTOR_SCORECARDS_REPORT).format(batch=args.batch)), text)
 
 
+SECTOR_SCORES_REPORT = Path("reports/sector_scores_v1.md")
+# What the sector score cache depends on: the market score cache's inputs and the sector code
+# and configs (§15.6: a change to any of them invalidates the cache).
+SECTOR_SCORE_CACHE_INPUTS = (
+    "src/second_derivative/sectors",
+    "src/second_derivative/backtest/sector_features.py",
+    "src/second_derivative/backtest/sector_scorecards.py",
+    "src/second_derivative/backtest/features.py",
+    "config/sectors",
+    "config/sector_labels.yaml",
+    "config/sector_scores.yaml",
+)
+
+
+def _sector_scores(args: argparse.Namespace) -> int:
+    import os
+
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(var, "1")
+    import tempfile
+
+    import pandas as pd
+
+    from second_derivative.analog import library as lib
+    from second_derivative.backtest import sector_scorecards as scs
+    from second_derivative.backtest import sector_scores_report as rep
+    from second_derivative.errors import DataError
+    from second_derivative.indicators.registry import SECTOR, load_indicators
+    from second_derivative.provenance import matching_cache
+    from second_derivative.scores.config import load_categories
+    from second_derivative.sectors import inputs as si
+    from second_derivative.sectors import scores as ss
+    from second_derivative.sectors.registry import load_sectors
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    data_dir = Settings().data_dir
+    db = data_dir / "second_derivative.duckdb"
+    found = matching_cache(data_dir / "derived" / "scores", lib.SCORE_CACHE_INPUTS)
+    if found is None:
+        raise DataError("no market score cache matches this code: run `uv run sd readouts`")
+    market = lib.read_score_cache(found, ("correction_risk", "bottoming", "rebound"))
+    sectors = load_sectors()
+    tested = scs.testable(sectors)
+    specs = load_indicators(scopes=SECTOR)
+    cfg = ss.load_config(specs)
+    table = load_categories()
+    g = scs.grid()
+    dates = pd.DatetimeIndex(g).as_unit("s")
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    shares = pd.DataFrame(
+        {c.id: si.crowding_series(con, "market_value_share", c, scs.LABEL_DATE) for c in tested}
+    )
+    con.close()
+    shares.index = pd.DatetimeIndex(shares.index).as_unit("s")
+    members = {i for ids in cfg.members.values() for i in ids}
+    feats = scs.features(str(db), {i: specs[i] for i in members}, sectors, g, args.workers)
+    code = git_hash()
+    tmp = tempfile.TemporaryDirectory()
+    clean = "-dirty" not in code and " " not in code
+    cache = data_dir / "derived" / "sector_scores" / code if clean else Path(tmp.name)
+    runs: dict[tuple[str, str], ss.SectorRun] = {}
+    for c in tested:
+        for score in rep.SCORES:
+            d, x = rep.inputs(c, score, cfg, specs, market, table, feats, dates)
+            live = ss.run(d, x, cfg.min_rank_weeks, c.id, score)
+            path = cache / f"{c.id}__{score}.parquet"
+            ss.save(live, path)
+            back = ss.load(path, d, c.id, score)
+            pd.testing.assert_series_equal(back.published, live.published, check_freq=False)
+            pd.testing.assert_frame_equal(back.comp.parts, live.comp.parts, check_freq=False)
+            for share in (0.4, 0.7, 0.9):
+                n = int(len(x) * share)
+                short = ss.run(d, x.iloc[:n], cfg.min_rank_weeks, c.id, score)
+                pd.testing.assert_series_equal(short.published, live.published.iloc[:n],
+                                               check_freq=False)  # fmt: skip
+            runs[(c.id, score)] = back
+    tmp.cleanup()
+    crs = pd.DataFrame({c.id: runs[(c.id, "sector_correction_risk")].published for c in tested})
+    check = rep.consistency(crs, shares, market["correction_risk"])
+    checks = [
+        f"{len(runs)} scores ({len(tested)} sectors x {len(rep.SCORES)}) read back from the "
+        "cache equal the live run",
+        "inputs cut at 40%, 70% and 90% of the weeks give the same published score up to the cut",
+    ]
+    text = rep.build_report(runs, check, sectors, checks, datetime.now(NEW_YORK),
+                            str(snapshot[0]) if snapshot else "-", found.name)  # fmt: skip
+    return _write(SECTOR_SCORES_REPORT, text)
+
+
 def _sectors() -> int:
     import pandas as pd
     import yaml
@@ -1172,6 +1270,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _sectors()
     if args.command == "sector-scorecards":
         return _sector_scorecards(args)
+    if args.command == "sector-scores":
+        return _sector_scores(args)
     if args.command == "analog":
         return _analog(args)
     if args.command == "m7-pooled":

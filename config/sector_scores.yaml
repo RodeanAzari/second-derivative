@@ -1,0 +1,88 @@
+# Sector scores (spec/09b, phase 3b step 5; owner decisions 2026-12-01 and 2026-12-08,
+# spec/decisions.md). Percentile display, as the market scores: each sector's composite of three
+# layers -- the market category scores with the sector's fixed signs (`market_exposures` in
+# config/sectors/<id>.yaml), the generic sector indicators and the sector-specific ones -- prior
+# layer weights 40/30/30, nothing fitted, shown as the expanding percentile of its own published
+# history from `min_rank_weeks` on. Members: every sector indicator tested for the score in
+# reports/sector_scorecards_v1.csv and _v2.csv (grade ignored); each enters a sector's score only
+# with that sector's sign in its YAML. Not members: the pairs with too few events before 2000.
+display: percentile
+min_rank_weeks: 260
+layer_weights: {market: 40, generic: 30, specific: 30}
+members:
+  sector_correction_risk:
+    - energy__geopolitical_risk_index
+    - energy__rig_count
+    - energy__wti_brent_price_12_month_change
+    - financials__deposit_growth_outflows
+    - financials__yield_curve_slope
+    - healthcare__relative_valuation_s_p_500
+    - homebuilders__30_year_mortgage_rate
+    - homebuilders__housing_starts_permits
+    - homebuilders__lumber_building_material_costs
+    - homebuilders__new_home_months_supply
+    - homebuilders__permits_off_high
+    - industrials__industrial_production
+    - metals_materials__broad_dollar
+    - metals_materials__copper_gold_ratio
+    - metals_materials__copper_price_6_12_month_change
+    - precious_miners__broad_dollar
+    - precious_miners__gold_price_trend_12_month_change
+    - precious_miners__miners_gold_ratio
+    - reits__commercial_property_prices
+    - retail_discretionary__consumer_sentiment_expectations
+    - retail_discretionary__gasoline_prices
+    - retail_discretionary__initial_jobless_claims
+    - retail_discretionary__personal_saving_rate
+    - retail_discretionary__real_disposable_income_growth
+    - semis__us_industrial_production_semiconductors_electronic_components
+    - sg__explosive_price_test_sector_price
+    - sg__market_value_share_z10y
+    - sg__net_issuance_12m
+    - sg__relative_valuation_vs_market
+    - sg__sector_200_day_average_days_below
+    - sg__sector_days_below_200_day
+    - sg__sector_drawdown_52_week_high
+    - sg__sector_leadership_break
+    - sg__sector_realised_volatility_long_run_level
+    - sg__sector_run_up_accel
+    - sg__sector_run_up_net_market_2
+    - staples__10_year_yield
+    - staples__broad_dollar
+    - staples__input_cost_inflation_ppi_processed_foods
+    - staples__relative_valuation_s_p_500
+    - utilities__10_year_real_yields
+    - utilities__relative_valuation_history
+  sector_relative_risk:
+    - sg__dividend_yield_vs_market
+    - sg__firm_share_growth_3y
+    - sg__market_value_share_z10y
+    - sg__net_issuance_12m
+    - sg__relative_strength_12m
+    - sg__relative_strength_6m
+    - sg__relative_strength_s_p_500_3
+    - sg__relative_valuation_vs_market
+  sector_bottoming:
+    - sg__sector_drawdown_52_week_high
+  sector_rebound:
+    - sg__sector_200_day_average_days_below
+  sector_relative_opportunity:
+    - sg__dividend_yield_vs_market
+    - sg__firm_share_growth_3y
+    - sg__market_value_share_z10y
+    - sg__net_issuance_12m
+    - sg__relative_strength_12m
+    - sg__relative_strength_6m
+    - sg__relative_strength_s_p_500_3
+    - sg__relative_valuation_vs_market
+    - sg__sector_run_up_net_market_2
+  sector_long_run_opportunity:
+    - sg__dividend_yield_vs_market
+    - sg__firm_share_growth_3y
+    - sg__market_value_share_z10y
+    - sg__net_issuance_12m
+    - sg__relative_strength_12m
+    - sg__relative_strength_6m
+    - sg__relative_strength_s_p_500_3
+    - sg__relative_valuation_vs_market
+    - sg__sector_run_up_net_market_2
