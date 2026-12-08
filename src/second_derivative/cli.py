@@ -163,6 +163,13 @@ def build_parser() -> argparse.ArgumentParser:
         "(reports/phase3b_gate.md, phase 3b step 6)",
     )
 
+    port = commands.add_parser("portfolio", help="model portfolios (spec/09c, phase 3c-i)")
+    port_cmd = port.add_subparsers(dest="portfolio_command", required=True)
+    port_hist = port_cmd.add_parser(
+        "history", help="each shown model portfolio's yearly returns and worst drawdowns"
+    )
+    port_hist.add_argument("--as-of", type=date.fromisoformat, default=date(1999, 12, 31))
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1460,6 +1467,64 @@ def _write(path: Path, text: str) -> int:
     return 0
 
 
+def _portfolio_history(args: argparse.Namespace) -> int:
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.backtest.sector_scorecards import TRAINING_END
+    from second_derivative.errors import DataError
+    from second_derivative.portfolio import model as pm
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.portfolio.config import load_model_portfolios
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    if args.as_of > TRAINING_END:
+        print(f"error: --as-of must be on or before {TRAINING_END} (the holdout is closed)")
+        return 2
+    cfg = load_model_portfolios()
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    try:
+        assets = pr.asset_returns(con, args.as_of)
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    finally:
+        con.close()
+    spread = cfg.financing.loan_spread_pct_points
+    print(f"Model portfolios as of {args.as_of} (training data only; proxies in spec/decisions.md "
+          f"2026-12-08; loan at the 3-month bill + {spread} points, an assumption)")  # fmt: skip
+    years: dict[str, pd.DataFrame] = {}
+    for p in cfg.shown():
+        r = pm.portfolio_returns(assets, p, spread)
+        dd = pm.worst_drawdown(r)
+        span = (r.index[-1] - r.index[0]).days / 365.25
+        growth = float(np.prod(1.0 + r.to_numpy()) ** (1.0 / span) - 1.0)
+        vol = float(r.std() * np.sqrt(len(r) / span))
+        print(f"  {p.id:<14} {r.index[0]:%Y-%m-%d} to {r.index[-1]:%Y-%m-%d}  "
+              f"{growth:6.1%} a year, volatility {vol:5.1%}, worst drawdown {dd.depth:5.1%} "
+              f"({dd.peak:%Y-%m-%d} to {dd.trough:%Y-%m-%d})")  # fmt: skip
+        years[p.id] = pm.yearly(r)
+    hidden = [p for p in cfg.portfolios if not p.shown]
+    for p in hidden:
+        print(f"  {p.id:<14} hidden: {p.hidden_reason}")
+    print("\nCalendar years: return / worst drawdown within the year")
+    ids = list(years)
+    print("  year  " + "".join(f"{i:>20}" for i in ids))
+    all_years = sorted({y for t in years.values() for y in t.index})
+    for y in all_years:
+        cells = []
+        for i in ids:
+            t = years[i]
+            if y in t.index:
+                row = t.loc[y]
+                cells.append(f"{row['return']:>+9.1%} / {row['worst_drawdown']:>6.1%}")
+            else:
+                cells.append("")
+        print(f"  {y}  " + "".join(f"{c:>20}" for c in cells))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code (2 = usage shown, no command given)."""
     parser = build_parser()
@@ -1498,6 +1563,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _phase3b_gate()
     if args.command == "analog":
         return _sector_analog(args) if args.sector else _analog(args)
+    if args.command == "portfolio":
+        return _portfolio_history(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":

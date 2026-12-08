@@ -1,0 +1,41 @@
+# Fixed model portfolios (spec/19 §19.3, phase 3c-i step 1; spec/decisions.md 2026-12-08).
+# Weights are of equity (net liquidation value); `leverage` > 1 borrows the rest with a margin
+# loan. Rebalanced to these weights at the first close of every month. No sliders and no custom
+# mixes (§19.3). A hidden portfolio is listed but never computed or shown.
+financing:
+  # The margin loan pays the 3-month Treasury bill rate plus this spread (an assumption,
+  # labelled wherever a loan is shown; brokers set their own rates).
+  loan_spread_pct_points: 1.5
+portfolios:
+  - id: us_6040
+    name: 60% US stocks, 40% US bonds
+    weights: {sp500: 0.6, treasury_10y: 0.4}
+    leverage: 1.0
+    shown: true
+  - id: global_6040
+    name: 60% world stocks, 40% bonds
+    weights: {world_equity: 0.6, treasury_10y: 0.4}
+    leverage: 1.0
+    shown: false
+    hidden_reason: no free world-index history; the US fallback would repeat us_6040
+  - id: us_equity
+    name: 100% US stocks
+    weights: {sp500: 1.0}
+    leverage: 1.0
+    shown: true
+  - id: growth_heavy
+    name: 70% Nasdaq-100, 30% S&P 500
+    weights: {nasdaq: 0.7, sp500: 0.3}
+    leverage: 1.0
+    shown: true
+  - id: ca_balanced
+    name: 30% Canadian stocks, 30% world stocks, 40% Canadian bonds, in CAD
+    weights: {ca_equity: 0.3, world_equity: 0.3, ca_bonds: 0.4}
+    leverage: 1.0
+    shown: false
+    hidden_reason: needs Canadian index data (CLAUDE.md §0 decision 11)
+  - id: us_equity_150
+    name: 100% US stocks at 1.5x with a margin loan
+    weights: {sp500: 1.0}
+    leverage: 1.5
+    shown: true
