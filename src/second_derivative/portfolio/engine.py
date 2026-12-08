@@ -171,7 +171,7 @@ def simulate_account(
     asset_paths: np.ndarray,
     weights: np.ndarray,
     leverage: float,
-    loan_daily_growth: float,
+    loan_daily_growth: float | np.ndarray,
     resets: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the portfolio's daily returns on equity along each path, shape (paths, horizon).
@@ -179,9 +179,11 @@ def simulate_account(
     Holdings start at `weights` x leverage of equity 1 with a loan of leverage - 1 (the
     portfolio as rebalanced at the as-of close), drift with the asset
     returns, and are reset at each `resets` day's close. A path whose equity reaches zero
-    returns -100% that day and 0% after. Also returns the holdings' value at each close
+    returns -100% that day and 0% after. `loan_daily_growth` is one rate for every day or one
+    per day. Also returns the holdings' value at each close
     (before any reset) and the loan, both (paths, horizon), in units of the starting equity."""
     n_paths, horizon, _ = asset_paths.shape
+    growth = np.broadcast_to(np.asarray(loan_daily_growth, dtype="float64"), (horizon,))
     target = weights * leverage
     holdings = np.broadcast_to(target, (n_paths, len(weights))).copy()
     loan = np.full(n_paths, leverage - 1.0)
@@ -192,7 +194,7 @@ def simulate_account(
     loans = np.zeros((n_paths, horizon))
     for t in range(horizon):
         holdings = holdings * (1.0 + asset_paths[:, t])
-        loan = loan * (1.0 + loan_daily_growth)
+        loan = loan * (1.0 + growth[t])
         long_close[:, t] = holdings.sum(axis=1)
         loans[:, t] = loan
         new_equity = long_close[:, t] - loan

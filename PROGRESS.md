@@ -5,7 +5,7 @@ needs: where the build is, what to do next, what waits on the owner, and lessons
 written anywhere else. Update it at the end of every session: replace stale lines, don't append
 a diary. Decisions and their reasons belong in `spec/decisions.md`, not here.
 
-_Last updated: 2026-12-08 (phase 3b step 7)._
+_Last updated: 2026-12-08 (phase 3c-i steps 1-4)._
 
 ## Where we are
 
@@ -118,6 +118,15 @@ _Last updated: 2026-12-08 (phase 3b step 7)._
 2. **Phase 3c-i approved** (owner, 2026-12-08): plan in CLAUDE.md §13 "Phase 3c-i work
    breakdown", choices in `spec/decisions.md` 2026-12-08 (proxies, two portfolios hidden,
    look-through moved to 3c-ii, gate on pre-2000 origins only, conditioning must earn its place).
+   **Steps 1-4 built** (2026-12-08, PRs #85-#88, merged on local runs): `portfolio/returns.py`,
+   `model.py`, `engine.py`, `margin.py`, `replay.py`; `uv run sd portfolio history`,
+   `outlook --as-of`, `replay` (pre-2000 dates only; each a few seconds). Build choices in
+   `spec/decisions.md` 2026-12-08 (build, phase 3c-i steps 1-4). **Next: step 5, the gate.**
+   Write its test design in `spec/decisions.md` first (origins, Kupiec/Christoffersen, the
+   volatility-scaling benchmark, the conditioned variant), get it merged, then run it.
+   Note for step 5: Correction Risk's walk-forward probability comes from the phase-1 gate's
+   mapping (`backtest/baselines.walk_forward`); the conditioned variant reweights bootstrap
+   blocks, so `engine.block_indices` needs weights.
 3. **On or after about 2026-12-10:** run `uv run sd phase2-gate`, check `uv run sd jobs status`,
    and show the owner the phase-2 gate report, the graveyard and the step-5 operations.
 
