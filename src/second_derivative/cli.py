@@ -169,6 +169,10 @@ def build_parser() -> argparse.ArgumentParser:
         "history", help="each shown model portfolio's yearly returns and worst drawdowns"
     )
     port_hist.add_argument("--as-of", type=date.fromisoformat, default=date(1999, 12, 31))
+    port_out = port_cmd.add_parser(
+        "outlook", help="each shown model portfolio's simulated drawdowns (unconditioned engine)"
+    )
+    port_out.add_argument("--as-of", type=date.fromisoformat, required=True)
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
@@ -1467,6 +1471,56 @@ def _write(path: Path, text: str) -> int:
     return 0
 
 
+def _portfolio_outlook(args: argparse.Namespace) -> int:
+    from second_derivative.backtest.sector_scorecards import TRAINING_END
+    from second_derivative.errors import DataError
+    from second_derivative.portfolio import engine as en
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.portfolio.config import ModelPortfolio, load_model_portfolios
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    if args.as_of > TRAINING_END:
+        print(f"error: --as-of must be on or before {TRAINING_END} (the holdout is closed)")
+        return 2
+    cfg = load_model_portfolios()
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    try:
+        assets = pr.asset_returns(con, args.as_of)
+        bill = pr.bill_rate_pct(con, args.as_of)
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    finally:
+        con.close()
+    index = ModelPortfolio(id="sp500_index", name="S&P 500 (price, the market drawdown outlook)",
+                           weights={"sp500_price": 1.0}, leverage=1.0, shown=True)  # fmt: skip
+    spread = cfg.financing.loan_spread_pct_points
+    print(f"Drawdown outlook as of {args.as_of}: unconditioned engine (volatility-filtered "
+          "historical simulation), not conditioned on any score; training data only")  # fmt: skip
+    print("Worst drop from the start or any later high within the horizon; median / 1 in 4 / "
+          "1 in 10 / 1 in 20 paths; chance of a 20% drawdown")  # fmt: skip
+    for p in (*cfg.shown(), index):
+        rate = bill + spread if p.leverage > 1.0 else 0.0
+        try:
+            o = en.outlook(assets, p, rate, args.as_of)
+        except DataError as exc:
+            print(f"  {p.id:<14} not computed: {exc}")
+            continue
+        print(f"  {p.id} ({p.name}; history {o.history_start:%Y-%m-%d} to "
+              f"{o.history_end:%Y-%m-%d}, {o.paths:,} paths)")  # fmt: skip
+        for name, h in o.horizons.items():
+            q = h.drawdown_quantiles
+            print(f"    {name:>2}: {q[0.5]:5.1%} / {q[0.75]:5.1%} / {q[0.9]:5.1%} / {q[0.95]:5.1%}"
+                  f"   P(20%+) {h.prob_drawdown_at_least[0.2]:5.1%} "
+                  f"(+/- {1.96 * h.prob_standard_error[0.2]:.1%})")  # fmt: skip
+    if any(p.leverage > 1.0 for p in cfg.shown()):
+        print(f"Margin loan at the 3-month bill ({bill:.2f}%) + {spread} points, an assumption; "
+              "margin calls are not modelled yet (phase 3c-i step 3)")  # fmt: skip
+    print("Information only. Not investment advice.")
+    return 0
+
+
 def _portfolio_history(args: argparse.Namespace) -> int:
     import numpy as np
     import pandas as pd
@@ -1564,6 +1618,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "analog":
         return _sector_analog(args) if args.sector else _analog(args)
     if args.command == "portfolio":
+        if args.portfolio_command == "outlook":
+            return _portfolio_outlook(args)
         return _portfolio_history(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
