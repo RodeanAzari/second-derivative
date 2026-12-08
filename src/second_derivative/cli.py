@@ -154,6 +154,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sscores.add_argument("--workers", type=int, default=4)
 
+    commands.add_parser(
+        "phase3b-gate",
+        help="pre-2000 walk-forward of sector Correction Risk against its baselines "
+        "(reports/phase3b_gate.md, phase 3b step 6)",
+    )
+
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1076,12 +1082,13 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
 
 
 SECTOR_SCORES_REPORT = Path("reports/sector_scores_v1.md")
-# What the sector score cache depends on: the market score cache's inputs and the sector code
-# and configs (§15.6: a change to any of them invalidates the cache).
+# What the sector score cache depends on besides the market score cache's inputs: the sector
+# code and configs (§15.6: a change to any of them invalidates the cache).
 SECTOR_SCORE_CACHE_INPUTS = (
     "src/second_derivative/sectors",
     "src/second_derivative/backtest/sector_features.py",
     "src/second_derivative/backtest/sector_scorecards.py",
+    "src/second_derivative/backtest/sector_scores_report.py",
     "src/second_derivative/backtest/features.py",
     "config/sectors",
     "config/sector_labels.yaml",
@@ -1164,6 +1171,115 @@ def _sector_scores(args: argparse.Namespace) -> int:
     text = rep.build_report(runs, check, sectors, checks, datetime.now(NEW_YORK),
                             str(snapshot[0]) if snapshot else "-", found.name)  # fmt: skip
     return _write(SECTOR_SCORES_REPORT, text)
+
+
+PHASE3B_GATE_REPORT = Path("reports/phase3b_gate.md")
+
+
+def _phase3b_gate() -> int:
+    import duckdb
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.analog import library as lib
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import sector_gate as sg
+    from second_derivative.backtest import sector_scorecards as scs
+    from second_derivative.errors import DataError
+    from second_derivative.indicators.registry import SECTOR, load_indicators
+    from second_derivative.indicators.schema import SectorScore
+    from second_derivative.provenance import matching_cache
+    from second_derivative.scores.composite import Member
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.sectors import inputs as si
+    from second_derivative.sectors import scores as ss
+    from second_derivative.sectors.registry import load_sectors, load_thresholds
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    data_dir = Settings().data_dir
+    mk_dir = matching_cache(data_dir / "derived" / "scores", lib.SCORE_CACHE_INPUTS)
+    if mk_dir is None:
+        raise DataError("no market score cache matches this code: run `uv run sd readouts`")
+    sec_dir = matching_cache(data_dir / "derived" / "sector_scores",
+                             (*lib.SCORE_CACHE_INPUTS, *SECTOR_SCORE_CACHE_INPUTS))  # fmt: skip
+    if sec_dir is None:
+        raise DataError("no sector score cache matches this code: run `uv run sd sector-scores`")
+    specs = load_indicators()
+    sector_specs = load_indicators(scopes=SECTOR)
+    table = load_categories()
+    weights = table.weights("correction_risk")
+    ids = load_scores(specs, table).display("correction_risk").members
+    members = tuple(Member(i, specs[i].category, int(specs[i].feeds["correction_risk"]))
+                    for i in ids)  # fmt: skip
+    # Market Correction Risk and its member percentiles, as cached each week.
+    raw = duckdb.read_parquet(str(mk_dir / "correction_risk.parquet")).df().set_index("week")
+    raw.index = pd.DatetimeIndex(raw.index).as_unit("s")
+    pct = raw[[f"pct:{i}" for i in ids]].rename(columns=lambda c: c.removeprefix("pct:"))
+    full = sg.market_categories(pct, members, weights)
+    cached = raw[[c for c in raw.columns if c.startswith("cat:")]]
+    cached = cached.rename(columns=lambda c: f"market:{c.removeprefix('cat:')}")
+    pd.testing.assert_frame_equal(full[cached.columns], cached.astype("float64"),
+                                  check_names=False, check_freq=False)  # fmt: skip
+    la_market = [i for i in ids if specs[i].lookahead_risk]
+    clean_market = sg.market_categories(pct, members, weights, la_market)
+    cats = [c.removeprefix("market:") for c in cached.columns]
+    priors = table.weights("correction_risk")
+    cfg = ss.load_config(sector_specs)
+    sectors = load_sectors()
+    tested = scs.testable(sectors)
+    thresholds = load_thresholds()
+    dates = pd.DatetimeIndex(bl.grid()).as_unit("s")
+    con = connect(data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    sector_dates = pd.DatetimeIndex(scs.grid()).as_unit("s")
+    inputs = scs.load_sector_inputs(con, tested, thresholds, sector_dates)
+    market_level = si.market_level(con, scs.LABEL_DATE)
+    levels = {c.id: si.sector_level(con, c, scs.LABEL_DATE) for c in tested}
+    con.close()
+    market_score = raw["score"].astype("float64").reindex(dates)
+    score: SectorScore = "sector_correction_risk"
+    la_sector: list[str] = []
+    results = []
+    rng = np.random.default_rng(BASELINES_SEED)
+    for c in tested:
+        path = sec_dir / f"{c.id}__{score}.parquet"
+        frame = duckdb.read_parquet(str(path)).df()
+        have = [k.removeprefix("pct:") for k in frame.columns if k.startswith("pct:")]
+        own = [k for k in have if not k.startswith("market:")]
+        d = ss.design(c, score, cfg, sector_specs, cats, priors, own)
+        run = ss.load(path, d, c.id, score)
+        again = ss.run(d, run.pct, cfg.min_rank_weeks, c.id, score)
+        pd.testing.assert_series_equal(again.published, run.published, check_freq=False)
+        drop = [k for k in own if sector_specs[k].lookahead_risk]
+        la_sector += drop
+        d2 = ss.design(c, score, cfg, sector_specs, cats, priors, [k for k in own if k not in drop])
+        x = run.pct.copy()
+        for col in [k for k in x.columns if k.startswith("market:")]:
+            x[col] = clean_market[col].reindex(x.index)
+        clean = ss.run(d2, x, cfg.min_rank_weeks, c.id, score)
+        lv = levels[c.id]
+        lv.index = pd.DatetimeIndex(lv.index)
+        mk = market_level.copy()
+        mk.index = pd.DatetimeIndex(mk.index)
+        feats = pd.DataFrame(
+            {
+                sg.SCORE: run.published.reindex(dates),
+                sg.NO_LA: clean.published.reindex(dates),
+                sg.MA200: sg.ma200_distance(lv, dates),
+                sg.BETA: market_score / 100.0 * sg.rolling_beta(lv, mk, dates),
+            },
+            index=dates,
+        )
+        y = pd.Series(inputs[c.id].labels[score], index=sector_dates).reindex(dates)
+        _, out = sg.study(c.id, y, feats, rng)
+        results += out
+    text = sg.build_report(
+        results, {c.id: c.name for c in tested}, sorted({*la_market, *la_sector}),
+        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", mk_dir.name[:7],
+        sec_dir.name[:7],
+    )  # fmt: skip
+    return _write(PHASE3B_GATE_REPORT, text)
 
 
 def _sectors() -> int:
@@ -1272,6 +1388,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _sector_scorecards(args)
     if args.command == "sector-scores":
         return _sector_scores(args)
+    if args.command == "phase3b-gate":
+        return _phase3b_gate()
     if args.command == "analog":
         return _analog(args)
     if args.command == "m7-pooled":
