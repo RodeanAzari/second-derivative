@@ -108,12 +108,16 @@ def week_gaps(query: np.ndarray, values: np.ndarray) -> np.ndarray:
 
 
 def stretch_costs(
-    panel: pd.DataFrame, as_of: pd.Timestamp, length: int, ends: pd.DatetimeIndex
+    panel: pd.DataFrame,
+    as_of: pd.Timestamp,
+    length: int,
+    ends: pd.DatetimeIndex,
+    scores: Sequence[str] = SCORES,
 ) -> pd.DataFrame:
     """Return, for each week in `ends`, the best (lowest-cost) stretch ending there: its `cost`
-    (score points) and `speed_ratio`, compared with the `length` weeks of the four scores up to
+    (score points) and `speed_ratio`, compared with the `length` weeks of the `scores` up to
     `as_of`. Only panel weeks up to `as_of` are read. NaN where no stretch is comparable."""
-    known = panel.loc[:as_of, list(SCORES)].astype("float64")
+    known = panel.loc[:as_of, list(scores)].astype("float64")
     if as_of not in known.index:
         raise DataError(f"{as_of:%Y-%m-%d} is not a week of the panel")
     if len(known) < length:
@@ -162,6 +166,7 @@ def trendline_matches(
     grid: pd.DatetimeIndex,
     length: int,
     costs: pd.DataFrame | None = None,
+    scores: Sequence[str] = SCORES,
 ) -> pd.DataFrame:
     """Return one row per episode with a comparable stretch: its id, the aligned week (the
     window week where the best stretch ends), that week's `weeks_from_peak` and
@@ -184,7 +189,7 @@ def trendline_matches(
     all_weeks = pd.DatetimeIndex(sorted({w for _, win in windows for w in win.index}))
     all_weeks = all_weeks[all_weeks.isin(in_panel)]
     if costs is None:
-        costs = stretch_costs(panel, as_of, length, all_weeks)
+        costs = stretch_costs(panel, as_of, length, all_weeks, scores)
     elif not all_weeks.isin(costs.index).all():
         raise DataError("the given costs miss some window weeks")
     rows = []
