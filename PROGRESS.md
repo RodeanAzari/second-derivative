@@ -33,14 +33,17 @@ _Last updated: 2026-12-09 (3c-i gate accepted with a tail label; 3c-ii plan appr
 
 1. **On or after 2026-12-10:** `uv run sd jobs status`, then `uv run sd phase2-gate`; show the
    owner the phase-2 gate report, the graveyard and the operations step.
-2. **Phase 3c-ii step 1** (`docs/buildplan.md` §13 "Phase 3c-ii work breakdown"): private
-   encrypted store and IBKR Flex file import. Define the Flex query with the owner first and
-   check IBKR's Flex reference for margin fields. Personal data only in `data/private/`, never
-   in git, logs, fixtures or PR text. Ask the owner whether any ETF held is leveraged or
-   inverse (step 5).
+2. **Phase 3c-ii step 1** built (`positions/`, `sd positions init-key|import|show|delete`,
+   `docs/data-inventory.md`); the parser follows IBKR's documented Flex XML but has not seen a
+   real report. Close it when the owner reports: import OK (or the error), `show` matches the
+   IBKR screen, which margin sections the Flex builder offers. The owner runs these in their own
+   terminal, not through Claude: holdings never enter the conversation. Then step 2 (Flex Web
+   Service fetch; margin fields from Flex or the Web API's read-only account summary).
 
 ## Waiting on the owner
 
+- **3c-ii:** the Flex query and import check above; whether any ETF held is leveraged or
+  inverse (step 5 models daily reset if so).
 - **Trigger tags** in `config/episode_tags.yaml` / `reports/events_v1.md` (judgment, entered
   with hindsight). Check: most sources read from search snippets; three URLs did not answer a
   script (ANU CAMA 1962, FRASER ERP 1991, NPR Penn Square); `oil` on 2015-16 is a collapse not
