@@ -34,6 +34,23 @@ def benjamini_hochberg(p: ArrayLike, dependent: bool = False) -> Floats:
     return out
 
 
+def holm(p: ArrayLike) -> Floats:
+    """Return Holm's (1979) step-down adjusted p-values, in the input order: the i-th smallest
+    p times (m - i + 1), made non-decreasing, capped at 1. A test rejects at level a when its
+    value is <= a; the family-wise error rate is at most a under any dependence."""
+    pp = np.asarray(p, dtype="float64")
+    if pp.ndim != 1 or len(pp) == 0:
+        raise DataError("p-values must be a non-empty one-dimensional array")
+    if np.isnan(pp).any() or (pp < 0).any() or (pp > 1).any():
+        raise DataError("p-values must lie in [0, 1] with no NaN")
+    m = len(pp)
+    order = np.argsort(pp, kind="mergesort")
+    scaled = np.minimum(np.maximum.accumulate(pp[order] * (m - np.arange(m))), 1.0)
+    out = np.empty(m)
+    out[order] = scaled
+    return out
+
+
 @dataclass(frozen=True)
 class DieboldMariano:
     """Comparison of two forecasts' losses on the same rows."""

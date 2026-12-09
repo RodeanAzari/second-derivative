@@ -163,6 +163,13 @@ def build_parser() -> argparse.ArgumentParser:
         "(reports/phase3b_gate.md, phase 3b step 6)",
     )
 
+    gate3c = commands.add_parser(
+        "phase3c-gate",
+        help="coverage tests of the portfolio engine at pre-2000 month ends "
+        "(reports/phase3c_gate.md, phase 3c-i step 5)",
+    )
+    gate3c.add_argument("--workers", type=int, default=8)
+
     port = commands.add_parser("portfolio", help="model portfolios (spec/09c, phase 3c-i)")
     port_cmd = port.add_subparsers(dest="portfolio_command", required=True)
     port_hist = port_cmd.add_parser(
@@ -1475,6 +1482,88 @@ def _write(path: Path, text: str) -> int:
     return 0
 
 
+PHASE3C_GATE_REPORT = Path("reports/phase3c_gate.md")
+
+
+def _phase3c_gate(args: argparse.Namespace) -> int:
+    import duckdb
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.analog import library as lib
+    from second_derivative.backtest import baselines as bl
+    from second_derivative.backtest import portfolio_gate as pg
+    from second_derivative.errors import DataError
+    from second_derivative.portfolio import engine as en
+    from second_derivative.portfolio import model as pm
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.portfolio.config import load_model_portfolios
+    from second_derivative.provenance import matching_cache
+    from second_derivative.settings import Settings
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    data_dir = Settings().data_dir
+    mk_dir = matching_cache(data_dir / "derived" / "scores", lib.SCORE_CACHE_INPUTS)
+    if mk_dir is None:
+        raise DataError("no market score cache matches this code: run `uv run sd readouts`")
+    raw = duckdb.read_parquet(str(mk_dir / "correction_risk.parquet")).df().set_index("week")
+    raw.index = pd.DatetimeIndex(raw.index).as_unit("s")
+    cfg = load_model_portfolios()
+    shown = cfg.shown()
+    portfolios = (*shown, pg.MARKET_INDEX)
+    spread = cfg.financing.loan_spread_pct_points
+    end = pd.Timestamp(bl.TRAINING_END)
+    con = connect(data_dir / "second_derivative.duckdb")
+    try:
+        snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+        labels = bl.weekly_labels(con)
+        assets_end = pr.asset_returns(con, bl.TRAINING_END)
+        closes = asof(con, pr.SP500, bl.TRAINING_END)["value"]
+        origins = pg.origin_dates(pd.DatetimeIndex(assets_end.index), end)
+        loaded = []
+        for o in origins:
+            try:
+                bill = pr.bill_rate_pct(con, o.date())
+            except DataError:
+                bill = float("nan")  # no bill rate published yet (before 1934)
+            loaded.append((o, pr.asset_returns(con, o.date()), bill))
+    finally:
+        con.close()
+    # Correction Risk's walk-forward probability, as mapped in the phase-1 gate.
+    dates = pd.DatetimeIndex(bl.grid()).as_unit("s")
+    x = raw["score"].astype("float64").reindex(dates).to_numpy()
+    y = labels["correction_risk"].to_numpy(dtype="float64")
+    prob = pd.Series(bl.walk_forward(x, y, dates).prob, index=dates)
+    week = dates.searchsorted(pd.DatetimeIndex([o for o, _, _ in loaded]), side="right") - 1
+    inputs = [
+        pg.OriginInput(o, a, bill, float(prob.iloc[w]) if w >= 0 else float("nan"))
+        for (o, a, bill), w in zip(loaded, week, strict=True)
+    ]
+    day_lab, day_ends = pg.day_labels(closes)
+    settings = en.EngineSettings()
+    ctx = pg.Context(
+        realised={p.id: pm.portfolio_returns(assets_end, p, spread) for p in portfolios},
+        labels=day_lab,
+        label_ends=day_ends,
+        walk=pg.walk_drawdowns(
+            settings.paths, list(en.HORIZONS.values()), np.random.default_rng(en.DEFAULT_SEED)
+        ),
+        spread_pct_points=spread,
+        conditioned=tuple(p.id for p in shown),
+        bonds=tuple(p.id for p in shown if "treasury_10y" in p.weights),
+        settings=settings,
+        seed=en.DEFAULT_SEED,
+    )
+    frame, notes = pg.run(inputs, portfolios, ctx, args.workers)
+    frame.to_csv(PHASE3C_GATE_REPORT.with_suffix(".csv"), index=False, float_format="%.6g")
+    text = pg.build_report(
+        frame, {p.id: p.name for p in portfolios}, [p.id for p in shown], notes,
+        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", mk_dir.name[:7],
+    )  # fmt: skip
+    return _write(PHASE3C_GATE_REPORT, text)
+
+
 def _portfolio_replay(args: argparse.Namespace) -> int:
     from second_derivative.backtest.sector_scorecards import TRAINING_END
     from second_derivative.errors import DataError
@@ -1684,6 +1773,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _sector_scores(args)
     if args.command == "phase3b-gate":
         return _phase3b_gate()
+    if args.command == "phase3c-gate":
+        return _phase3c_gate(args)
     if args.command == "analog":
         return _sector_analog(args) if args.sector else _analog(args)
     if args.command == "portfolio":

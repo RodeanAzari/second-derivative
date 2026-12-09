@@ -188,3 +188,36 @@ def test_outlook_refuses_data_after_the_as_of_date() -> None:
         en.outlook(assets, _portfolio({"sp500": 1.0}), 0.0, as_of, SMALL)
     # Truncated to the as-of date it runs, and later rows cannot matter.
     en.outlook(assets.loc[: pd.Timestamp(as_of)], _portfolio({"sp500": 1.0}), 0.0, as_of, SMALL)
+
+
+def test_weighted_block_starts_follow_the_weights_and_leave_continuations_alone() -> None:
+    # All weight on day 7: every block starts there, then runs on through 8, 9, ...
+    w = np.zeros(50)
+    w[7] = 1.0
+    idx = en.block_indices(50, 1_000, 30, 5.0, np.random.default_rng(2), w)
+    assert (idx[:, 0] == 7).all()
+    starts = idx[:, 1:] != (idx[:, :-1] + 1) % 50
+    assert (idx[:, 1:][starts] == 7).all()
+    assert 1 - np.mean(~starts) == pytest.approx(1 / 5, rel=0.05)
+    # Half the weight on each of two days: starts split evenly between them.
+    w2 = np.zeros(50)
+    w2[[3, 40]] = 0.5
+    first = en.block_indices(50, 20_000, 1, 5.0, np.random.default_rng(2), w2)[:, 0]
+    assert set(first) == {3, 40}
+    assert np.mean(first == 3) == pytest.approx(0.5, abs=0.02)
+    for bad in (np.ones(50), np.full(49, 1 / 49), np.r_[-0.1, np.full(49, 1.1 / 49)]):
+        with pytest.raises(DataError, match="start weights"):
+            en.block_indices(50, 10, 5, 5.0, np.random.default_rng(2), bad)
+
+
+def test_no_weights_keeps_the_unconditioned_draws_unchanged() -> None:
+    # The gate's unconditioned forecasts must be the engine as built: passing no weights draws
+    # exactly what the engine drew before the weights existed (uniform integer starts).
+    rng = np.random.default_rng(9)
+    expected = np.empty((200, 40), dtype=np.int64)
+    expected[:, 0] = rng.integers(0, 300, 200)
+    for t in range(1, 40):
+        new = rng.random(200) < 1.0 / 21.0
+        expected[:, t] = np.where(new, rng.integers(0, 300, 200), (expected[:, t - 1] + 1) % 300)
+    got = en.block_indices(300, 200, 40, 21.0, np.random.default_rng(9))
+    assert np.array_equal(got, expected)
