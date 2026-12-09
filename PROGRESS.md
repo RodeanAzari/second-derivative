@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-08 (phase 3c-i step 5 code; docs trimmed)._
+_Last updated: 2026-12-08 (phase 3c-i gate run: met; docs trimmed)._
 
 ## Where we are
 
@@ -16,25 +16,21 @@ _Last updated: 2026-12-08 (phase 3c-i step 5 code; docs trimmed)._
   history labelled "no forecast skill" beside the equal-weight benchmark.
 - **Phase 3b (sectors):** closed. Gate not met (0 of 13 sectors); sector scores and Theme
   Stress hidden; sector analogs as history (`sd analog --sector <id> --as-of`).
-- **Phase 3c-i (portfolio):** steps 1-4 merged (`portfolio/`, `sd portfolio history|outlook|
-  replay`). **Step 5 (gate) code written on branch `feat/phase3c-gate`**:
-  `backtest/portfolio_gate.py`, `validation/coverage.py` (Kupiec, Christoffersen, Wilson),
-  `validation/tests.holm`, optional block-start weights in `engine.block_indices`,
-  `uv run sd phase3c-gate [--workers 8]` writing `reports/phase3c_gate.md` and `.csv`. Design
-  pre-registered in `spec/decisions.md` 2026-12-08; owner chose (2026-12-08, before any
-  number) to pool horizons per origin for the conditioned variant's DM test. Build choices to
-  record in `spec/decisions.md` when the PR lands: origins also need a known bill rate (1.5x)
-  and 252 days of the portfolio's own returns (benchmark); unlabelled days and days without a
-  stock-bond correlation get no conditioning weight; Correction Risk's probability from the
-  last weekly score on or before the origin; volatility benchmark via the exact transform
-  1 - exp(-sigma x M) of one set of 10,000 standard-walk paths.
+- **Phase 3c-i (portfolio):** steps 1-5 done. **Gate met** (2026-12-08,
+  `reports/phase3c_gate.md`, `uv run sd phase3c-gate`, ~6 min with 8 workers; design and build
+  choices in `spec/decisions.md` 2026-12-08): 0 of 32 Kupiec/Christoffersen tests reject after
+  Holm. **Weakness to show the owner:** every stock-heavy cell is exceeded more often than 10%
+  (12-16% at the 90th percentile, ~7% at the 95th; raw Kupiec p < 0.05 for `us_equity` and
+  `us_equity_150` at 1m and 6m and the S&P index at 1m): the engine slightly understates
+  equity tails; only Holm keeps them from rejecting. It beats the volatility-scaling benchmark
+  on pinball loss slightly (pooled DM p 0.03 for 60/40, 0.09 for all stocks). The conditioned
+  variant (Correction Risk) keeps coverage but is worse in all 4 portfolios: not adopted,
+  logged, as pre-registered.
 
 ## Next steps, in order
 
-1. Finish phase 3c-i step 5: PR the gate code (local checks stated, CI blocked), merge, then
-   run `uv run sd phase3c-gate` from a clean `main` (needs the market score cache matching the
-   code; a few minutes to load, then ~10 min with 8 workers), commit the report separately,
-   **show the owner** (kill criteria if a cell fails; nothing tuned after the run).
+1. **Show the owner** the phase-3c-i gate (met, with the tail weakness above) and ask: accept
+   as is, or label equity tails as "may be understated" on the pages (no tuning: §2 rule 3).
 2. **On or after 2026-12-10:** `uv run sd jobs status`, then `uv run sd phase2-gate`; show the
    owner the phase-2 gate report, the graveyard and the operations step.
 3. Phase 3c-ii (the owner's own positions, private, read-only; §9c, CLAUDE.md §2 rule 11)
