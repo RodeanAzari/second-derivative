@@ -133,9 +133,9 @@ _Last updated: 2026-12-08 (phase 3c-i steps 1-4)._
 ## Waiting on the owner
 
 - **Personal use first** (owner, 2026-12-08, `spec/decisions.md`): build for the owner's own
-  use; commercial and public-launch work comes after the owner has used it and likes it. Open:
-  whether phase 3c-ii (the owner's own positions, read-only) can go ahead for private use
-  without the legal opinion.
+  use; commercial and public-launch work comes after the owner has used it and likes it.
+  Decided 2026-12-08: phase 3c-ii (the owner's own positions, read-only) goes ahead for the
+  owner's private use without the legal opinion; it comes after the phase-3c-i gate (step 5).
 
 - **Price quotes for sector volume and option data** (2026-12-02): drafts for CRSP and Cboe
   DataShop were given to the owner to send; nothing was sent by Claude. Without them, sector
