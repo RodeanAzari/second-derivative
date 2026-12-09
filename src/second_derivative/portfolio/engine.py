@@ -88,18 +88,35 @@ def ewma_variance(r: np.ndarray, lam: float, warmup: int) -> np.ndarray:
 
 
 def block_indices(
-    n_hist: int, n_paths: int, horizon: int, mean_block: float, rng: np.random.Generator
+    n_hist: int,
+    n_paths: int,
+    horizon: int,
+    mean_block: float,
+    rng: np.random.Generator,
+    start_weights: np.ndarray | None = None,
 ) -> np.ndarray:
     """Return historical day positions, shape (n_paths, horizon), from a stationary bootstrap:
     uniform starts, each next day continuing the block (wrapping round the end) unless a new
-    block starts, with probability 1 / `mean_block`."""
+    block starts, with probability 1 / `mean_block`. With `start_weights` (one per historical
+    day, non-negative, summing to 1) every block start is drawn with those probabilities
+    instead (the conditioned variant, phase-3c-i gate); continuations are unchanged."""
     if mean_block < 1.0:
         raise DataError("mean block length must be at least 1 day")
+    if start_weights is not None:
+        w = np.asarray(start_weights, dtype="float64")
+        if w.shape != (n_hist,) or (w < 0).any() or abs(w.sum() - 1.0) > 1e-9:
+            raise DataError("start weights must be one non-negative weight per day, summing to 1")
+
+    def starts() -> np.ndarray:
+        if start_weights is None:
+            return rng.integers(0, n_hist, n_paths)
+        return rng.choice(n_hist, n_paths, p=w)
+
     idx = np.empty((n_paths, horizon), dtype=np.int64)
-    idx[:, 0] = rng.integers(0, n_hist, n_paths)
+    idx[:, 0] = starts()
     for t in range(1, horizon):
         new = rng.random(n_paths) < 1.0 / mean_block
-        idx[:, t] = np.where(new, rng.integers(0, n_hist, n_paths), (idx[:, t - 1] + 1) % n_hist)
+        idx[:, t] = np.where(new, starts(), (idx[:, t - 1] + 1) % n_hist)
     return idx
 
 
@@ -124,16 +141,23 @@ def simulate_returns(
 
 
 def simulate(
-    history: np.ndarray, horizon: int, settings: EngineSettings, rng: np.random.Generator
+    history: np.ndarray,
+    horizon: int,
+    settings: EngineSettings,
+    rng: np.random.Generator,
+    start_weights: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (simulated returns, each day's volatility forecast), both (paths, horizon, k);
-    see `simulate_returns`."""
+    see `simulate_returns`. `start_weights`, if given, has one weight per standardised day
+    (history day `warmup_days` on): see `block_indices`."""
     z, var = standardised(history, settings)
     if len(z) < settings.min_history_days:
         raise DataError(
             f"{len(z)} days of standardised returns; at least {settings.min_history_days} needed"
         )
-    idx = block_indices(len(z), settings.paths, horizon, settings.mean_block_days, rng)
+    idx = block_indices(
+        len(z), settings.paths, horizon, settings.mean_block_days, rng, start_weights
+    )
     lam = settings.ewma_lambda
     out = np.empty((settings.paths, horizon, history.shape[1]))
     vol = np.empty_like(out)
