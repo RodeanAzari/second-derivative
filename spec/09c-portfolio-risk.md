@@ -80,6 +80,6 @@ r_i = α_i + β_i,m·r_m + β_i,s·(r_s − r_m) + β_i,rate·Δy + β_i,cr·Δs
 ### Build estimate
 About 6–7 weeks (phase 3c): adapters and CSV import (1), asset mapping, ETF look-through and relative-movement analysis (2), scenario engine and revaluation (2), margin and liquidation (1), screen and validation (1).
 
-**See also §19.3** (`spec/19-product-features.md`): the fixed model portfolios use this engine with no broker connection and no personal data (phase 3c-i). Everything in this file that touches a broker or a person's positions is phase 3c-ii and keeps its legal gate.
+**See also §19.3** (`spec/19-product-features.md`): the fixed model portfolios use this engine with no broker connection and no personal data (phase 3c-i). Everything in this file that touches a broker or a person's positions is phase 3c-ii: built for the owner's own portfolio and private use without the legal opinion (owner, 2026-12-08); it keeps its legal gate for anyone else.
 
-**See also §20.8** (`spec/20-volatility.md`): for S&P 500 option positions a member already holds, the page shows the chance each strike is touched before expiry, from the model and as priced by options, with the change this week. Phase 3c-ii, never before the legal opinion, and never with a suggestion attached.
+**See also §20.8** (`spec/20-volatility.md`): for S&P 500 option positions a member already holds, the page shows the chance each strike is touched before expiry, from the model and as priced by options, with the change this week. Phase 3c-ii: the owner's private use only until the legal opinion, and never with a suggestion attached.
