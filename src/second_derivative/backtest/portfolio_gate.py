@@ -402,6 +402,24 @@ def verdict(frame: pd.DataFrame, deciding: Sequence[str]) -> Verdict:
     )
 
 
+def exceedance_note(cs: Sequence[Cell], series: str) -> str | None:
+    """Return one line with how often `series`'s 90th-percentile worst drawdown was exceeded
+    before 2000, per horizon (share of the gate's origins, 0-100%), or None if the gate has no
+    cell for it. Owner, 2026-12-09: shown beside the forecasts, since the all-stock series were
+    exceeded more often than 10% (tails may be understated)."""
+    order = list(HORIZON_MONTHS)
+    own = sorted((c for c in cs if c.series == series), key=lambda c: order.index(c.horizon))
+    if not own:
+        return None
+    rates = ", ".join(f"{c.horizon} {c.hits90 / c.n:.0%} of {c.n}" for c in own)
+    flag = (
+        " (above 10%: bad cases may be understated)"
+        if any(c.hits90 / c.n > HIT_RATE for c in own)
+        else ""
+    )
+    return f"1-in-10 figure exceeded before 2000: {rates}{flag}"
+
+
 # ---- report
 
 

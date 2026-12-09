@@ -70,7 +70,7 @@ r_i = α_i + β_i,m·r_m + β_i,s·(r_s − r_m) + β_i,rate·Δy + β_i,cr·Δs
 - **Holdings table:** asset class, weight, sector, beta to market, beta to sector, downside/crisis beta, down-capture vs market and vs sector, **share of portfolio risk** (Euler allocation of conditional drawdown-at-risk), single-name move to liquidation.
 - **Risk breakdown:** by asset class, sector and factor (market, sector, rates, credit, crypto, FX, idiosyncratic); concentration (top-5 weight, Herfindahl index).
 - **Stress replay table.**
-- **"How accurate is this?" panel** with the §10b scorecard for these outputs.
+- **"How accurate is this?" panel** with the §10b scorecard for these outputs. Beside every drawdown forecast, how often its 1-in-10 figure was exceeded before 2000, per horizon, and where that is above 10% the words "bad cases may be understated" (owner, 2026-12-09: the phase-3c-i gate passed, but all-stock portfolios were exceeded 12-16% of the time).
 - Always: "Information only. Not investment advice. Broker margin rules can change without notice; your broker's own figures are authoritative."
 
 ### Validation (§10b applies in full)

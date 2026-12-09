@@ -261,3 +261,33 @@ def test_report_states_the_verdict() -> None:
     assert "not adopted; logged" in text
     assert "(reported, not deciding)" in text
     assert "b 1950-01-31: skipped" in text
+
+
+def _engine_rows(series: str, horizon: str, realised: list[float], q90: float) -> pd.DataFrame:
+    n = len(realised)
+    return pd.DataFrame({
+        "series": series, "variant": pg.ENGINE, "horizon": horizon,
+        "origin": pd.date_range("1990-01-31", periods=n, freq="ME"),
+        "realised": realised, "q10": 0.0, "q50": 0.0, "q90": q90, "q95": q90 + 0.01,
+        "pinball": 0.0,
+    })  # fmt: skip
+
+
+def test_exceedance_note_reports_the_share_above_the_90th_and_flags_above_ten_percent() -> None:
+    # 3 of 20 outcomes above the 90th percentile at 1m (15%: flagged); 1 of 10 at 3m (exactly 10%).
+    # Rows out of horizon order (as the gate CSV has them): the note lists 1m before 3m.
+    frame = pd.concat([
+        _engine_rows("a", "3m", [0.2] + [0.05] * 9, 0.1),
+        _engine_rows("a", "1m", [0.2] * 3 + [0.05] * 17, 0.1),
+        _engine_rows("b", "1m", [0.2] + [0.05] * 9, 0.1),
+    ])  # fmt: skip
+    cs = pg.cells(frame, pg.ENGINE)
+    assert pg.exceedance_note(cs, "a") == (
+        "1-in-10 figure exceeded before 2000: 1m 15% of 20, 3m 10% of 10 "
+        "(above 10%: bad cases may be understated)"
+    )
+    # Exactly 10% is not flagged; an outcome equal to the 90th percentile is not a hit.
+    assert pg.exceedance_note(cs, "b") == "1-in-10 figure exceeded before 2000: 1m 10% of 10"
+    ties = pg.cells(_engine_rows("c", "1m", [0.1] * 10, 0.1), pg.ENGINE)
+    assert pg.exceedance_note(ties, "c") == "1-in-10 figure exceeded before 2000: 1m 0% of 10"
+    assert pg.exceedance_note(cs, "missing") is None
