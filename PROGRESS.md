@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-08 (phase 3c-i gate run: met; docs trimmed)._
+_Last updated: 2026-12-09 (3c-i gate accepted with a tail label; 3c-ii plan approved)._
 
 ## Where we are
 
@@ -16,7 +16,9 @@ _Last updated: 2026-12-08 (phase 3c-i gate run: met; docs trimmed)._
   history labelled "no forecast skill" beside the equal-weight benchmark.
 - **Phase 3b (sectors):** closed. Gate not met (0 of 13 sectors); sector scores and Theme
   Stress hidden; sector analogs as history (`sd analog --sector <id> --as-of`).
-- **Phase 3c-i (portfolio):** steps 1-5 done. **Gate met** (2026-12-08,
+- **Phase 3c-i (portfolio):** closed. **Gate met** and accepted by the owner (2026-12-09) with
+  a label: every drawdown forecast shows how often its 1-in-10 figure was exceeded before 2000
+  (`portfolio_gate.exceedance_note`, in `sd portfolio outlook`). Gate (2026-12-08,
   `reports/phase3c_gate.md`, `uv run sd phase3c-gate`, ~6 min with 8 workers; design and build
   choices in `spec/decisions.md` 2026-12-08): 0 of 32 Kupiec/Christoffersen tests reject after
   Holm. **Weakness to show the owner:** every stock-heavy cell is exceeded more often than 10%
@@ -29,12 +31,13 @@ _Last updated: 2026-12-08 (phase 3c-i gate run: met; docs trimmed)._
 
 ## Next steps, in order
 
-1. **Show the owner** the phase-3c-i gate (met, with the tail weakness above) and ask: accept
-   as is, or label equity tails as "may be understated" on the pages (no tuning: §2 rule 3).
-2. **On or after 2026-12-10:** `uv run sd jobs status`, then `uv run sd phase2-gate`; show the
+1. **On or after 2026-12-10:** `uv run sd jobs status`, then `uv run sd phase2-gate`; show the
    owner the phase-2 gate report, the graveyard and the operations step.
-3. Phase 3c-ii (the owner's own positions, private, read-only; §9c, CLAUDE.md §2 rule 11)
-   after the 3c-i gate: plan its work breakdown in `docs/buildplan.md` §13 first.
+2. **Phase 3c-ii step 1** (`docs/buildplan.md` §13 "Phase 3c-ii work breakdown"): private
+   encrypted store and IBKR Flex file import. Define the Flex query with the owner first and
+   check IBKR's Flex reference for margin fields. Personal data only in `data/private/`, never
+   in git, logs, fixtures or PR text. Ask the owner whether any ETF held is leveraged or
+   inverse (step 5).
 
 ## Waiting on the owner
 

@@ -27,8 +27,9 @@ global ("§9c" means section 9c wherever it lives).
 Phases 1, 2 (gate waits only on two green weeks of scheduled runs), 3 and 3b are built; every
 gate so far was **not met** and the owner chose: percentile display for all scores, analogs
 shown as history ("no forecast skill"), sector scores and Theme Stress hidden, regime hidden.
-Phase 3c-i (portfolio engine, model portfolios): gate **met** 2026-12-08, awaiting the owner's review. Next: 3c-ii
-(the owner's own positions, private, read-only). Owner, 2026-12-08: build for the owner's own
+Phase 3c-i (portfolio engine, model portfolios): gate **met**, accepted 2026-12-09 with a label
+(equity tails may be understated). Next: 3c-ii (the owner's own IBKR positions, private,
+read-only; plan in `docs/buildplan.md` §13). Owner, 2026-12-08: build for the owner's own
 use first; commercial and public-launch work later.
 
 **Open decisions: the build session must not decide these; the default applies until the
