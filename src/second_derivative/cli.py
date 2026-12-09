@@ -1616,6 +1616,9 @@ def _portfolio_replay(args: argparse.Namespace) -> int:
 
 
 def _portfolio_outlook(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from second_derivative.backtest import portfolio_gate as pg
     from second_derivative.backtest.sector_scorecards import TRAINING_END
     from second_derivative.errors import DataError
     from second_derivative.portfolio import engine as en
@@ -1649,6 +1652,14 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
           "historical simulation), not conditioned on any score; training data only")  # fmt: skip
     print("Worst drop from the start or any later high within the horizon; median / 1 in 4 / "
           "1 in 10 / 1 in 20 paths; chance of a 20% drawdown")  # fmt: skip
+    gate_csv = PHASE3C_GATE_REPORT.with_suffix(".csv")
+    gate_cells = (
+        pg.cells(pd.read_csv(gate_csv, parse_dates=["origin"]), pg.ENGINE)
+        if gate_csv.exists()
+        else []
+    )
+    if not gate_cells:
+        print(f"Accuracy not measured: {gate_csv} missing (run `sd phase3c-gate`)")
     for p in (*cfg.shown(), index):
         rate = bill + spread if p.leverage > 1.0 else 0.0
         try:
@@ -1663,6 +1674,9 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
             print(f"    {name:>2}: {q[0.5]:5.1%} / {q[0.75]:5.1%} / {q[0.9]:5.1%} / {q[0.95]:5.1%}"
                   f"   P(20%+) {h.prob_drawdown_at_least[0.2]:5.1%} "
                   f"(+/- {1.96 * h.prob_standard_error[0.2]:.1%})")  # fmt: skip
+        note = pg.exceedance_note(gate_cells, p.id)
+        if note is not None:
+            print(f"    {note}")
         if o.margin is not None:
             m = o.margin
             for req, label in ((mg.MAINTENANCE, "normal"), (mg.HOUSE_STRESS, "house stress")):
