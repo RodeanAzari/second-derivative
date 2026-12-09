@@ -24,3 +24,5 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     alert_email_from: str | None = None
     alert_email_to: str | None = None
+    # Encrypts the owner's position snapshots (positions/vault.py); `sd positions init-key`.
+    positions_key: SecretStr | None = None

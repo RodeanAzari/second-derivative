@@ -17,6 +17,7 @@ dependencies = [
     "structlog>=26.1.0",
     "yfinance>=1.8.0",
     "pypdf>=6.0",
+    "cryptography>=46",
 ]
 
 [project.scripts]
