@@ -1556,11 +1556,12 @@ def _phase3c_gate(args: argparse.Namespace) -> int:
         seed=en.DEFAULT_SEED,
     )
     frame, notes = pg.run(inputs, portfolios, ctx, args.workers)
-    frame.to_csv(PHASE3C_GATE_REPORT.with_suffix(".csv"), index=False, float_format="%.6g")
     text = pg.build_report(
         frame, {p.id: p.name for p in portfolios}, [p.id for p in shown], notes,
         datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", mk_dir.name[:7],
     )  # fmt: skip
+    # The CSV is written after the report text, so the git hash in it is not `-dirty`.
+    frame.to_csv(PHASE3C_GATE_REPORT.with_suffix(".csv"), index=False, float_format="%.6g")
     return _write(PHASE3C_GATE_REPORT, text)
 
 
