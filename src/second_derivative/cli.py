@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
@@ -184,6 +185,17 @@ def build_parser() -> argparse.ArgumentParser:
         "replay", help="past S&P 500 declines of 10%%+ replayed on each shown model portfolio"
     )
     port_rep.add_argument("--as-of", type=date.fromisoformat, default=date(1999, 12, 31))
+
+    pos = commands.add_parser(
+        "positions", help="your own brokerage positions, private and read-only (phase 3c-ii)"
+    )
+    pos_cmd = pos.add_subparsers(dest="positions_command", required=True)
+    pos_cmd.add_parser("init-key", help="create POSITIONS_KEY in .env (never printed)")
+    pos_imp = pos_cmd.add_parser("import", help="read an IBKR Flex report (XML) into the vault")
+    pos_imp.add_argument("file", type=Path)
+    pos_cmd.add_parser("show", help="print the latest stored snapshot")
+    pos_del = pos_cmd.add_parser("delete", help="delete every stored snapshot")
+    pos_del.add_argument("--yes", action="store_true", help="confirm the deletion")
 
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
@@ -1694,6 +1706,72 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
     return 0
 
 
+def _positions(args: argparse.Namespace) -> int:
+    """`sd positions ...`: prints to the owner's terminal only; logs counts, never holdings."""
+    from second_derivative.errors import ConfigError, DataError
+    from second_derivative.positions import flex, vault
+    from second_derivative.settings import Settings
+
+    log = structlog.get_logger()
+    env = Path(".env")
+    if args.positions_command == "init-key":
+        lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
+        if any(ln.startswith("POSITIONS_KEY=") and ln.strip() != "POSITIONS_KEY=" for ln in lines):
+            print("POSITIONS_KEY is already set in .env; not changed")
+            return 1
+        lines = [ln for ln in lines if ln.strip() != "POSITIONS_KEY="]
+        lines.append(f"POSITIONS_KEY={vault.new_key()}")
+        fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)  # an existing .env keeps its mode on open: narrow it, it holds keys
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        print("POSITIONS_KEY written to .env. Copy it to a password manager: without it the "
+              "stored snapshots cannot be read.")  # fmt: skip
+        return 0
+
+    settings = Settings()
+    if args.positions_command == "delete":
+        if not args.yes:
+            print("this deletes every stored position snapshot; rerun with --yes")
+            return 2
+        removed = vault.delete_all(settings.data_dir)
+        log.info("positions deleted", files=removed)
+        print(f"deleted {removed} file(s) under {vault.folder(settings.data_dir)}")
+        return 0
+    if settings.positions_key is None:
+        print("error: POSITIONS_KEY is not set (run `sd positions init-key`)")
+        return 1
+    secret = settings.positions_key.get_secret_value()
+    try:
+        if args.positions_command == "import":
+            snap = flex.read(args.file, lambda raw: vault.account_key(secret, raw))
+            path, new = vault.save(snap, settings.data_dir, secret)
+            log.info("positions imported", new=new, accounts=len(snap.accounts),
+                     positions=len(snap.positions))  # fmt: skip
+            print(f"{'stored' if new else 'already stored'}: report of {snap.report_date}, "
+                  f"{len(snap.accounts)} account(s), {len(snap.positions)} position(s) "
+                  f"-> {path.name}")  # fmt: skip
+            return 0
+        snap = vault.latest(settings.data_dir, secret)
+    except (DataError, ConfigError) as exc:
+        print(f"error: {exc}")
+        return 1
+    print(f"Positions as of {snap.report_date} (generated {snap.generated_at}); private")
+    for a in snap.accounts:
+        nlv = "n/a" if a.net_liquidation is None else f"{a.net_liquidation:,.0f}"
+        print(f"  account {a.account_key} ({a.account_type or 'type unknown'}), "
+              f"net liquidation {nlv} {a.base_currency}")  # fmt: skip
+        for p in (p for p in snap.positions if p.account_key == a.account_key):
+            label = p.symbol if p.sub_category is None else f"{p.symbol} ({p.sub_category})"
+            print(f"    {label:<28} {p.asset_category:<6} {p.quantity:>12,.2f} x "
+                  f"{p.mark_price:>10,.2f} {p.currency}  = {p.position_value:>14,.0f} "
+                  f"({p.position_value * p.fx_to_base:,.0f} {a.base_currency})")  # fmt: skip
+        for c in (c for c in snap.cash if c.account_key == a.account_key):
+            print(f"    cash {c.currency:<23} {c.amount:>14,.0f}")
+    print("Information only. Not investment advice. Your broker's own figures are authoritative.")
+    return 0
+
+
 def _portfolio_history(args: argparse.Namespace) -> int:
     import numpy as np
     import pandas as pd
@@ -1792,6 +1870,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _phase3c_gate(args)
     if args.command == "analog":
         return _sector_analog(args) if args.sector else _analog(args)
+    if args.command == "positions":
+        return _positions(args)
     if args.command == "portfolio":
         if args.portfolio_command == "outlook":
             return _portfolio_outlook(args)
