@@ -38,12 +38,14 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 1 closed, step 2 Flex fe
    these commands in their own terminal: holdings never enter the conversation.
 3. **Step 2:** Flex part built (`sd positions fetch`, `positions/flex_web.py`; protocol from
    IBKR's v3 docs via search snippets and the `ib-flex` client, IBKR's pages refuse automated
-   reads); waits on one live fetch by the owner. Next: the margin read from the Web API's
-   read-only account summary through the owner's local Client Portal Gateway.
+   reads); waits on one live fetch by the owner. Margin part built (`sd positions margin`,
+   `positions/gateway.py`, read through the owner's local Client Portal Gateway); waits on one
+   live read by the owner compared by eye with IBKR's maintenance margin and excess liquidity.
+   Then step 3 (holding histories and factors).
 
 ## Waiting on the owner
 
-- **3c-ii:** the live-fetch check above; whether any ETF held is leveraged or
+- **3c-ii:** the live fetch and margin checks above; whether any ETF held is leveraged or
   inverse (step 5 models daily reset if so).
 - **Trigger tags** in `config/episode_tags.yaml` / `reports/events_v1.md` (judgment, entered
   with hindsight). Check: most sources read from search snippets; three URLs did not answer a
