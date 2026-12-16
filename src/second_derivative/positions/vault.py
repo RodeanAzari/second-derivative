@@ -16,10 +16,11 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 
 from second_derivative.errors import ConfigError, DataError
-from second_derivative.positions.model import Snapshot
+from second_derivative.positions.model import MarginReading, Snapshot
 
 SUBDIR = Path("private") / "positions"
 SUFFIX = ".enc"
+MARGIN_SUBDIR = "margin"
 
 
 def new_key() -> str:
@@ -60,25 +61,37 @@ def save(snapshot: Snapshot, data_dir: Path, secret: str) -> tuple[Path, bool]:
         if load(path, secret) == snapshot:
             return path, False
         raise DataError(f"{name}: a different snapshot with this report time is already stored")
-    token = _fernet(secret).encrypt(json.dumps(snapshot.to_json(), sort_keys=True).encode())
+    _write(path, snapshot.to_json(), secret)
+    return path, True
+
+
+def _write(path: Path, payload: dict[str, object], secret: str) -> None:
+    """Encrypt `payload` as JSON into `path` (owner-only), via a temporary file."""
+    token = _fernet(secret).encrypt(json.dumps(payload, sort_keys=True).encode())
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(token)
     tmp.replace(path)
-    return path, True
 
 
-def load(path: Path, secret: str) -> Snapshot:
-    """Return the snapshot in `path`; `ConfigError` if `secret` is not the key it was written
-    with (or the file was altered)."""
+def _decrypt(path: Path, secret: str) -> dict[str, object]:
     try:
         plain = _fernet(secret).decrypt(path.read_bytes())
     except InvalidToken:
         raise ConfigError(
             f"{path.name}: cannot decrypt (wrong POSITIONS_KEY or altered file)"
         ) from None
-    return Snapshot.from_json(json.loads(plain))
+    data = json.loads(plain)
+    if not isinstance(data, dict):
+        raise DataError(f"{path.name}: not a stored record")
+    return data
+
+
+def load(path: Path, secret: str) -> Snapshot:
+    """Return the snapshot in `path`; `ConfigError` if `secret` is not the key it was written
+    with (or the file was altered)."""
+    return Snapshot.from_json(_decrypt(path, secret))
 
 
 def snapshots(data_dir: Path) -> list[Path]:
@@ -93,6 +106,27 @@ def latest(data_dir: Path, secret: str) -> Snapshot:
     if not paths:
         raise DataError("no positions stored (run `sd positions import <flex report>`)")
     return load(paths[-1], secret)
+
+
+def save_margin(reading: MarginReading, data_dir: Path, secret: str) -> Path:
+    """Encrypt and write a margin reading, named by its time; `DataError` if one with that
+    time is already stored (stored readings never change)."""
+    target = folder(data_dir) / MARGIN_SUBDIR
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = target / f"{reading.read_at:%Y%m%dT%H%M%S}{SUFFIX}"
+    if path.exists():
+        raise DataError(f"{path.name}: a margin reading with this time is already stored")
+    _write(path, reading.to_json(), secret)
+    return path
+
+
+def latest_margin(data_dir: Path, secret: str) -> MarginReading | None:
+    """Return the newest stored margin reading, or None if there is none."""
+    target = folder(data_dir) / MARGIN_SUBDIR
+    paths = sorted(target.glob(f"*{SUFFIX}")) if target.exists() else []
+    if not paths:
+        return None
+    return MarginReading.from_json(_decrypt(paths[-1], secret))
 
 
 def delete_all(data_dir: Path) -> int:

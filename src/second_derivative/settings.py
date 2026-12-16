@@ -29,3 +29,5 @@ class Settings(BaseSettings):
     # IBKR Flex Web Service (positions/flex_web.py): read-only token and the saved query's id.
     ibkr_flex_token: SecretStr | None = None
     ibkr_flex_query_id: str | None = None
+    # IBKR Client Portal Gateway on this machine (positions/gateway.py): margin figures.
+    ibkr_gateway_url: str = "https://localhost:5000/v1/api"

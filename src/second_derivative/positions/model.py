@@ -15,8 +15,9 @@ from second_derivative.errors import DataError
 
 @dataclass(frozen=True)
 class Account:
-    """One brokerage account on the report date. Margin figures are None when the report
-    does not carry them (filled from the broker in phase 3c-ii step 2)."""
+    """One brokerage account on the report date. The margin fields stay None: Activity Flex
+    has no margin section, so margin comes in a `MarginReading` (kept so stored snapshots
+    still load)."""
 
     account_key: str
     base_currency: str
@@ -104,6 +105,43 @@ class Snapshot:
             accounts=tuple(Account(**a) for a in rows("accounts")),  # type: ignore[arg-type]  # keys written by to_json
             positions=tuple(positions),
             cash=tuple(Cash(**c) for c in rows("cash")),  # type: ignore[arg-type]  # keys written by to_json
+        )
+
+
+@dataclass(frozen=True)
+class AccountMargin:
+    """One account's margin figures as the broker reported them, in `currency` (the
+    account's base currency). None where the broker reports no value."""
+
+    account_key: str
+    currency: str
+    net_liquidation: float | None
+    maintenance_requirement: float | None
+    excess_liquidity: float | None
+
+
+@dataclass(frozen=True)
+class MarginReading:
+    """Margin figures for every account, read live from the broker at `read_at`
+    (America/New_York). Live figures: compare with a snapshot only when no trade or price
+    move happened between the snapshot's close and `read_at`."""
+
+    read_at: datetime
+    accounts: tuple[AccountMargin, ...]
+
+    def to_json(self) -> dict[str, object]:
+        """Return a JSON-ready dict."""
+        return {"read_at": self.read_at.isoformat(), "accounts": [asdict(a) for a in self.accounts]}
+
+    @classmethod
+    def from_json(cls, data: dict[str, object]) -> "MarginReading":
+        """Inverse of `to_json`."""
+        rows = data.get("accounts")
+        if not isinstance(rows, list):
+            raise DataError("margin reading: 'accounts' is missing or not a list")
+        return cls(
+            read_at=datetime.fromisoformat(str(data["read_at"])),
+            accounts=tuple(AccountMargin(**a) for a in rows),
         )
 
 
