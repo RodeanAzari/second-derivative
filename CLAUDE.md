@@ -24,9 +24,10 @@ global ("§9c" means section 9c wherever it lives).
 
 ## 0. Status (details in PROGRESS.md and `docs/buildplan.md` §0)
 
-Phases 1, 2 (gate waits only on two green weeks of scheduled runs), 3 and 3b are built; every
-gate so far was **not met** and the owner chose: percentile display for all scores, analogs
-shown as history ("no forecast skill"), sector scores and Theme Stress hidden, regime hidden.
+Phases 1, 2, 3 and 3b are built. The phase-2 gate was met 2026-12-16 (14 green days of runs);
+every other gate up to 3b was **not met** and the owner chose: percentile display for all
+scores, analogs shown as history ("no forecast skill"), sector scores and Theme Stress hidden,
+regime hidden.
 Phase 3c-i (portfolio engine, model portfolios): gate **met**, accepted 2026-12-09 with a label
 (equity tails may be understated). Next: 3c-ii (the owner's own IBKR positions, private,
 read-only; plan in `docs/buildplan.md` §13). Owner, 2026-12-08: build for the owner's own
