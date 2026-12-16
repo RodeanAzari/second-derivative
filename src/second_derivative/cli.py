@@ -18,6 +18,7 @@ from second_derivative.provenance import git_hash
 if TYPE_CHECKING:
     import duckdb
 
+    from second_derivative.positions.model import MarginReading
     from second_derivative.settings import Settings
 
 READINESS_REPORT = Path("reports/data_readiness.md")
@@ -197,6 +198,9 @@ def build_parser() -> argparse.ArgumentParser:
     pos_imp.add_argument("file", type=Path)
     pos_cmd.add_parser(
         "fetch", help="fetch the Flex report from IBKR (read-only token) and store it"
+    )
+    pos_cmd.add_parser(
+        "margin", help="read each account's margin from your logged-in IBKR gateway (read-only)"
     )
     pos_cmd.add_parser("show", help="print the latest stored snapshot")
     pos_del = pos_cmd.add_parser("delete", help="delete every stored snapshot")
@@ -1739,6 +1743,32 @@ def _flex_fetch(settings: "Settings") -> str:
     )  # fmt: skip
 
 
+def _gateway_margin(settings: "Settings", secret: str) -> "MarginReading":
+    """Return the margin figures read now from the owner's local Client Portal Gateway."""
+    import warnings
+
+    from urllib3.exceptions import InsecureRequestWarning
+
+    from second_derivative.ingest import http
+    from second_derivative.positions import flex_web, gateway, vault
+
+    session = http.make_session()
+    session.verify = False  # the gateway's self-signed certificate; loopback only (gateway_url)
+
+    def get(url: str) -> str:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", InsecureRequestWarning)
+            return http.get_bytes(session, url).decode("utf-8")
+
+    def audit(endpoint: str, result: str) -> None:
+        flex_web.append_audit(settings.data_dir, datetime.now(NEW_YORK), endpoint, result)
+
+    return gateway.read_margin(
+        settings.ibkr_gateway_url, get, audit, lambda raw: vault.account_key(secret, raw),
+        datetime.now(NEW_YORK).replace(tzinfo=None, microsecond=0),
+    )  # fmt: skip
+
+
 def _positions(args: argparse.Namespace) -> int:
     """`sd positions ...`: prints to the owner's terminal only; logs counts, never holdings."""
     from second_derivative.errors import ConfigError, DataError
@@ -1789,7 +1819,15 @@ def _positions(args: argparse.Namespace) -> int:
                   f"{len(snap.accounts)} account(s), {len(snap.positions)} position(s) "
                   f"-> {path.name}")  # fmt: skip
             return 0
+        if args.positions_command == "margin":
+            reading = _gateway_margin(settings, secret)
+            path = vault.save_margin(reading, settings.data_dir, secret)
+            log.info("margin read", accounts=len(reading.accounts))
+            print(f"stored: margin of {len(reading.accounts)} account(s) at {reading.read_at} "
+                  f"-> {path.name}; see `sd positions show`")  # fmt: skip
+            return 0
         snap = vault.latest(settings.data_dir, secret)
+        margin = vault.latest_margin(settings.data_dir, secret)
     except (DataError, ConfigError) as exc:
         print(f"error: {exc}")
         return 1
@@ -1798,6 +1836,13 @@ def _positions(args: argparse.Namespace) -> int:
         nlv = "n/a" if a.net_liquidation is None else f"{a.net_liquidation:,.0f}"
         print(f"  account {a.account_key} ({a.account_type or 'type unknown'}), "
               f"net liquidation {nlv} {a.base_currency}")  # fmt: skip
+        m = next((m for m in (margin.accounts if margin else ()) if m.account_key == a.account_key),
+                 None)  # fmt: skip
+        if margin is not None and m is not None:
+            print(f"    margin read {margin.read_at:%Y-%m-%d %H:%M} ET: maintenance "
+                  f"{_amount(m.maintenance_requirement)}, excess liquidity "
+                  f"{_amount(m.excess_liquidity)}, net liquidation {_amount(m.net_liquidation)} "
+                  f"{m.currency}{_gap(m.net_liquidation, a.net_liquidation)}")  # fmt: skip
         for p in (p for p in snap.positions if p.account_key == a.account_key):
             label = p.symbol if p.sub_category is None else f"{p.symbol} ({p.sub_category})"
             print(f"    {label:<28} {p.asset_category:<6} {p.quantity:>12,.2f} x "
@@ -1807,6 +1852,17 @@ def _positions(args: argparse.Namespace) -> int:
             print(f"    cash {c.currency:<23} {c.amount:>14,.0f}")
     print("Information only. Not investment advice. Your broker's own figures are authoritative.")
     return 0
+
+
+def _amount(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:,.0f}"
+
+
+def _gap(live: float | None, snapshot: float | None) -> str:
+    """Return how far the live net liquidation is from the snapshot's, as a note."""
+    if live is None or snapshot is None or snapshot == 0:
+        return ""
+    return f" ({(live - snapshot) / abs(snapshot):+.1%} vs the snapshot)"
 
 
 def _portfolio_history(args: argparse.Namespace) -> int:

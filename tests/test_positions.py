@@ -23,8 +23,8 @@ import pytest
 from second_derivative import cli
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.ingest import http
-from second_derivative.positions import flex, flex_web, vault
-from second_derivative.positions.model import Snapshot
+from second_derivative.positions import flex, flex_web, gateway, vault
+from second_derivative.positions.model import AccountMargin, MarginReading, Snapshot
 
 SECRET = vault.new_key()
 
@@ -398,18 +398,38 @@ def test_the_audit_log_appends_one_private_line_per_call_with_no_payload(tmp_pat
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+TRADING = re.compile(r"iserver|order|trade|transfer|withdraw|deposit|cancel|modify|submit|wire",
+                     re.IGNORECASE)  # fmt: skip
+
+
 def _string_constants(src: Path) -> list[str]:
+    """Every string literal in `src` except docstrings and other bare-expression strings."""
     tree = ast.parse(src.read_text())
+    prose = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
     return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)
-            and isinstance(n.value, str)]  # fmt: skip
+            and isinstance(n.value, str) and id(n) not in prose]  # fmt: skip
 
 
-def test_the_package_names_no_broker_endpoint_but_the_two_read_only_ones() -> None:
+def test_the_package_names_no_broker_endpoint_but_the_read_only_ones() -> None:
     """CLAUDE.md §2 rule 11: no order, transfer or instruction endpoint is reachable."""
     package = Path(flex_web.__file__).parent
-    urls = [s for src in package.glob("*.py") for s in _string_constants(src) if "://" in s]
-    assert urls  # the scan saw the code
-    assert set(urls) == {flex_web.SEND_REQUEST_URL}  # GetStatement comes from its reply
+    code = [s for src in package.glob("*.py") for s in _string_constants(src)]
+    assert [s for s in code if TRADING.search(s)] == []
+    endpoints = {
+        s for s in code if "://" in s or s.startswith(("portfolio", "iserver", "/v1", "/api"))
+    }
+    assert endpoints == {flex_web.SEND_REQUEST_URL, gateway.ACCOUNTS_PATH, gateway.SUMMARY_PATH}
+
+
+def test_the_endpoint_scan_catches_a_trading_path(tmp_path: Path) -> None:
+    """Positive control: a trading path in code is seen; the same words in a docstring are not."""
+    src = tmp_path / "x.py"
+    src.write_text(
+        '"""Never calls iserver/account/{}/orders."""\nPATH = "iserver/account/{}/orders"\n'
+    )
+    assert _string_constants(src) == ["iserver/account/{}/orders"]
+    assert TRADING.search("iserver/account/{}/orders")
+    assert not TRADING.search(gateway.SUMMARY_PATH)
 
 
 def test_cli_fetch_stores_the_report_and_logs_neither_token_nor_holdings(
@@ -441,3 +461,180 @@ def test_cli_fetch_stores_the_report_and_logs_neither_token_nor_holdings(
     for ln in (ln for ln in out.splitlines() if ln.startswith("{")):
         for private in ("XYZQ", "ABCD", "3150", "100000"):
             assert private not in ln
+
+
+# Margin from the Client Portal Gateway (step 2). What must hold: the accounts list is read
+# before any summary; each account's net liquidation, maintenance requirement and excess
+# liquidity are taken as reported (`amount`; None where `isNull` or absent); account ids never
+# reach a reading, an error, the audit log or a log line; only https on a loopback address is
+# accepted (the certificate is not checked); each call leaves one audit line; readings are
+# encrypted, never replaced, and removed by delete. Ids and figures here are made up.
+
+GATEWAY = "https://localhost:5000/v1/api"
+
+
+def money(amount: float | None, currency: str = "CAD", is_null: bool = False) -> dict[str, object]:
+    return {"amount": amount, "currency": currency, "isNull": is_null, "timestamp": 1797436800000}
+
+
+def summary(nlv: float = 100000.0, maint: float | None = 25000.0, excess: float = 75000.0,
+            currency: str = "CAD") -> str:  # fmt: skip
+    return json.dumps({
+        "accountcode": {"amount": 0.0, "currency": None, "isNull": False, "value": "U9990001"},
+        "netliquidation": money(nlv, currency),
+        "maintmarginreq": money(0.0 if maint is None else maint, currency, is_null=maint is None),
+        "excessliquidity": money(excess, currency),
+        "maintmarginreq-c": money(1.0, currency),
+    })  # fmt: skip
+
+
+class Gateway:
+    def __init__(self, replies: dict[str, str]) -> None:
+        self.replies = replies
+        self.calls: list[str] = []
+
+    def get(self, url: str) -> str:
+        self.calls.append(url)
+        reply = self.replies[url]
+        if reply.startswith("HTTP"):
+            raise DataError(f"download failed: {url}: {reply}")
+        return reply
+
+
+ACCOUNTS = json.dumps([{"id": "U9990001", "accountId": "U9990001", "currency": "CAD"},
+                       {"id": "U9990002", "accountId": "U9990002", "currency": "CAD"}])  # fmt: skip
+READ_AT = datetime(2026, 12, 16, 20, 0)
+
+
+def read(replies: dict[str, str], url: str = GATEWAY) -> tuple[object, Gateway, list[str]]:
+    gw, audit = Gateway(replies), []
+    reading = gateway.read_margin(url, gw.get, lambda e, r: audit.append(f"{e} {r}"), key,
+                                  READ_AT)  # fmt: skip
+    return reading, gw, audit
+
+
+def test_margin_is_read_per_account_as_reported_after_the_accounts_list() -> None:
+    reading, gw, audit = read({
+        f"{GATEWAY}/portfolio/accounts": ACCOUNTS,
+        f"{GATEWAY}/portfolio/U9990001/summary": summary(),
+        f"{GATEWAY}/portfolio/U9990002/summary": summary(50000.0, None, 50000.0),
+    })  # fmt: skip
+    assert gw.calls == [f"{GATEWAY}/portfolio/accounts", f"{GATEWAY}/portfolio/U9990001/summary",
+                        f"{GATEWAY}/portfolio/U9990002/summary"]  # fmt: skip
+    assert reading == MarginReading(READ_AT, (
+        AccountMargin(key("U9990001"), "CAD", 100000.0, 25000.0, 75000.0),
+        AccountMargin(key("U9990002"), "CAD", 50000.0, None, 50000.0),  # isNull, amount 0 -> None
+    ))  # fmt: skip
+    assert "U9990001" not in json.dumps(reading.to_json())
+    assert audit == ["portfolio/accounts ok", "portfolio/{}/summary ok", "portfolio/{}/summary ok"]
+
+
+def test_a_trailing_slash_in_the_gateway_url_is_harmless() -> None:
+    replies = {f"{GATEWAY}/portfolio/accounts": json.dumps([{"accountId": "U9990001"}]),
+               f"{GATEWAY}/portfolio/U9990001/summary": summary()}  # fmt: skip
+    _, gw, _ = read(replies, url=GATEWAY + "/")
+    assert gw.calls[0] == f"{GATEWAY}/portfolio/accounts"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:5000/v1/api", "https://example.com:5000/v1/api",
+     "https://localhost.example.com/v1/api", "https://192.168.1.20:5000/v1/api", ""],
+)  # fmt: skip
+def test_only_a_loopback_https_gateway_is_accepted(url: str) -> None:
+    gw = Gateway({})
+    with pytest.raises(DataError, match="IBKR_GATEWAY_URL"):
+        gateway.read_margin(url, gw.get, lambda e, r: None, key, READ_AT)
+    assert gw.calls == []
+
+
+def test_a_failed_summary_names_the_account_by_its_stand_in_and_is_audited() -> None:
+    gw, audit = Gateway({f"{GATEWAY}/portfolio/accounts": ACCOUNTS,
+                         f"{GATEWAY}/portfolio/U9990001/summary": "HTTP 401"}), []  # fmt: skip
+    with pytest.raises(DataError) as exc:
+        gateway.read_margin(GATEWAY, gw.get, lambda e, r: audit.append(f"{e} {r}"), key, READ_AT)
+    assert "U9990001" not in str(exc.value)
+    assert key("U9990001") in str(exc.value)
+    assert audit == ["portfolio/accounts ok", "portfolio/{}/summary error"]
+
+
+@pytest.mark.parametrize(
+    ("accounts", "summary_text", "message"),
+    [
+        ("[]", "", "no accounts"),
+        ("<html>login</html>", "", "not JSON"),
+        (json.dumps([{"currency": "CAD"}]), "", "no accountId"),
+        (ACCOUNTS[:1] + json.dumps({"accountId": "U9990001"}) + "]", "[1, 2]", "not an object"),
+        (json.dumps([{"accountId": "U9990001"}]),
+         json.dumps({"maintmarginreq": {"amount": "lots", "currency": "CAD"}}), "not a number"),
+        (json.dumps([{"accountId": "U9990001"}]),
+         json.dumps({"maintmarginreq": {"amount": True, "currency": "CAD"}}), "not a number"),
+        (json.dumps([{"accountId": "U9990001"}]),
+         json.dumps({"maintmarginreq": money(1.0, "CAD"), "netliquidation": money(1.0, "USD")}),
+         "currency"),
+    ],
+)  # fmt: skip
+def test_unexpected_gateway_replies_fail_loudly(accounts: str, summary_text: str,
+                                                message: str) -> None:  # fmt: skip
+    replies = {f"{GATEWAY}/portfolio/accounts": accounts,
+               f"{GATEWAY}/portfolio/U9990001/summary": summary_text}  # fmt: skip
+    with pytest.raises(DataError, match=message):
+        read(replies)
+
+
+def test_margin_readings_are_encrypted_never_replaced_and_deleted(tmp_path: Path) -> None:
+    reading = MarginReading(READ_AT, (AccountMargin(key("U9990001"), "CAD", 1.0, 2.0, 3.0),))
+    assert vault.latest_margin(tmp_path, SECRET) is None
+    path = vault.save_margin(reading, tmp_path, SECRET)
+    assert b"CAD" not in path.read_bytes()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert vault.latest_margin(tmp_path, SECRET) == reading
+    with pytest.raises(DataError, match="already stored"):
+        vault.save_margin(reading, tmp_path, SECRET)
+    later = MarginReading(datetime(2026, 12, 17, 20, 0), reading.accounts)
+    vault.save_margin(later, tmp_path, SECRET)
+    assert vault.latest_margin(tmp_path, SECRET) == later
+    with pytest.raises(ConfigError):
+        vault.latest_margin(tmp_path, vault.new_key())
+    assert vault.snapshots(tmp_path) == []  # readings are not mistaken for snapshots
+    assert vault.delete_all(tmp_path) == 2
+    assert not vault.folder(tmp_path).exists()
+
+
+def test_cli_margin_stores_a_reading_and_show_prints_it_beside_the_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    secret = vault.new_key()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("POSITIONS_KEY", secret)
+    monkeypatch.delenv("IBKR_GATEWAY_URL", raising=False)
+    (tmp_path / "report.xml").write_text(report())
+    assert cli.main(["positions", "import", str(tmp_path / "report.xml")]) == 0
+    base = f"{GATEWAY}/portfolio"
+    gw = Gateway({f"{base}/accounts": ACCOUNTS,
+                  f"{base}/U9990001/summary": summary(110000.55, 25000.0, 85000.0),
+                  f"{base}/U9990002/summary": summary(12000.0, 0.0, 12000.0)})  # fmt: skip
+    sessions = []
+
+    def fake_get_bytes(session: object, url: str, params: object = None) -> bytes:
+        sessions.append(session)
+        return gw.get(url).encode()
+
+    monkeypatch.setattr(http, "get_bytes", fake_get_bytes)
+    capsys.readouterr()
+    assert cli.main(["positions", "margin"]) == 0
+    assert all(s.verify is False for s in sessions)  # type: ignore[attr-defined]  # requests.Session
+    assert cli.main(["positions", "show"]) == 0
+    out = capsys.readouterr().out
+    assert (
+        "maintenance 25,000, excess liquidity 85,000, net liquidation 110,001 CAD "
+        "(+10.0% vs the snapshot)" in out
+    )
+    for ln in (ln for ln in out.splitlines() if ln.startswith("{")):
+        for private in ("U9990001", "25000", "85000", "110000"):
+            assert private not in ln
+    assert "U9990001" not in out
+    audit = (tmp_path / "data" / flex_web.AUDIT_FILE).read_text()
+    assert audit.count("\n") == 3
+    assert "U9990001" not in audit
