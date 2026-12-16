@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 1 closed, step 2 Flex fetch built)._
+_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-3 verified, step 4 built)._
 
 ## Where we are
 
@@ -43,11 +43,12 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 1 closed, step 2 Flex fe
    matches IBKR's maintenance margin and excess liquidity. Gateway notes for the owner: open
    `https://localhost:5000` (plain http is reset), 2FA through IBKR Mobile, run `sd` in a
    second terminal, stop the gateway after the read.
-4. **Step 3** built (`sd positions factors [--update]`, `sd positions map`,
-   `positions/history.py`: private encrypted store, unadjusted prices with dividends and
-   splits, factor series). Waits on the owner: run `uv run sd positions factors --update`,
-   report how many holdings show `?` (no Yahoo ticker) or sector `unknown`, and any download
-   errors (no tickers in the message). Then step 4 (relative-movement analysis).
+4. **Step 3** verified 2026-12-16: `uv run sd positions factors --update` on the owner's
+   holdings: every holding has a Yahoo ticker and a sector, no download failed.
+5. **Step 4** built (`sd positions relative [--as-of]`, `positions/relative.py`; choices in
+   `spec/decisions.md` 2026-12-16; the beta prior's spread 0.5 is an assumption). Waits on the
+   owner: run it, say whether the numbers look sensible (no tickers in the message). Then
+   step 5 (personal drawdown outlook).
 
 ## Waiting on the owner
 
