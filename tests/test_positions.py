@@ -1,4 +1,5 @@
-"""The owner's positions: Flex import and the encrypted vault (phase 3c-ii step 1).
+"""The owner's positions: Flex import, the encrypted vault (phase 3c-ii step 1) and the
+Flex Web Service fetch (step 2, tests at the end).
 
 What must hold (spec/09c, CLAUDE.md §2 rule 11, §15b): the report is read as the broker wrote
 it (summary rows only, totals skipped, the latest net asset value); a malformed report fails
@@ -9,9 +10,11 @@ Every account here is made up.
 """
 
 import ast
+import json
 import os
 import re
 import stat
+from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 
@@ -19,7 +22,8 @@ import pytest
 
 from second_derivative import cli
 from second_derivative.errors import ConfigError, DataError
-from second_derivative.positions import flex, vault
+from second_derivative.ingest import http
+from second_derivative.positions import flex, flex_web, vault
 from second_derivative.positions.model import Snapshot
 
 SECRET = vault.new_key()
@@ -257,3 +261,183 @@ def test_init_key_keeps_other_settings_and_makes_an_existing_env_private(
     assert lines[0] == "FRED_API_KEY=abc"  # other settings kept
     assert sum(ln.startswith("POSITIONS_KEY=") for ln in lines) == 1
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
+
+
+# Flex Web Service fetch (step 2).
+# What must hold (spec/09c, CLAUDE.md §2 rule 11, §15b), from IBKR's documented two-call
+# protocol: SendRequest is asked once with the token, query id and version 3; the report is
+# collected from the address it names with the reference code, waiting while IBKR answers 1019
+# (still generating) and giving up after the set number of tries; any other refusal fails
+# loudly with IBKR's code; the token is sent only to IBKR's own https addresses, never logged,
+# never in the audit log and never in an error; every call leaves one audit line; and the
+# package names no endpoint but the two read-only ones. Responses here are made up.
+
+TOKEN = "123456789012345678901234"  # noqa: S105  # made up
+QUERY = "987654"
+REF = "5551234567"
+STATEMENT_URL = (
+    "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement"
+)
+
+
+def sent(url: str = STATEMENT_URL, ref: str = REF) -> str:
+    return f"""<FlexStatementResponse timestamp='16 December, 2026 10:00 AM EST'>
+<Status>Success</Status><ReferenceCode>{ref}</ReferenceCode><Url>{url}</Url>
+</FlexStatementResponse>"""
+
+
+def refused(code: str, message: str, status: str = "Fail") -> str:
+    return f"""<FlexStatementResponse timestamp='16 December, 2026 10:00 AM EST'>
+<Status>{status}</Status><ErrorCode>{code}</ErrorCode><ErrorMessage>{message}</ErrorMessage>
+</FlexStatementResponse>"""
+
+
+NOT_READY = refused("1019", "Statement generation in progress. Please try again shortly.", "Warn")
+
+
+class Broker:
+    """Answers each GET from a script and records what was asked."""
+
+    def __init__(self, replies: list[str]) -> None:
+        self.replies = replies
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def get(self, url: str, params: Mapping[str, str]) -> str:
+        self.calls.append((url, dict(params)))
+        return self.replies.pop(0)
+
+
+def run(replies: list[str], attempts: int = 12) -> tuple[str, Broker, list[float], list[str]]:
+    broker = Broker(replies)
+    waits: list[float] = []
+    audit: list[str] = []
+    xml = flex_web.fetch_report(
+        TOKEN, QUERY, broker.get, waits.append,
+        lambda endpoint, result: audit.append(f"{endpoint} {result}"), attempts=attempts,
+    )  # fmt: skip
+    return xml, broker, waits, audit
+
+
+def test_report_is_requested_then_collected_after_waiting_while_it_is_generated() -> None:
+    xml, broker, waits, audit = run([sent(), NOT_READY, NOT_READY, report()])
+    assert xml == report()
+    assert broker.calls[0] == (flex_web.SEND_REQUEST_URL, {"t": TOKEN, "q": QUERY, "v": "3"})
+    assert broker.calls[1:] == [(STATEMENT_URL, {"t": TOKEN, "q": REF, "v": "3"})] * 3
+    assert waits == [10.0, 10.0]  # no wait before the first collection, one per retry
+    assert audit == ["SendRequest ok", "GetStatement error 1019", "GetStatement error 1019",
+                     "GetStatement ok"]  # fmt: skip
+    assert flex.parse(xml, lambda raw: raw).accounts  # the same parser reads it
+
+
+def test_the_older_servlet_address_is_accepted_when_ibkr_names_it() -> None:
+    old = (
+        "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.GetStatement"
+    )
+    _, broker, _, _ = run([sent(url=old), report()])
+    assert broker.calls[1][0] == old
+
+
+def test_a_refused_request_fails_with_ibkrs_code_and_never_tries_to_collect() -> None:
+    with pytest.raises(DataError, match=r"SendRequest failed: error 1012: Token has expired"):
+        run([refused("1012", "Token has expired.")])
+    broker = Broker([refused("1003", f"Statement is not available for {TOKEN}")])
+    with pytest.raises(DataError) as exc:
+        flex_web.fetch_report(TOKEN, QUERY, broker.get, lambda s: None, lambda e, r: None)
+    assert TOKEN not in str(exc.value)  # scrubbed even if IBKR repeats it
+    assert len(broker.calls) == 1
+
+
+def test_a_refusal_while_collecting_fails_at_once() -> None:
+    with pytest.raises(DataError, match=r"GetStatement failed: error 1020"):
+        run([sent(), NOT_READY, refused("1020", "Invalid request or unable to validate request.")])
+
+
+def test_it_gives_up_after_the_set_number_of_tries() -> None:
+    broker = Broker([sent()] + [NOT_READY] * 3)
+    waits: list[float] = []
+    with pytest.raises(DataError, match="not ready after 3 tries"):
+        flex_web.fetch_report(TOKEN, QUERY, broker.get, waits.append, lambda e, r: None,
+                              attempts=3)  # fmt: skip
+    assert len(broker.calls) == 4
+    assert waits == [10.0, 10.0]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement",
+        "https://interactivebrokers.com.example.net/FlexWebService/GetStatement",
+        "https://evil-interactivebrokers.com/FlexWebService/GetStatement",
+        "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest",
+        "",
+    ],
+)
+def test_the_token_goes_only_to_ibkrs_own_statement_address(url: str) -> None:
+    broker = Broker([sent(url=url), report()])
+    with pytest.raises(DataError, match="unexpected statement address"):
+        flex_web.fetch_report(TOKEN, QUERY, broker.get, lambda s: None, lambda e, r: None)
+    assert len(broker.calls) == 1  # nothing was sent there
+
+
+@pytest.mark.parametrize("reply", ["<html>Service unavailable</html>", "not xml at all"])
+def test_an_unexpected_reply_fails_loudly(reply: str) -> None:
+    with pytest.raises(DataError):
+        run([reply])
+
+
+def test_the_audit_log_appends_one_private_line_per_call_with_no_payload(tmp_path: Path) -> None:
+    at = datetime(2026, 12, 16, 10, 0)
+    flex_web.append_audit(tmp_path, at, "SendRequest", "ok")
+    flex_web.append_audit(tmp_path, at, "GetStatement", "error 1019")
+    path = tmp_path / flex_web.AUDIT_FILE
+    rows = [json.loads(ln) for ln in path.read_text().splitlines()]
+    assert rows == [
+        {"at": "2026-12-16T10:00:00", "endpoint": "SendRequest", "result": "ok"},
+        {"at": "2026-12-16T10:00:00", "endpoint": "GetStatement", "result": "error 1019"},
+    ]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def _string_constants(src: Path) -> list[str]:
+    tree = ast.parse(src.read_text())
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)
+            and isinstance(n.value, str)]  # fmt: skip
+
+
+def test_the_package_names_no_broker_endpoint_but_the_two_read_only_ones() -> None:
+    """CLAUDE.md §2 rule 11: no order, transfer or instruction endpoint is reachable."""
+    package = Path(flex_web.__file__).parent
+    urls = [s for src in package.glob("*.py") for s in _string_constants(src) if "://" in s]
+    assert urls  # the scan saw the code
+    assert set(urls) == {flex_web.SEND_REQUEST_URL}  # GetStatement comes from its reply
+
+
+def test_cli_fetch_stores_the_report_and_logs_neither_token_nor_holdings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    secret = vault.new_key()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("POSITIONS_KEY", secret)
+    monkeypatch.delenv("IBKR_FLEX_TOKEN", raising=False)
+    monkeypatch.delenv("IBKR_FLEX_QUERY_ID", raising=False)
+    assert cli.main(["positions", "fetch"]) == 1
+    assert "IBKR_FLEX_TOKEN" in capsys.readouterr().out
+
+    monkeypatch.setenv("IBKR_FLEX_TOKEN", TOKEN)
+    monkeypatch.setenv("IBKR_FLEX_QUERY_ID", QUERY)
+    broker = Broker([sent(), report()])
+    monkeypatch.setattr(http, "get_bytes",
+                        lambda session, url, params: broker.get(url, params).encode())  # fmt: skip
+    assert cli.main(["positions", "fetch"]) == 0
+    out = capsys.readouterr().out
+    assert "stored: report of 2026-12-08" in out
+    assert len(vault.snapshots(tmp_path / "data")) == 1
+    audit = (tmp_path / "data" / flex_web.AUDIT_FILE).read_text()
+    assert audit.count("\n") == 2
+    for text in (out, audit):
+        for private in (TOKEN, "U9990001", REF):
+            assert private not in text
+    for ln in (ln for ln in out.splitlines() if ln.startswith("{")):
+        for private in ("XYZQ", "ABCD", "3150", "100000"):
+            assert private not in ln

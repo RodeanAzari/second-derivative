@@ -12,7 +12,6 @@ entities and (expat >= 2.4.1) limits entity expansion, so no extra XML library i
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import date, datetime
-from pathlib import Path
 
 from second_derivative.errors import DataError
 from second_derivative.positions.model import Account, Cash, Position, Snapshot
@@ -144,8 +143,3 @@ def parse(xml_text: str, account_key: Callable[[str], str]) -> Snapshot:
         positions=tuple(positions),
         cash=tuple(cash),
     )
-
-
-def read(path: Path, account_key: Callable[[str], str]) -> Snapshot:
-    """Return the snapshot in the Flex report file at `path` (see `parse`)."""
-    return parse(path.read_text(encoding="utf-8"), account_key)
