@@ -6,7 +6,7 @@ non-zero (CLAUDE.md §11 "Every job").
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -50,6 +50,11 @@ class Context:
     session: requests.Session
     downloaded_at: datetime
     fred_api_key: str = field(default="", repr=False)
+    # Encrypts raw files of the owner's private store (raw.save_raw); None = plain files.
+    seal: Callable[[bytes], bytes] | None = field(default=None, repr=False)
+    # Yahoo files with dividends and splits (the private store's total returns); off for the
+    # market store, whose files and series stay as they are.
+    yahoo_actions: bool = False
 
 
 def _write_snapshot(
@@ -73,7 +78,7 @@ def _write_snapshot(
 
 
 def _keep(ctx: Context, download: Download) -> bytes:
-    save_raw(ctx.con, ctx.data_dir, download, ctx.downloaded_at)
+    save_raw(ctx.con, ctx.data_dir, download, ctx.downloaded_at, ctx.seal)
     return download.content
 
 
@@ -98,13 +103,14 @@ def _ingest_fred(ctx: Context, cfg: DatasetConfig, result: DatasetResult) -> Non
         result.rows_written += write_observations(ctx.con, rows, ctx.downloaded_at)
 
 
-def _run_dataset(ctx: Context, cfg: DatasetConfig, cache: dict[str, files.Parsed]) -> DatasetResult:
-    """Ingest one dataset; a file holding several datasets is downloaded once (`cache`)."""
+def run_dataset(ctx: Context, cfg: DatasetConfig, cache: dict[str, files.Parsed]) -> DatasetResult:
+    """Ingest one dataset; a file holding several datasets is downloaded once (`cache`). Logs
+    nothing (`run` logs each result; the private store must not log tickers)."""
     result = DatasetResult(cfg.source, cfg.dataset)
     if cfg.source == "fred":
         _ingest_fred(ctx, cfg, result)
     elif cfg.source == "yahoo":
-        content = _keep(ctx, files.fetch_yahoo(cfg.dataset))
+        content = _keep(ctx, files.fetch_yahoo(cfg.dataset, ctx.yahoo_actions))
         _write_snapshot(ctx, cfg, files.parse_yahoo(content, cfg.dataset), result)
     elif cfg.source == "cboe":
         content = _keep(ctx, files.fetch_cboe(ctx.session, cfg.dataset))
@@ -145,7 +151,7 @@ def run(ctx: Context, datasets: Sequence[DatasetConfig]) -> list[DatasetResult]:
     for cfg in datasets:
         bound = log.bind(source=cfg.source, dataset=cfg.dataset)
         try:
-            result = _run_dataset(ctx, cfg, cache)
+            result = run_dataset(ctx, cfg, cache)
         except (DataError, ConfigError, duckdb.Error, ValueError, KeyError) as exc:
             result = DatasetResult(cfg.source, cfg.dataset, error=f"{type(exc).__name__}: {exc}")
             bound.error("ingest_failed", error=result.error)

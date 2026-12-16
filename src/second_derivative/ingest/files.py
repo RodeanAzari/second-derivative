@@ -38,8 +38,9 @@ def _series(index: pd.Series, values: pd.Series, series_id: str) -> pd.Series:
 # --- Yahoo (prototype only; CLAUDE.md §0 decision 3) ------------------------------------------
 
 
-def fetch_yahoo(ticker: str) -> Download:
-    """Download a ticker's full daily history through yfinance, kept as yfinance's CSV."""
+def fetch_yahoo(ticker: str, actions: bool = False) -> Download:
+    """Download a ticker's full daily history through yfinance, kept as yfinance's CSV. With
+    `actions`, the file also has Dividends (per share, by ex-date) and Stock Splits."""
     import yfinance as yf  # slow import, needed only here
 
     frame = yf.download(
@@ -47,7 +48,7 @@ def fetch_yahoo(ticker: str) -> Download:
         period="max",
         interval="1d",
         auto_adjust=False,
-        actions=False,
+        actions=actions,
         progress=False,
         multi_level_index=False,
     )
@@ -59,7 +60,15 @@ def fetch_yahoo(ticker: str) -> Download:
 
 def parse_yahoo(content: bytes, ticker: str) -> Parsed:
     """Return open, high, low, close and volume as `yahoo:<ticker>:<field>`; non-positive
-    values dropped (Yahoo gives the S&P 500's volume as 0 before 1950: unknown, not zero)."""
+    values dropped (Yahoo gives the S&P 500's volume as 0 before 1950: unknown, not zero).
+    Close is split-adjusted, not dividend-adjusted.
+
+    When the file has a Dividends column (downloaded with actions), also, unadjusted for splits
+    so that a later split never rewrites them: `close_unadjusted` (the price as traded that
+    day), `dividend` (cash per share then, on ex-dates only: dividends plus the capital gains
+    distributions funds report separately) and `split` (shares after per share
+    before, on ex-dates only; 2.0 for 2-for-1). Yahoo adjusts every price and dividend before
+    a split by its ratio; multiplying back by the ratios of the later splits undoes it."""
     frame = pd.read_csv(io.BytesIO(content))
     frame.columns = [str(c).strip().lower() for c in frame.columns]
     missing = {"date", *PRICE_FIELDS, VOLUME_FIELD} - set(frame.columns)
@@ -71,6 +80,20 @@ def parse_yahoo(content: bytes, ticker: str) -> Parsed:
         sid = f"yahoo:{ticker}:{field}"
         values = _series(dates, frame[field], sid)
         out[sid] = values.where(values > 0)
+    if "dividends" in frame.columns:
+        splits = _series(dates, frame.get("stock splits", pd.Series(0.0, index=frame.index))
+                         .fillna(0.0), f"yahoo:{ticker}:split")  # fmt: skip
+        ratio = splits.where(splits > 0, 1.0)
+        # product of the ratios of splits after each day (not on it)
+        later = ratio[::-1].cumprod()[::-1].shift(-1, fill_value=1.0)
+        close = out[f"yahoo:{ticker}:close"]
+        out[f"yahoo:{ticker}:close_unadjusted"] = close * later
+        cash = frame["dividends"].fillna(0.0)
+        if "capital gains" in frame.columns:
+            cash = cash + frame["capital gains"].fillna(0.0)
+        dividend = _series(dates, cash, f"yahoo:{ticker}:dividend")
+        out[f"yahoo:{ticker}:dividend"] = (dividend * later).where(dividend > 0)
+        out[f"yahoo:{ticker}:split"] = splits.where(splits > 0)
     return out
 
 
