@@ -207,6 +207,12 @@ def build_parser() -> argparse.ArgumentParser:
         "factors", help="each stock/ETF held: price source, factors and history (private)"
     )
     pos_fac.add_argument("--update", action="store_true", help="download histories first")
+    pos_rel = pos_cmd.add_parser(
+        "relative", help="each stock/ETF held: betas, captures and past selloffs (private)"
+    )
+    pos_rel.add_argument(
+        "--as-of", type=date.fromisoformat, help="data known by this date (default: today)"
+    )
     pos_map = pos_cmd.add_parser("map", help="set a holding's Yahoo ticker or sector factor")
     pos_map.add_argument("symbol", help="the broker's symbol, as `sd positions show` prints it")
     pos_map.add_argument("--yahoo", help="Yahoo ticker, e.g. RCI-B.TO")
@@ -1840,6 +1846,8 @@ def _positions(args: argparse.Namespace) -> int:
             return _positions_map(args, settings.data_dir, secret)
         if args.positions_command == "factors":
             return _positions_factors(args, settings, secret)
+        if args.positions_command == "relative":
+            return _positions_relative(args, settings, secret)
         snap = vault.latest(settings.data_dir, secret)
         margin = vault.latest_margin(settings.data_dir, secret)
     except (DataError, ConfigError) as exc:
@@ -1893,6 +1901,79 @@ def _positions_map(args: argparse.Namespace, data_dir: Path, secret: str) -> int
     history.save_mapping(mapping, data_dir, secret)
     structlog.get_logger().info("positions mapping changed")
     print(f"saved: {args.symbol}")
+    return 0
+
+
+def _ratio(value: float | None, digits: int = 2) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
+    """`sd positions relative [--as-of]`: prints to the owner's terminal only; logs counts,
+    never tickers or figures."""
+    from second_derivative.errors import DataError
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.positions import history, vault
+    from second_derivative.positions import relative as rel
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    as_of = args.as_of or datetime.now(NEW_YORK).date()
+    snap = vault.latest(settings.data_dir, secret)
+    held = history.holdings(snap, history.load_mapping(settings.data_dir, secret))
+    con = history.connect(settings.data_dir, secret)
+    market_con = connect(settings.data_dir / "second_derivative.duckdb")
+    try:
+        factors = history.factor_series(market_con, con, as_of,
+                                        lambda c, d: pr.asset_returns(c, d)["sp500"])  # fmt: skip
+        sp500_close = asof(market_con, pr.SP500, as_of)["value"]
+        rows: list[tuple[history.Holding, rel.Relative | str]] = []
+        for h in held:
+            if h.yahoo is None:
+                rows.append((h, "no price source (`sd positions map`)"))
+                continue
+            market = factors["sp500"] if h.market == "sp500" else factors[history.TSX]
+            sector = factors[h.sector] if h.sector else None
+            prior = (rel.sector_prior(sector, factors["sp500"], as_of)
+                     if sector is not None and not sector.empty else 1.0)  # fmt: skip
+            try:
+                own = history.total_return(con, h.yahoo, as_of)
+                rows.append((h, rel.relative(own, market, sector, sp500_close, as_of, prior)))
+            except DataError as exc:
+                rows.append((h, str(exc)))
+    finally:
+        market_con.close()
+        con.close()
+    done = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
+    structlog.get_logger().info("positions relative", holdings=len(rows), measured=len(done))
+    print(f"Relative movement as of {as_of}, snapshot of {snap.report_date} (private). "
+          "Description of past prices, not a tested forecast.")  # fmt: skip
+    print(f"  {'symbol':<10} {'market':<6} {'beta':>5} {'raw':>5} {'se':>5} {'sector':<5} "
+          f"{'s.beta':>6} {'down':>5} {'crisis':>6} {'up/down cap mkt':>15} "
+          f"{'up/down cap sec':>15} {'idio vol':>8} {'weeks':>5}")  # fmt: skip
+    for h, r in rows:
+        if not isinstance(r, rel.Relative):
+            print(f"  {h.symbol:<10} not measured: {r}")
+            continue
+        print(f"  {h.symbol:<10} {h.market:<6} {r.beta_market:>5.2f} {r.beta_market_raw:>5.2f} "
+              f"{r.beta_market_se:>5.2f} {(h.sector or '-'):<5} {_ratio(r.beta_sector):>6} "
+              f"{_ratio(r.downside_beta):>5} {_ratio(r.crisis_beta):>6} "
+              f"{_ratio(r.up_capture_market) + '/' + _ratio(r.down_capture_market):>15} "
+              f"{_ratio(r.up_capture_sector) + '/' + _ratio(r.down_capture_sector):>15} "
+              f"{r.idio_vol:>8.1%} {r.weeks:>5}")  # fmt: skip
+    print("In past selloffs:")
+    for h, r in done:
+        market_name = "S&P 500" if h.market == "sp500" else "TSX"
+        print(f"  {h.symbol}: {rel.sentence(r, market_name, h.sector)}")
+        for e in r.episodes:
+            print(f"      S&P 500 {e.peak} to {e.trough} ({-e.market_depth:.0%}"
+                  f"{', ongoing' if e.ongoing else ''}): it {e.holding_return:+.0%}, "
+                  f"its market {e.market_return:+.0%}, its worst fall inside "
+                  f"{-e.holding_drawdown:.0%}")  # fmt: skip
+    print("beta: shrunk toward the sector ETF's beta (raw and its standard error beside it); "
+          "s.beta: to the sector's return over the market; down: in the market's down weeks; "
+          "crisis: in S&P 500 declines of 10%+; idio vol: annualised residual. "
+          "Information only. Not investment advice.")  # fmt: skip
     return 0
 
 
