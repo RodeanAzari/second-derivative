@@ -42,8 +42,12 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 1 closed, step 2 Flex fe
    `positions/gateway.py`): the owner's live read through the local Client Portal Gateway
    matches IBKR's maintenance margin and excess liquidity. Gateway notes for the owner: open
    `https://localhost:5000` (plain http is reset), 2FA through IBKR Mobile, run `sd` in a
-   second terminal, stop the gateway after the read. Next: step 3 (holding histories and
-   factors).
+   second terminal, stop the gateway after the read.
+4. **Step 3** built (`sd positions factors [--update]`, `sd positions map`,
+   `positions/history.py`: private encrypted store, unadjusted prices with dividends and
+   splits, factor series). Waits on the owner: run `uv run sd positions factors --update`,
+   report how many holdings show `?` (no Yahoo ticker) or sector `unknown`, and any download
+   errors (no tickers in the message). Then step 4 (relative-movement analysis).
 
 ## Waiting on the owner
 
