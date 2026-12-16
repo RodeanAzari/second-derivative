@@ -12,10 +12,13 @@ code that adds, moves or drops an item.
 | Account: base currency, the broker's account-type label, net liquidation value | Account-level outlook; registered vs margin | same | same | same |
 | Account id | Not stored. Replaced by a 12-hex-digit keyed hash (HMAC-SHA256 under a key derived from `POSITIONS_KEY`), so files name no account | - | - | - |
 | `POSITIONS_KEY` | Encrypts the above | `.env` (gitignored, mode 600) and the owner's password manager | While snapshots exist | The owner |
+| `IBKR_FLEX_TOKEN`, `IBKR_FLEX_QUERY_ID` | `sd positions fetch` runs the owner's saved Flex query (the token can only fetch reports); sent only to IBKR's https addresses | `.env` (gitignored) | Until the owner removes it or it expires (set in Client Portal) | The owner |
+| Broker audit log: time, endpoint name, `ok` or IBKR's error code per call (no token, no payload, no account) | Proves no order call was ever made (§2 rule 11; phase-3c-ii gate) | `data/private/broker_audit.jsonl`, mode 600, append-only | Kept; not personal data, so `positions delete` leaves it | The owner |
 
 Not held: names, addresses, full account numbers, trade history, login credentials. The
 Flex report file the owner downloads is read once by `sd positions import` and not copied;
-the owner deletes it after import.
+the owner deletes it after import. A report fetched by `sd positions fetch` is read in memory
+and never written as XML.
 
 Never: in git, `reports/`, logs (import logs counts only; tested), test fixtures (made-up
 accounts only), issues, PR text or messages to Claude.

@@ -26,3 +26,6 @@ class Settings(BaseSettings):
     alert_email_to: str | None = None
     # Encrypts the owner's position snapshots (positions/vault.py); `sd positions init-key`.
     positions_key: SecretStr | None = None
+    # IBKR Flex Web Service (positions/flex_web.py): read-only token and the saved query's id.
+    ibkr_flex_token: SecretStr | None = None
+    ibkr_flex_query_id: str | None = None

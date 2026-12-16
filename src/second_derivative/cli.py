@@ -18,6 +18,8 @@ from second_derivative.provenance import git_hash
 if TYPE_CHECKING:
     import duckdb
 
+    from second_derivative.settings import Settings
+
 READINESS_REPORT = Path("reports/data_readiness.md")
 EVENTS_REPORT = Path("reports/events_v0.md")
 EVENTS_V1_REPORT = Path("reports/events_v1.md")
@@ -193,6 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
     pos_cmd.add_parser("init-key", help="create POSITIONS_KEY in .env (never printed)")
     pos_imp = pos_cmd.add_parser("import", help="read an IBKR Flex report (XML) into the vault")
     pos_imp.add_argument("file", type=Path)
+    pos_cmd.add_parser(
+        "fetch", help="fetch the Flex report from IBKR (read-only token) and store it"
+    )
     pos_cmd.add_parser("show", help="print the latest stored snapshot")
     pos_del = pos_cmd.add_parser("delete", help="delete every stored snapshot")
     pos_del.add_argument("--yes", action="store_true", help="confirm the deletion")
@@ -1709,6 +1714,31 @@ def _portfolio_outlook(args: argparse.Namespace) -> int:
     return 0
 
 
+def _flex_fetch(settings: "Settings") -> str:
+    """Return the Flex report XML fetched with the read-only token in `.env`."""
+    import time
+    from collections.abc import Mapping
+
+    from second_derivative.errors import ConfigError
+    from second_derivative.ingest import http
+    from second_derivative.positions import flex_web
+
+    if settings.ibkr_flex_token is None or not settings.ibkr_flex_query_id:
+        raise ConfigError("IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID must be set in .env")
+    session = http.make_session()
+
+    def get(url: str, params: Mapping[str, str]) -> str:
+        return http.get_bytes(session, url, params).decode("utf-8")
+
+    def audit(endpoint: str, result: str) -> None:
+        flex_web.append_audit(settings.data_dir, datetime.now(NEW_YORK), endpoint, result)
+
+    return flex_web.fetch_report(
+        settings.ibkr_flex_token.get_secret_value(), settings.ibkr_flex_query_id,
+        get, time.sleep, audit,
+    )  # fmt: skip
+
+
 def _positions(args: argparse.Namespace) -> int:
     """`sd positions ...`: prints to the owner's terminal only; logs counts, never holdings."""
     from second_derivative.errors import ConfigError, DataError
@@ -1746,11 +1776,15 @@ def _positions(args: argparse.Namespace) -> int:
         return 1
     secret = settings.positions_key.get_secret_value()
     try:
-        if args.positions_command == "import":
-            snap = flex.read(args.file, lambda raw: vault.account_key(secret, raw))
+        if args.positions_command in ("import", "fetch"):
+            if args.positions_command == "import":
+                xml_text = args.file.read_text(encoding="utf-8")
+            else:
+                xml_text = _flex_fetch(settings)
+            snap = flex.parse(xml_text, lambda raw: vault.account_key(secret, raw))
             path, new = vault.save(snap, settings.data_dir, secret)
-            log.info("positions imported", new=new, accounts=len(snap.accounts),
-                     positions=len(snap.positions))  # fmt: skip
+            log.info(f"positions {args.positions_command}ed", new=new,
+                     accounts=len(snap.accounts), positions=len(snap.positions))  # fmt: skip
             print(f"{'stored' if new else 'already stored'}: report of {snap.report_date}, "
                   f"{len(snap.accounts)} account(s), {len(snap.positions)} position(s) "
                   f"-> {path.name}")  # fmt: skip
