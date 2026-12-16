@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 2 Flex fetch built)._
+_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 1 closed, step 2 Flex fetch built)._
 
 ## Where we are
 
@@ -31,20 +31,19 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii step 2 Flex fetch built)._
 ## Next steps, in order
 
 1. **Show the owner** the phase-2 gate report, the graveyard and the operations step.
-2. **Phase 3c-ii step 1** built (`positions/`, `sd positions init-key|import|show|delete`,
-   `docs/data-inventory.md`); the parser follows IBKR's documented Flex XML but has not seen a
-   real report. Close it when the owner reports: import OK (or the error), `show` matches the
-   IBKR screen, which margin sections the Flex builder offers. The owner runs these in their own
-   terminal, not through Claude: holdings never enter the conversation.
-3. **Step 2** Flex part built (`sd positions fetch`, `positions/flex_web.py`; protocol from
+2. **Phase 3c-ii step 1** closed 2026-12-16: the owner's real Flex report imports and `show`
+   matches the IBKR screen. Flex query sections: Account Information, Cash Report, Net Asset
+   Value (NAV) in Base, Open Positions (summary). **Activity Flex has no margin section**, so the
+   maintenance requirement and excess liquidity come from the Web API (below). The owner runs
+   these commands in their own terminal: holdings never enter the conversation.
+3. **Step 2:** Flex part built (`sd positions fetch`, `positions/flex_web.py`; protocol from
    IBKR's v3 docs via search snippets and the `ib-flex` client, IBKR's pages refuse automated
-   reads). Done when the owner has run one live fetch (token and query id in `.env`) and
-   compared `show` with the IBKR screen. The Web API margin read is built only if the Flex
-   builder lacks the maintenance requirement and excess liquidity.
+   reads); waits on one live fetch by the owner. Next: the margin read from the Web API's
+   read-only account summary through the owner's local Client Portal Gateway.
 
 ## Waiting on the owner
 
-- **3c-ii:** the Flex query, import and live-fetch checks above; whether any ETF held is leveraged or
+- **3c-ii:** the live-fetch check above; whether any ETF held is leveraged or
   inverse (step 5 models daily reset if so).
 - **Trigger tags** in `config/episode_tags.yaml` / `reports/events_v1.md` (judgment, entered
   with hindsight). Check: most sources read from search snippets; three URLs did not answer a
