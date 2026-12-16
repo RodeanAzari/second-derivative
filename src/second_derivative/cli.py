@@ -203,6 +203,16 @@ def build_parser() -> argparse.ArgumentParser:
         "margin", help="read each account's margin from your logged-in IBKR gateway (read-only)"
     )
     pos_cmd.add_parser("show", help="print the latest stored snapshot")
+    pos_fac = pos_cmd.add_parser(
+        "factors", help="each stock/ETF held: price source, factors and history (private)"
+    )
+    pos_fac.add_argument("--update", action="store_true", help="download histories first")
+    pos_map = pos_cmd.add_parser("map", help="set a holding's Yahoo ticker or sector factor")
+    pos_map.add_argument("symbol", help="the broker's symbol, as `sd positions show` prints it")
+    pos_map.add_argument("--yahoo", help="Yahoo ticker, e.g. RCI-B.TO")
+    pos_map.add_argument(
+        "--sector", help="SPDR sector ETF (XLK, XLF, ...), 'none', or 'auto' to clear"
+    )
     pos_del = pos_cmd.add_parser("delete", help="delete every stored snapshot")
     pos_del.add_argument("--yes", action="store_true", help="confirm the deletion")
 
@@ -1826,6 +1836,10 @@ def _positions(args: argparse.Namespace) -> int:
             print(f"stored: margin of {len(reading.accounts)} account(s) at {reading.read_at} "
                   f"-> {path.name}; see `sd positions show`")  # fmt: skip
             return 0
+        if args.positions_command == "map":
+            return _positions_map(args, settings.data_dir, secret)
+        if args.positions_command == "factors":
+            return _positions_factors(args, settings, secret)
         snap = vault.latest(settings.data_dir, secret)
         margin = vault.latest_margin(settings.data_dir, secret)
     except (DataError, ConfigError) as exc:
@@ -1851,6 +1865,111 @@ def _positions(args: argparse.Namespace) -> int:
         for c in (c for c in snap.cash if c.account_key == a.account_key):
             print(f"    cash {c.currency:<23} {c.amount:>14,.0f}")
     print("Information only. Not investment advice. Your broker's own figures are authoritative.")
+    return 0
+
+
+def _positions_map(args: argparse.Namespace, data_dir: Path, secret: str) -> int:
+    """`sd positions map`: store an override (encrypted); prints, never logs, the symbol."""
+    from second_derivative.positions import history
+
+    mapping = history.load_mapping(data_dir, secret)
+    if args.yahoo is None and args.sector is None:
+        print("nothing to change: give --yahoo and/or --sector")
+        return 2
+    if args.yahoo is not None:
+        mapping.yahoo[args.symbol] = args.yahoo.strip()
+    if args.sector is not None:
+        choice = args.sector.strip().upper()
+        if choice == "AUTO":
+            mapping.sector.pop(args.symbol, None)
+        elif choice == "NONE":
+            mapping.sector[args.symbol] = None
+        elif choice in history.SECTOR_ETFS.values():
+            mapping.sector[args.symbol] = choice
+        else:
+            print(f"error: --sector must be one of {sorted(history.SECTOR_ETFS.values())}, "
+                  "none or auto")  # fmt: skip
+            return 2
+    history.save_mapping(mapping, data_dir, secret)
+    structlog.get_logger().info("positions mapping changed")
+    print(f"saved: {args.symbol}")
+    return 0
+
+
+def _positions_factors(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
+    """`sd positions factors [--update]`: prints holdings to the owner's terminal only; logs
+    counts, never tickers."""
+    import duckdb
+
+    from second_derivative.errors import ConfigError, DataError
+    from second_derivative.ingest import jobs
+    from second_derivative.ingest.http import make_session
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.positions import history, vault
+    from second_derivative.store.schema import connect
+
+    log = structlog.get_logger()
+    snap = vault.latest(settings.data_dir, secret)
+    mapping = history.load_mapping(settings.data_dir, secret)
+    held = history.holdings(snap, mapping)
+    con = history.connect(settings.data_dir, secret)
+    try:
+        if args.update:
+            fred_key = settings.fred_api_key.get_secret_value() if settings.fred_api_key else ""
+            ctx = jobs.Context(con, history.folder(settings.data_dir), make_session(),
+                               datetime.now(UTC), fred_key, seal=vault.seal(secret),
+                               yahoo_actions=True)  # fmt: skip
+            tickers = [h.yahoo for h in held if h.yahoo] + list(history.FACTOR_TICKERS)
+            todo = history.price_datasets(tickers) + ([history.FX_DATASET] if fred_key else [])
+            failed = []
+            for cfg in todo:
+                try:
+                    jobs.run_dataset(ctx, cfg, {})
+                except (DataError, ConfigError, duckdb.Error, ValueError, KeyError) as exc:
+                    failed.append(cfg.dataset)
+                    print(f"  could not download {cfg.dataset}: {exc}")
+            if not fred_key:
+                print("  USD/CAD not downloaded: FRED_API_KEY is not set")
+            looked_up = 0
+            for h in held:
+                if (h.asset_class == "stock" and h.sector_source == "unknown" and h.yahoo
+                        and h.yahoo not in mapping.yahoo_sector):  # fmt: skip
+                    mapping.yahoo_sector[h.yahoo] = history.lookup_sector(h.yahoo)
+                    looked_up += 1
+            history.save_mapping(mapping, settings.data_dir, secret)
+            held = history.holdings(snap, mapping)
+            log.info("positions histories updated", datasets=len(todo) - len(failed),
+                     failed=len(failed), sectors_looked_up=looked_up)  # fmt: skip
+        today = datetime.now(NEW_YORK).date()
+        print(f"Holdings in the snapshot of {snap.report_date} (private): {len(held)} stock(s) "
+              f"and ETF(s); {sum(p.asset_category != 'STK' for p in snap.positions)} other "
+              "position(s) are mapped in later steps")  # fmt: skip
+        for h in held:
+            start, end, days = (history.history_span(con, f"yahoo:{h.yahoo}:close", today)
+                                if h.yahoo else (None, None, 0))  # fmt: skip
+            span = f"{start} to {end} ({days} days)" if days else "no history"
+            print(f"  {h.symbol:<10} {h.yahoo or '?':<10} {h.asset_class:<5} "
+                  f"{h.country or '?':<2} {h.currency:<3} market {h.market:<5} sector "
+                  f"{(h.sector or '-'):<4} ({h.sector_source}); {span}")  # fmt: skip
+        print("Factors:")
+        market = connect(settings.data_dir / "second_derivative.duckdb")
+        try:
+            rows = [("sp500 (total return)", market, pr.SP500),
+                    ("10-year yield", market, history.UST10),
+                    ("Baa spread", market, history.BAA_SPREAD),
+                    ("USD/CAD", con, history.USDCAD)]  # fmt: skip
+            rows += [(t, con, f"yahoo:{t}:close") for t in history.FACTOR_TICKERS]
+            for name, where, sid in rows:
+                start, end, days = history.history_span(where, sid, today)
+                print(f"  {name:<22} " + (f"{start} to {end} ({days} days)" if days
+                                           else "no history (run with --update)"))  # fmt: skip
+        finally:
+            market.close()
+    finally:
+        con.close()
+    if any(h.yahoo is None for h in held):
+        print("A '?' ticker has no price source: set one with `sd positions map <symbol> "
+              "--yahoo <ticker>`.")  # fmt: skip
     return 0
 
 

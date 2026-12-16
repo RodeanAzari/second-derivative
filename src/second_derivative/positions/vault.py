@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -37,6 +38,11 @@ def _fernet(key: str) -> Fernet:
         ) from None
 
 
+def seal(secret: str) -> Callable[[bytes], bytes]:
+    """Return a function that encrypts bytes under `secret` (raw files of the private store)."""
+    return _fernet(secret).encrypt
+
+
 def account_key(secret: str, account_id: str) -> str:
     """Return the stored stand-in for `account_id`: 12 hex digits of an HMAC-SHA256 under a
     key derived from `secret` (the same id always gives the same stand-in)."""
@@ -61,11 +67,11 @@ def save(snapshot: Snapshot, data_dir: Path, secret: str) -> tuple[Path, bool]:
         if load(path, secret) == snapshot:
             return path, False
         raise DataError(f"{name}: a different snapshot with this report time is already stored")
-    _write(path, snapshot.to_json(), secret)
+    write_record(path, snapshot.to_json(), secret)
     return path, True
 
 
-def _write(path: Path, payload: dict[str, object], secret: str) -> None:
+def write_record(path: Path, payload: dict[str, object], secret: str) -> None:
     """Encrypt `payload` as JSON into `path` (owner-only), via a temporary file."""
     token = _fernet(secret).encrypt(json.dumps(payload, sort_keys=True).encode())
     tmp = path.with_suffix(".tmp")
@@ -75,7 +81,7 @@ def _write(path: Path, payload: dict[str, object], secret: str) -> None:
     tmp.replace(path)
 
 
-def _decrypt(path: Path, secret: str) -> dict[str, object]:
+def read_record(path: Path, secret: str) -> dict[str, object]:
     try:
         plain = _fernet(secret).decrypt(path.read_bytes())
     except InvalidToken:
@@ -91,7 +97,7 @@ def _decrypt(path: Path, secret: str) -> dict[str, object]:
 def load(path: Path, secret: str) -> Snapshot:
     """Return the snapshot in `path`; `ConfigError` if `secret` is not the key it was written
     with (or the file was altered)."""
-    return Snapshot.from_json(_decrypt(path, secret))
+    return Snapshot.from_json(read_record(path, secret))
 
 
 def snapshots(data_dir: Path) -> list[Path]:
@@ -116,7 +122,7 @@ def save_margin(reading: MarginReading, data_dir: Path, secret: str) -> Path:
     path = target / f"{reading.read_at:%Y%m%dT%H%M%S}{SUFFIX}"
     if path.exists():
         raise DataError(f"{path.name}: a margin reading with this time is already stored")
-    _write(path, reading.to_json(), secret)
+    write_record(path, reading.to_json(), secret)
     return path
 
 
@@ -126,7 +132,7 @@ def latest_margin(data_dir: Path, secret: str) -> MarginReading | None:
     paths = sorted(target.glob(f"*{SUFFIX}")) if target.exists() else []
     if not paths:
         return None
-    return MarginReading.from_json(_decrypt(paths[-1], secret))
+    return MarginReading.from_json(read_record(paths[-1], secret))
 
 
 def delete_all(data_dir: Path) -> int:

@@ -82,6 +82,34 @@ def test_yahoo_gives_ohlc_and_volume_and_drops_non_positive_values() -> None:
     assert np.isnan(out["yahoo:^GSPC:open"].loc["1928-01-03"])  # 0.0 is not a price
 
 
+# Traded: 120 on day 1, a 2-for-1 split on day 2 (61), 62 with a 0.45 dividend and a 0.15
+# capital gains distribution on day 3, a 3-for-1 split on day 4 (21). Yahoo divides every
+# earlier price and payment by the later ratios. Columns in yfinance's order, Capital Gains
+# included (funds), as a real download gives them.
+YAHOO_ACTIONS_CSV = b"""\
+Date,Adj Close,Capital Gains,Close,Dividends,High,Low,Open,Stock Splits,Volume
+2026-12-01,20.0,0.0,20.0,0.0,20.0,20.0,20.0,0.0,100
+2026-12-02,20.333333,0.0,20.333333,0.0,20.333333,20.333333,20.333333,2.0,100
+2026-12-03,20.666667,0.05,20.666667,0.15,20.666667,20.666667,20.666667,0.0,100
+2026-12-04,21.0,0.0,21.0,0.0,21.0,21.0,21.0,3.0,100
+"""
+
+
+def test_yahoo_actions_give_prices_and_dividends_as_traded_and_the_split_ratios() -> None:
+    out = files.parse_yahoo(YAHOO_ACTIONS_CSV, "SPLQ")
+    close = out["yahoo:SPLQ:close_unadjusted"]
+    assert close.tolist() == pytest.approx([120.0, 61.0, 62.0, 21.0], rel=1e-6)
+    assert out["yahoo:SPLQ:dividend"].dropna().to_dict() == {
+        pd.Timestamp("2026-12-03"): pytest.approx(0.6)
+    }
+    assert out["yahoo:SPLQ:split"].dropna().to_dict() == {
+        pd.Timestamp("2026-12-02"): 2.0,
+        pd.Timestamp("2026-12-04"): 3.0,
+    }
+    assert out["yahoo:SPLQ:close"].tolist() == pytest.approx([20.0, 20.333333, 20.666667, 21.0])
+    assert "yahoo:^GSPC:dividend" not in files.parse_yahoo(YAHOO_CSV, "^GSPC")
+
+
 def test_yahoo_missing_column_fails_loudly() -> None:
     with pytest.raises(DataError, match="columns missing"):
         files.parse_yahoo(b"Date,Close\n2020-01-02,1\n", "^GSPC")
