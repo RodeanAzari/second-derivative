@@ -773,7 +773,6 @@ def _phase2_gate(args: argparse.Namespace) -> int:
         int((ctl.status != "tested").sum()),
         gy.waiting(pd.read_csv(REGISTRY_CSV, dtype=str), specs), source, now,
     )  # fmt: skip
-    _write(GRAVEYARD_REPORT, text)
 
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     runs = sch.read_runs(con)
@@ -782,9 +781,13 @@ def _phase2_gate(args: argparse.Namespace) -> int:
     checks = [
         health,
         *p2.score_checks(load_scores(specs, load_categories())),
-        p2.Check("Graveyard report produced", GRAVEYARD_REPORT.exists(), f"`{GRAVEYARD_REPORT}`"),
+        p2.Check("Graveyard report produced", bool(text), f"`{GRAVEYARD_REPORT}`"),
     ]
-    _write(PHASE2_GATE_REPORT, p2.build_report(checks, verdict, runs, now))
+    # Build both before writing either: each stamps the git hash, and a report written first
+    # would mark the second one's hash "-dirty".
+    gate = p2.build_report(checks, verdict, runs, now)
+    _write(GRAVEYARD_REPORT, text)
+    _write(PHASE2_GATE_REPORT, gate)
     return 0 if all(c.met for c in checks) else 1
 
 
