@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-3 verified, step 4 built)._
+_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-4 verified, step 5 built)._
 
 ## Where we are
 
@@ -45,10 +45,13 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-3 verified, step 4 bu
    second terminal, stop the gateway after the read.
 4. **Step 3** verified 2026-12-16: `uv run sd positions factors --update` on the owner's
    holdings: every holding has a Yahoo ticker and a sector, no download failed.
-5. **Step 4** built (`sd positions relative [--as-of]`, `positions/relative.py`; choices in
-   `spec/decisions.md` 2026-12-16; the beta prior's spread 0.5 is an assumption). Waits on the
-   owner: run it, say whether the numbers look sensible (no tickers in the message). Then
-   step 5 (personal drawdown outlook).
+5. **Step 4** verified 2026-12-17: `sd positions relative` ran on the owner's holdings, all
+   measured, nothing implausible.
+6. **Step 5** built (`sd positions outlook [--as-of]`, `positions/outlook.py`; choices in
+   `spec/decisions.md` 2026-12-17; Student-t 4 degrees of freedom and no alpha are
+   assumptions; no loan interest or margin call until step 6). Waits on the owner: run it
+   (not around 18:30: it reads the market store), say whether it looks sensible (no figures or
+   tickers in the message). Then step 6 (margin on the owner's margin accounts).
 
 ## Waiting on the owner
 
