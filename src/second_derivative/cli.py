@@ -17,8 +17,11 @@ from second_derivative.provenance import git_hash
 
 if TYPE_CHECKING:
     import duckdb
+    import pandas as pd
 
-    from second_derivative.positions.model import MarginReading
+    from second_derivative.positions.history import Holding
+    from second_derivative.positions.model import MarginReading, Snapshot
+    from second_derivative.positions.relative import Relative
     from second_derivative.settings import Settings
 
 READINESS_REPORT = Path("reports/data_readiness.md")
@@ -211,6 +214,12 @@ def build_parser() -> argparse.ArgumentParser:
         "relative", help="each stock/ETF held: betas, captures and past selloffs (private)"
     )
     pos_rel.add_argument(
+        "--as-of", type=date.fromisoformat, help="data known by this date (default: today)"
+    )
+    pos_out = pos_cmd.add_parser(
+        "outlook", help="drawdown outlook per account and combined, 1m to 1y (private)"
+    )
+    pos_out.add_argument(
         "--as-of", type=date.fromisoformat, help="data known by this date (default: today)"
     )
     pos_map = pos_cmd.add_parser("map", help="set a holding's Yahoo ticker or sector factor")
@@ -1848,6 +1857,8 @@ def _positions(args: argparse.Namespace) -> int:
             return _positions_factors(args, settings, secret)
         if args.positions_command == "relative":
             return _positions_relative(args, settings, secret)
+        if args.positions_command == "outlook":
+            return _positions_outlook(args, settings, secret)
         snap = vault.latest(settings.data_dir, secret)
         margin = vault.latest_margin(settings.data_dir, secret)
     except (DataError, ConfigError) as exc:
@@ -1908,9 +1919,12 @@ def _ratio(value: float | None, digits: int = 2) -> str:
     return "-" if value is None else f"{value:.{digits}f}"
 
 
-def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
-    """`sd positions relative [--as-of]`: prints to the owner's terminal only; logs counts,
-    never tickers or figures."""
+def _measure_holdings(
+    settings: "Settings", secret: str, as_of: date
+) -> "tuple[Snapshot, list[tuple[Holding, Relative | str]], dict[str, pd.Series], float | None]":
+    """Return the latest snapshot, each stock/ETF held with its relative movement as of
+    `as_of` (or why it was not measured), the factor returns and the latest USD/CAD rate (CAD
+    per USD, None if not stored), all from data known on `as_of`."""
     from second_derivative.errors import DataError
     from second_derivative.portfolio import returns as pr
     from second_derivative.positions import history, vault
@@ -1918,7 +1932,6 @@ def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: 
     from second_derivative.store.asof import asof
     from second_derivative.store.schema import connect
 
-    as_of = args.as_of or datetime.now(NEW_YORK).date()
     snap = vault.latest(settings.data_dir, secret)
     held = history.holdings(snap, history.load_mapping(settings.data_dir, secret))
     con = history.connect(settings.data_dir, secret)
@@ -1927,6 +1940,7 @@ def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: 
         factors = history.factor_series(market_con, con, as_of,
                                         lambda c, d: pr.asset_returns(c, d)["sp500"])  # fmt: skip
         sp500_close = asof(market_con, pr.SP500, as_of)["value"]
+        fx = asof(con, history.USDCAD, as_of)["value"].dropna()
         rows: list[tuple[history.Holding, rel.Relative | str]] = []
         for h in held:
             if h.yahoo is None:
@@ -1944,6 +1958,16 @@ def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: 
     finally:
         market_con.close()
         con.close()
+    return snap, rows, factors, (float(fx.iloc[-1]) if len(fx) else None)
+
+
+def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
+    """`sd positions relative [--as-of]`: prints to the owner's terminal only; logs counts,
+    never tickers or figures."""
+    from second_derivative.positions import relative as rel
+
+    as_of = args.as_of or datetime.now(NEW_YORK).date()
+    snap, rows, _, _ = _measure_holdings(settings, secret, as_of)
     done = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
     structlog.get_logger().info("positions relative", holdings=len(rows), measured=len(done))
     print(f"Relative movement as of {as_of}, snapshot of {snap.report_date} (private). "
@@ -1974,6 +1998,93 @@ def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: 
           "s.beta: to the sector's return over the market; down: in the market's down weeks; "
           "crisis: in S&P 500 declines of 10%+; idio vol: annualised residual. "
           "Information only. Not investment advice.")  # fmt: skip
+    return 0
+
+
+def _positions_outlook(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
+    """`sd positions outlook [--as-of]`: prints to the owner's terminal only; logs counts,
+    never tickers or figures."""
+    import pandas as pd
+
+    from second_derivative.backtest import portfolio_gate as pg
+    from second_derivative.errors import DataError
+    from second_derivative.positions import history
+    from second_derivative.positions import outlook as po
+    from second_derivative.positions import relative as rel
+
+    as_of = args.as_of or datetime.now(NEW_YORK).date()
+    snap, rows, factors, usdcad = _measure_holdings(settings, secret, as_of)
+    measured = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
+    keys: dict[tuple[str, str | None], str] = {}
+    exposures = []
+    for h, r in measured:
+        key = h.symbol if sum(g.symbol == h.symbol for g, _ in measured) == 1 else (
+            f"{h.symbol} ({h.listing_exchange})")  # fmt: skip
+        keys[(h.symbol, h.listing_exchange)] = key
+        two = h.sector is not None and r.beta_sector is not None and r.beta_market_2f is not None
+        market = "sp500" if h.market == "sp500" else history.TSX
+        exposures.append(po.Exposure(
+            key, h.currency, market, h.sector if two else None,
+            r.beta_market_2f if two and r.beta_market_2f is not None else r.beta_market,
+            r.beta_sector if two else None, r.idio_vol))  # fmt: skip
+    if usdcad is None:
+        print("error: no USD/CAD rate stored; set FRED_API_KEY and run "
+              "`sd positions factors --update`")  # fmt: skip
+        return 1
+    books = po.books_from(snap, keys, usdcad)
+    names = po.needed_factors(exposures, books)
+    try:
+        frame = po.factor_frame({**factors, po.FX: factors["usdcad"]}, names,
+                                pd.DatetimeIndex(factors["sp500"].index))  # fmt: skip
+        rates = {("USD", "CAD"): usdcad, ("CAD", "USD"): 1.0 / usdcad}
+        result = po.outlook(books, exposures, frame, rates, as_of)
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    structlog.get_logger().info("positions outlook", books=len(result), holdings=len(exposures),
+                                not_measured=len(rows) - len(measured))  # fmt: skip
+    gate_csv = PHASE3C_GATE_REPORT.with_suffix(".csv")
+    cells = (pg.cells(pd.read_csv(gate_csv, parse_dates=["origin"]), pg.ENGINE)
+             if gate_csv.exists() else [])  # fmt: skip
+    note = pg.exceedance_note(cells, "us_equity")
+    print(f"Drawdown outlook as of {as_of} (factor history {frame.index[0]:%Y-%m-%d} to "
+          f"{frame.index[-1]:%Y-%m-%d}), snapshot of {snap.report_date} (private). "
+          f"{len(exposures)} stock(s)/ETF(s) modelled, buy and hold, no loan interest. "
+          "A model with no tested skill on these holdings, not a reliable forecast.")  # fmt: skip
+    if (as_of - frame.index[-1].date()).days > po.STALE_DAYS:
+        print(f"  warning: the factor history ends {frame.index[-1]:%Y-%m-%d}, more than "
+              f"{po.STALE_DAYS} days before {as_of}: run `sd positions factors "
+              "--update`")  # fmt: skip
+    for h, why in rows:
+        if not isinstance(why, rel.Relative):
+            print(f"  left out, not measured: {h.symbol} ({why})")
+    for b in result:
+        book = next(x for x in books if x.name == b.name)
+        title = "All accounts combined" if b.name == "combined" else f"Account {b.name}"
+        other = (f"; cash in {', '.join(book.other_cash)} not modelled"
+                 if book.other_cash else "")  # fmt: skip
+        print(f"{title} ({b.base}), modelled value {b.start_value:,.0f}; left out "
+              f"{b.left_out_share:.1%} of gross value (options, bonds, futures, crypto, "
+              f"unmeasured){other}")  # fmt: skip
+        print("  worst drawdown  median / 1 in 4 / 1 in 10 / 1 in 20   P(10%+ / 20%+ / 30%+ / "
+              "50%+)   worst-5% average")  # fmt: skip
+        for name, hz in b.horizons.items():
+            q, pr_ = hz.drawdown_quantiles, hz.prob_drawdown_at_least
+            print(f"    {name:>2}: {q[0.5]:6.1%} / {q[0.75]:6.1%} / {q[0.9]:6.1%} / {q[0.95]:6.1%}"
+                  f"   {pr_[0.1]:5.1%} / {pr_[0.2]:5.1%} / {pr_[0.3]:5.1%} / {pr_[0.5]:5.1%}"
+                  f"   {hz.worst_5pct_average_drawdown:6.1%}")  # fmt: skip
+        shares = sorted(b.risk_share["1y"].items(), key=lambda kv: -kv[1])
+        print("  share of the 1y worst-5% average drawdown: " + ", ".join(
+            f"{k} {v:.0%}" for k, v in shares[:10]) + (
+            f", {len(shares) - 10} more {sum(v for _, v in shares[10:]):.0%}"
+            if len(shares) > 10 else ""))  # fmt: skip
+        print(f"  concentration: top 5 holdings {b.top5:.0%} of modelled value, Herfindahl "
+              f"{b.herfindahl:.3f}")  # fmt: skip
+    if note is not None:
+        print(f"Engine accuracy, all-stock model portfolio (the closest tested case): {note}")
+    else:
+        print(f"Engine accuracy not measured: {gate_csv} missing (run `sd phase3c-gate`)")
+    print("Information only. Not investment advice.")
     return 0
 
 
