@@ -56,8 +56,9 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-5 verified, step 6 bu
    while the market is open never pairs). Steps 7-9 (options, bonds and futures, crypto)
    moved to extensions (owner, 2026-12-17: only stocks held). Step 10 (the 3c-ii gate report)
    needs the reads.
-8. **Phase 3d (volatility outlook, spec/20):** no work breakdown yet. Write it in
-   `docs/buildplan.md` §13 (as for 3c-i and 3c-ii) and get the owner's approval before code.
+8. **Phase 3d (volatility outlook, spec/20):** plan approved 2026-12-17 (`docs/buildplan.md`
+   §13 "Phase 3d work breakdown", 7 steps). Next: step 1 (VXO, real OHLC start, event
+   calendar; ask the owner about pre-2000 schedules if they cannot be dated).
 
 ## Waiting on the owner
 
