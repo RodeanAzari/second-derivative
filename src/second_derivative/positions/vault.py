@@ -135,6 +135,13 @@ def latest_margin(data_dir: Path, secret: str) -> MarginReading | None:
     return MarginReading.from_json(read_record(paths[-1], secret))
 
 
+def margin_readings(data_dir: Path, secret: str) -> list[MarginReading]:
+    """Return every stored margin reading, oldest first."""
+    target = folder(data_dir) / MARGIN_SUBDIR
+    paths = sorted(target.glob(f"*{SUFFIX}")) if target.exists() else []
+    return [MarginReading.from_json(read_record(p, secret)) for p in paths]
+
+
 def delete_all(data_dir: Path) -> int:
     """Delete every stored snapshot and the folder's other files; return how many files were
     removed (§15b: deletable on request)."""

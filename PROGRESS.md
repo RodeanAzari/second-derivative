@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-4 verified, step 5 built)._
+_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-5 verified, step 6 built)._
 
 ## Where we are
 
@@ -47,11 +47,14 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-4 verified, step 5 bu
    holdings: every holding has a Yahoo ticker and a sector, no download failed.
 5. **Step 4** verified 2026-12-17: `sd positions relative` ran on the owner's holdings, all
    measured, nothing implausible.
-6. **Step 5** built (`sd positions outlook [--as-of]`, `positions/outlook.py`; choices in
-   `spec/decisions.md` 2026-12-17; Student-t 4 degrees of freedom and no alpha are
-   assumptions; no loan interest or margin call until step 6). Waits on the owner: run it
-   (not around 18:30: it reads the market store), say whether it looks sensible (no figures or
-   tickers in the message). Then step 6 (margin on the owner's margin accounts).
+6. **Step 5** verified 2026-12-17: `sd positions outlook` ran on the owner's holdings.
+7. **Step 6** built (`sd positions margin-outlook [--as-of]`, `positions/margin_risk.py`;
+   gate part 1 fixed in `spec/decisions.md` 2026-12-17, owner's choice: a scale per account
+   fitted on the first evening margin read, then at least 5 later evening reads each within
+   10% of IBKR's requirement). Waits on the owner: about 5 evening reads over 2-3 weeks, each
+   `sd positions margin` after 16:00 ET plus that day's Flex report imported (a read taken
+   while the market is open never pairs). Steps 7-9 (options, bonds and futures, crypto) can go ahead
+   meanwhile; step 10 (the gate report) needs the reads.
 
 ## Waiting on the owner
 

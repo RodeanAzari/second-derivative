@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from second_derivative.positions.history import Holding
     from second_derivative.positions.model import MarginReading, Snapshot
+    from second_derivative.positions.outlook import Exposure
     from second_derivative.positions.relative import Relative
     from second_derivative.settings import Settings
 
@@ -220,6 +221,13 @@ def build_parser() -> argparse.ArgumentParser:
         "outlook", help="drawdown outlook per account and combined, 1m to 1y (private)"
     )
     pos_out.add_argument(
+        "--as-of", type=date.fromisoformat, help="data known by this date (default: today)"
+    )
+    pos_mo = pos_cmd.add_parser(
+        "margin-outlook",
+        help="margin accounts: calibration check, falls to a margin call, chances (private)",
+    )
+    pos_mo.add_argument(
         "--as-of", type=date.fromisoformat, help="data known by this date (default: today)"
     )
     pos_map = pos_cmd.add_parser("map", help="set a holding's Yahoo ticker or sector factor")
@@ -1859,6 +1867,8 @@ def _positions(args: argparse.Namespace) -> int:
             return _positions_relative(args, settings, secret)
         if args.positions_command == "outlook":
             return _positions_outlook(args, settings, secret)
+        if args.positions_command == "margin-outlook":
+            return _positions_margin_outlook(args, settings, secret)
         snap = vault.latest(settings.data_dir, secret)
         margin = vault.latest_margin(settings.data_dir, secret)
     except (DataError, ConfigError) as exc:
@@ -1921,10 +1931,11 @@ def _ratio(value: float | None, digits: int = 2) -> str:
 
 def _measure_holdings(
     settings: "Settings", secret: str, as_of: date
-) -> "tuple[Snapshot, list[tuple[Holding, Relative | str]], dict[str, pd.Series], float | None]":
+) -> "tuple[Snapshot, list[tuple[Holding, Relative | str]], dict[str, pd.Series], float | None, dict[str, pd.Series]]":  # noqa: E501
     """Return the latest snapshot, each stock/ETF held with its relative movement as of
-    `as_of` (or why it was not measured), the factor returns and the latest USD/CAD rate (CAD
-    per USD, None if not stored), all from data known on `as_of`."""
+    `as_of` (or why it was not measured), the factor returns, the latest USD/CAD rate (CAD
+    per USD, None if not stored) and each measured holding's daily total returns by symbol,
+    all from data known on `as_of`."""
     from second_derivative.errors import DataError
     from second_derivative.portfolio import returns as pr
     from second_derivative.positions import history, vault
@@ -1942,6 +1953,7 @@ def _measure_holdings(
         sp500_close = asof(market_con, pr.SP500, as_of)["value"]
         fx = asof(con, history.USDCAD, as_of)["value"].dropna()
         rows: list[tuple[history.Holding, rel.Relative | str]] = []
+        own_returns: dict[str, pd.Series] = {}
         for h in held:
             if h.yahoo is None:
                 rows.append((h, "no price source (`sd positions map`)"))
@@ -1953,12 +1965,13 @@ def _measure_holdings(
             try:
                 own = history.total_return(con, h.yahoo, as_of)
                 rows.append((h, rel.relative(own, market, sector, sp500_close, as_of, prior)))
+                own_returns[h.symbol] = own
             except DataError as exc:
                 rows.append((h, str(exc)))
     finally:
         market_con.close()
         con.close()
-    return snap, rows, factors, (float(fx.iloc[-1]) if len(fx) else None)
+    return snap, rows, factors, (float(fx.iloc[-1]) if len(fx) else None), own_returns
 
 
 def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
@@ -1967,7 +1980,7 @@ def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: 
     from second_derivative.positions import relative as rel
 
     as_of = args.as_of or datetime.now(NEW_YORK).date()
-    snap, rows, _, _ = _measure_holdings(settings, secret, as_of)
+    snap, rows, _, _, _ = _measure_holdings(settings, secret, as_of)
     done = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
     structlog.get_logger().info("positions relative", holdings=len(rows), measured=len(done))
     print(f"Relative movement as of {as_of}, snapshot of {snap.report_date} (private). "
@@ -2001,20 +2014,14 @@ def _positions_relative(args: argparse.Namespace, settings: "Settings", secret: 
     return 0
 
 
-def _positions_outlook(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
-    """`sd positions outlook [--as-of]`: prints to the owner's terminal only; logs counts,
-    never tickers or figures."""
-    import pandas as pd
-
-    from second_derivative.backtest import portfolio_gate as pg
-    from second_derivative.errors import DataError
+def _exposures(
+    measured: "list[tuple[Holding, Relative]]",
+) -> "tuple[dict[tuple[str, str | None], str], list[Exposure]]":
+    """Return the key of each measured holding by (symbol, listing exchange) and its
+    exposure for the simulation (two-factor betas with a sector, else the single beta)."""
     from second_derivative.positions import history
     from second_derivative.positions import outlook as po
-    from second_derivative.positions import relative as rel
 
-    as_of = args.as_of or datetime.now(NEW_YORK).date()
-    snap, rows, factors, usdcad = _measure_holdings(settings, secret, as_of)
-    measured = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
     keys: dict[tuple[str, str | None], str] = {}
     exposures = []
     for h, r in measured:
@@ -2027,6 +2034,23 @@ def _positions_outlook(args: argparse.Namespace, settings: "Settings", secret: s
             key, h.currency, market, h.sector if two else None,
             r.beta_market_2f if two and r.beta_market_2f is not None else r.beta_market,
             r.beta_sector if two else None, r.idio_vol))  # fmt: skip
+    return keys, exposures
+
+
+def _positions_outlook(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
+    """`sd positions outlook [--as-of]`: prints to the owner's terminal only; logs counts,
+    never tickers or figures."""
+    import pandas as pd
+
+    from second_derivative.backtest import portfolio_gate as pg
+    from second_derivative.errors import DataError
+    from second_derivative.positions import outlook as po
+    from second_derivative.positions import relative as rel
+
+    as_of = args.as_of or datetime.now(NEW_YORK).date()
+    snap, rows, factors, usdcad, _ = _measure_holdings(settings, secret, as_of)
+    measured = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
+    keys, exposures = _exposures(measured)
     if usdcad is None:
         print("error: no USD/CAD rate stored; set FRED_API_KEY and run "
               "`sd positions factors --update`")  # fmt: skip
@@ -2085,6 +2109,137 @@ def _positions_outlook(args: argparse.Namespace, settings: "Settings", secret: s
     else:
         print(f"Engine accuracy not measured: {gate_csv} missing (run `sd phase3c-gate`)")
     print("Information only. Not investment advice.")
+    return 0
+
+
+def _pct(value: float | None) -> str:
+    return "over the range searched" if value is None else f"{value:.1%}"
+
+
+def _positions_margin_outlook(args: argparse.Namespace, settings: "Settings", secret: str) -> int:
+    """`sd positions margin-outlook [--as-of]`: prints to the owner's terminal only; logs
+    counts, never tickers, accounts or figures."""
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.errors import DataError
+    from second_derivative.portfolio import engine as en
+    from second_derivative.portfolio import margin as mg
+    from second_derivative.portfolio import returns as pr
+    from second_derivative.portfolio.config import load_model_portfolios
+    from second_derivative.positions import history, vault
+    from second_derivative.positions import margin_risk as mr
+    from second_derivative.positions import outlook as po
+    from second_derivative.positions import relative as rel
+    from second_derivative.store.asof import asof
+    from second_derivative.store.schema import connect
+
+    as_of = args.as_of or datetime.now(NEW_YORK).date()
+    snaps = [vault.load(p, secret) for p in vault.snapshots(settings.data_dir)]
+    readings = vault.margin_readings(settings.data_dir, secret)
+    cal = mr.calibrate(mr.pairs(snaps, readings))
+    log = structlog.get_logger()
+    print(f"Margin as of {as_of} (private). Model: FINRA minimums (25% of long, 30% of short "
+          "stock value) x one scale per account fitted to IBKR's requirement on the first "
+          "evening read; every later evening read tests it (within 10%). Description, not a "
+          "tested forecast.")  # fmt: skip
+    if not cal:
+        print("No margin read yet pairs with a Flex report of the same close. Run "
+              "`sd positions margin` after 16:00 ET (or before 09:30 the next trading day) "
+              "and import that day's Flex report.")  # fmt: skip
+        log.info("positions margin outlook", accounts=0, readings=len(readings))
+        return 0
+    snap, rows, factors, usdcad, own = _measure_holdings(settings, secret, as_of)
+    if usdcad is None:
+        print("error: no USD/CAD rate stored; set FRED_API_KEY and run "
+              "`sd positions factors --update`")  # fmt: skip
+        return 1
+    measured = [(h, r) for h, r in rows if isinstance(r, rel.Relative)]
+    keys, exposures = _exposures(measured)
+    single = {keys[(h.symbol, h.listing_exchange)]: r.beta_market for h, r in measured}
+    own_by_key = {keys[(h.symbol, h.listing_exchange)]: own[h.symbol] for h, _ in measured}
+    tsx = factors.get(history.TSX, pd.Series(dtype="float64"))
+    tsx_on_sp = rel.sector_prior(tsx, factors["sp500"], as_of) if not tsx.empty else 1.0
+    sp_on_tsx = rel.sector_prior(factors["sp500"], tsx, as_of) if not tsx.empty else 1.0
+    market_con = connect(settings.data_dir / "second_derivative.duckdb")
+    try:
+        frame = po.factor_frame({**factors, po.FX: factors["usdcad"]},
+                                po.needed_factors(exposures, po.books_from(snap, keys, usdcad)),
+                                pd.DatetimeIndex(factors["sp500"].index))  # fmt: skip
+        sim = po.simulate(exposures, frame, as_of)
+        loan_rate = (pr.bill_rate_pct(market_con, as_of)
+                     + load_model_portfolios().financing.loan_spread_pct_points)  # fmt: skip
+        pool = mg.excursions(asof(market_con, pr.SP500, as_of)["value"],
+                             asof(market_con, pr.SP500_LOW, as_of)["value"], as_of,
+                             en.EngineSettings().ewma_lambda)  # fmt: skip
+        sp500_close = asof(market_con, pr.SP500, as_of)["value"]
+    except DataError as exc:
+        print(f"error: {exc}")
+        return 1
+    finally:
+        market_con.close()
+    draws = pool[np.random.default_rng(en.DEFAULT_SEED + 1).integers(
+        0, len(pool), sim.paths.shape[:2])]  # fmt: skip
+    print(f"Snapshot of {snap.report_date}; loan rate {loan_rate:.2f}% a year (3-month bill + "
+          "the 3c-i spread, an assumption); FX unchanged in the falls below.")  # fmt: skip
+    shown = 0
+    for a in snap.accounts:
+        c = cal.get(a.account_key)
+        if c is None or a.net_liquidation is None:
+            print(f"Account {a.account_key}: no margin requirement paired yet (cash or "
+                  "registered account, or no evening read)")  # fmt: skip
+            continue
+        shown += 1
+        lines = []
+        cash_base = sum(x.amount * (1.0 if x.currency == a.base_currency else
+                                    usdcad if x.currency == "USD" else 1.0 / usdcad)
+                        for x in snap.cash if x.account_key == a.account_key
+                        and x.currency in po.SUPPORTED)  # fmt: skip
+        for p in snap.positions:
+            if p.account_key != a.account_key or p.asset_category != "STK":
+                continue
+            key = keys.get((p.symbol, p.listing_exchange))
+            e = next((x for x in exposures if x.key == key), None)
+            lines.append(mr.Line(key or p.symbol, p.position_value * p.fx_to_base, e,
+                                 single.get(key or "", 0.0)))  # fmt: skip
+        acct = mr.Account(a.account_key, a.base_currency, a.net_liquidation, tuple(lines),
+                          c.scale)  # fmt: skip
+        req = float(acct.requirement(acct.values()))
+        checks = ", ".join(f"{d} {e:+.1%}" for d, e in c.checks) or "none yet"
+        print(f"Account {a.account_key} ({a.base_currency}): calibrated on {c.calibrated_on}, "
+              f"IBKR's requirement = {c.scale:.2f} x the FINRA minimums; later checks: "
+              f"{checks}; gate part 1: {c.gate} ({len(c.checks)} of {mr.GATE_PAIRS})")  # fmt: skip
+        print(f"  equity {a.net_liquidation:,.0f}, modelled requirement {req:,.0f} (excess "
+              f"{float(mr.excess_share(acct, acct.values())):.0%} of it); "
+              f"{sum(ln.exposure is None for ln in lines)} stock line(s) not measured stay "
+              "fixed")  # fmt: skip
+        print("  move that brings the warning / liquidation (normal; house stress 40%):")
+        for sh in mr.shocks(acct, tsx_on_sp, sp_on_tsx):
+            stress = f"{_pct(sh.warning_stress)} / {_pct(sh.liquidation_stress)}"
+            print(f"    {sh.label}: {_pct(sh.warning)} / {_pct(sh.liquidation)} "
+                  f"(stress {stress})")  # fmt: skip
+        beta_sp = np.array([mr.beta_to(ln, "sp500", tsx_on_sp) for ln in lines])
+        ch = mr.chances(acct, sim, cash_base, loan_rate, draws, beta_sp)
+        for label, warn, liq in (
+            ("normal", ch.warning, ch.liquidation),
+            ("house stress", ch.warning_stress, ch.liquidation_stress),
+        ):
+            print(f"  chance by horizon, {label} (intraday lows): warning "
+                  + ", ".join(f"{h} {v:.1%}" for h, v in warn.items()) + "; liquidation "
+                  + ", ".join(f"{h} {v:.1%}" for h, v in liq.items()))  # fmt: skip
+        replays = mr.replay(acct, own_by_key, factors, sp500_close, tsx_on_sp)
+        worst = sorted(replays, key=lambda x: x.equity_change)[:10]
+        breaches = sum(x.excess_share <= 0.0 for x in replays)
+        print(f"  {len(replays)} S&P 500 declines of 10%+ replayed on today's holdings: "
+              f"{breaches} end below the requirement; worst 10:")  # fmt: skip
+        for x in worst:
+            print(f"    {x.peak} to {x.trough} (S&P {-x.market_depth:.0%}): equity "
+                  f"{x.equity_change:+.0%}, excess {x.excess_share:.0%} of the requirement "
+                  f"(stress {x.excess_share_stress:.0%})"
+                  + (f", {x.proxies} holding(s) by factor proxy" if x.proxies else ""))  # fmt: skip
+    log.info("positions margin outlook", accounts=shown, readings=len(readings))
+    print("Information only. Not investment advice. IBKR's own figures are authoritative; "
+          "IBKR can raise requirements or liquidate without notice.")  # fmt: skip
     return 0
 
 

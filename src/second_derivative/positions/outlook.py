@@ -232,6 +232,39 @@ def concentration(values: dict[str, float]) -> tuple[float, float]:
     return float(w[:5].sum()), float((w**2).sum())
 
 
+@dataclass(frozen=True)
+class Simulation:
+    """Simulated factor paths (paths, horizon, factors), their daily volatility forecasts and
+    the seeds of each exposure's idiosyncratic draws: `unit` gives the same draws for a
+    holding whatever account or use asks."""
+
+    paths: np.ndarray
+    vol: np.ndarray
+    cols: dict[str, int]
+    exposures: tuple[Exposure, ...]
+    seeds: tuple[np.random.SeedSequence, ...]
+
+    def unit(self, j: int, base: str) -> np.ndarray:
+        """Return `unit_path` of exposure `j` in `base`."""
+        rng = np.random.default_rng(self.seeds[j])
+        return unit_path(self.exposures[j], self.paths, self.cols, base, rng)
+
+
+def simulate(exposures: list[Exposure], frame: pd.DataFrame, as_of: date,
+             settings: engine.EngineSettings | None = None, seed: int = engine.DEFAULT_SEED,
+             ) -> Simulation:  # fmt: skip
+    """Return the factor simulation over the longest horizon from the factor returns `frame`
+    known on `as_of` (columns from `needed_factors`, from `factor_frame`)."""
+    settings = settings or engine.EngineSettings()
+    if len(frame) and frame.index[-1] > pd.Timestamp(as_of):
+        raise DataError(f"factor returns after the as-of date {as_of} were passed")
+    seeds = np.random.SeedSequence(seed).spawn(len(exposures) + 1)
+    paths, vol = engine.simulate(frame.to_numpy(dtype="float64"), max(engine.HORIZONS.values()),
+                                 settings, np.random.default_rng(seeds[0]))  # fmt: skip
+    return Simulation(paths, vol, {n: i for i, n in enumerate(frame.columns)},
+                      tuple(exposures), tuple(seeds[1:]))  # fmt: skip
+
+
 def outlook(
     books: list[Book],
     exposures: list[Exposure],
@@ -245,17 +278,8 @@ def outlook(
     from `needed_factors`, from `factor_frame`). `cash_rates[(currency, base)]` converts cash at
     the start. The same simulated factors and idiosyncratic draws serve every book, so a stock
     held in two accounts moves the same way in both."""
-    settings = settings or engine.EngineSettings()
-    if len(frame) and frame.index[-1] > pd.Timestamp(as_of):
-        raise DataError(f"factor returns after the as-of date {as_of} were passed")
-    horizon = max(engine.HORIZONS.values())
-    seeds = np.random.SeedSequence(seed).spawn(len(exposures) + 1)
-    paths = engine.simulate(frame.to_numpy(dtype="float64"), horizon, settings,
-                            np.random.default_rng(seeds[0]))[0]  # fmt: skip
-    cols = {n: i for i, n in enumerate(frame.columns)}
-
-    def unit(j: int, base: str) -> np.ndarray:  # same draws for a holding in every base
-        return unit_path(exposures[j], paths, cols, base, np.random.default_rng(seeds[j + 1]))
+    sim = simulate(exposures, frame, as_of, settings, seed)
+    paths, cols, unit = sim.paths, sim.cols, sim.unit
 
     def cash_value(b: Book) -> tuple[float, np.ndarray]:
         start, value = 0.0, np.zeros(paths.shape[:2])
