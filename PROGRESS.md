@@ -53,8 +53,11 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-5 verified, step 6 bu
    fitted on the first evening margin read, then at least 5 later evening reads each within
    10% of IBKR's requirement). Waits on the owner: about 5 evening reads over 2-3 weeks, each
    `sd positions margin` after 16:00 ET plus that day's Flex report imported (a read taken
-   while the market is open never pairs). Steps 7-9 (options, bonds and futures, crypto) can go ahead
-   meanwhile; step 10 (the gate report) needs the reads.
+   while the market is open never pairs). Steps 7-9 (options, bonds and futures, crypto)
+   moved to extensions (owner, 2026-12-17: only stocks held). Step 10 (the 3c-ii gate report)
+   needs the reads.
+8. **Phase 3d (volatility outlook, spec/20):** no work breakdown yet. Write it in
+   `docs/buildplan.md` §13 (as for 3c-i and 3c-ii) and get the owner's approval before code.
 
 ## Waiting on the owner
 

@@ -14,3 +14,4 @@ Record new ideas here with a one-line description, then specify them in full bef
 - **Event calendar:** now the data calendar, §19.6.
 - **Alert settings and digests** per user.
 - **One page per past episode.**
+- **Options, bonds, futures and crypto in Portfolio Risk** (3c-ii steps 7-9, moved here by the owner on 2026-12-17 while only stocks are held): options by Black-Scholes along the paths with implied volatility rising as the market falls (skew ignored, never a suggestion, §20.1); bonds by duration, convexity and spread duration; futures as notional on their factor; crypto on a BTC factor with weekend days. Plans and done-when criteria as written in `docs/buildplan.md` §13 "Phase 3c-ii work breakdown". Until built, such a position is left out and its share of value shown.
