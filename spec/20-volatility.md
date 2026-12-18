@@ -47,7 +47,7 @@ Rules:
 ### 20.4 Samples under the frozen-test rule (§2 rule 3)
 | Model family | Training era | Why |
 |---|---|---|
-| Realised only (`vol_rw`, `vol_ewma`, `vol_garch`, `vol_har`) | 1928–1999 | daily closes from 1928; open, high, low and close from the 1960s or 1980s (step 3 of phase 1 records the real start) |
+| Realised only (`vol_rw`, `vol_ewma`, `vol_garch`, `vol_har`) | 1928–1999 | daily closes from 1928; range-based inputs from 1982-04-21 (§20.9) |
 | With implied (`vol_implied`, `vol_har_iv`, `vol_har_iv_x`) | 1990–1999, with VXO for 1986–1989 as a flagged proxy | the VIX begins in 1990 |
 
 - Ten years of implied history is a small training sample: about 120 non-overlapping months. The parameter limit above is there for that reason, and every scorecard states the sample.
@@ -106,7 +106,7 @@ Navigation and page layouts: §12 (screens 33–35).
 ### 20.9 Data
 | Series | Source | History | Note |
 |---|---|---|---|
-| S&P 500 daily closes; open, high, low | prices job (§11) | closes 1928; OHLC start to be recorded in `reports/data_readiness.md` | production vendor is §0 decision 3 |
+| S&P 500 daily closes; open, high, low | prices job (§11) | closes 1928; high and low usable for range-based inputs from 1982-04-21 (`config/volatility.yaml`, `spec/decisions.md` 2026-12-18) | production vendor is §0 decision 3 |
 | VIX | Cboe CSV; FRED `VIXCLS` | 1990 | |
 | VXO | Cboe archive | 1986–2021 | proxy for 1986–1989 only, flagged |
 | VIX9D, VIX3M, VIX6M, VIX1Y, VVIX, SKEW | Cboe CSVs | start dates not stated on Cboe's page: record them from the downloads | all after 2000 except SKEW |
