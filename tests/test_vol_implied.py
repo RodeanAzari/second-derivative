@@ -103,3 +103,15 @@ def test_banned_words_absent_from_every_output(full_run: fc.WalkForward) -> None
     outputs.append(committed.read_text(encoding="utf-8"))
     for text in outputs:
         assert _banned(text) == []
+
+
+def test_label_and_withheld_range() -> None:
+    windows = _windows()
+    withheld = vi.WindowOutlook(
+        93, "vol_implied", 0.04, None, None, True, None, {}, range_shown=False
+    )
+    text = "\n".join(vi.outlook_lines(date(2015, 3, 2), date(2000, 1, 1), [windows[0], withheld]))
+    assert vi.IMPLIED_LABEL in text
+    assert " 93 days: forecast 20.0%" in text
+    assert "80% range not shown (unreliable at this window" in text
+    assert _banned(text) == []

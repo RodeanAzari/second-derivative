@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-18 (phase-3d gate not met; owner to choose)._
+_Last updated: 2026-12-18 (phase 3d closed: gate not met, kept private and labelled)._
 
 ## Where we are
 
@@ -87,7 +87,8 @@ _Last updated: 2026-12-18 (phase-3d gate not met; owner to choose)._
    missed in 52% of 31 windows (Kupiec rejects after Holm); grades C (9 days), U, U. The
    calculator beats implied lognormal chances below the market (Brier skill +0.05 to +0.21)
    but not `vol_ewma`'s at 93 days, and zero drift underpredicts upside touches in the 1990s.
-   **Owner to choose** under the kill criteria (`docs/buildplan.md` §13).
+   Owner chose (2026-12-18): keep it private and labelled; 93-day range withheld
+   (`range_shown_calendar_days`). Phase 3d closed.
 
 ## Waiting on the owner
 

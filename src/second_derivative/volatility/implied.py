@@ -21,6 +21,10 @@ from second_derivative.store.asof import asof
 MATCHING_INDEX = {9: "cboe:VIX9D", 30: "cboe:VIX", 93: "cboe:VIX3M"}
 STAND_IN = "cboe:VIX"
 MAX_AGE_DAYS = 5
+IMPLIED_LABEL = (
+    "The forecast is option prices with their average premium removed (vol_implied): it has "
+    "no tested skill beyond them (phase-3d gate not met, reports/volatility_gate.md)."
+)
 PRICE_NOTE = (
     "Implied volatility is a price: it includes pay for carrying crash risk and sits above "
     "the forecast most of the time. A wide difference has sometimes meant the market knew "
@@ -91,6 +95,7 @@ class WindowOutlook:
     adds_nothing: bool
     implied: ImpliedReading | None
     every_rung: Mapping[str, float]  # model -> median variance, for reference
+    range_shown: bool = True  # False: the window's range is withheld (config, owner 2026-12-18)
 
 
 def _pct(variance: float) -> float:
@@ -103,9 +108,13 @@ def outlook_lines(as_of: date, fit_made: date, windows: list[WindowOutlook]) -> 
         f"Volatility outlook as of {as_of} (S&P 500; private; a model, not advice)",
         f"Fit made {fit_made}; models chosen on 1990-1999 walk-forward data.",
     ]
+    if any(w.adds_nothing for w in windows):
+        lines.append(IMPLIED_LABEL)
     for w in windows:
         forecast = _pct(w.median_variance)
-        if w.low_variance is not None and w.high_variance is not None:
+        if not w.range_shown:
+            rng = "80% range not shown (unreliable at this window; reports/volatility_gate.md)"
+        elif w.low_variance is not None and w.high_variance is not None:
             rng = f"80% range {_pct(w.low_variance):.1f}-{_pct(w.high_variance):.1f}%"
         else:
             rng = "no 80% range"

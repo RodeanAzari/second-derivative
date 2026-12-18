@@ -10,6 +10,9 @@ trading_days_per_year: 252
 # (spec/decisions.md 2026-12-18: the range before 1982-04-21 is far wider than close-to-close
 # returns imply). Range-based inputs start here; never the target.
 range_inputs_from: 1982-04-21
+# Windows whose 80% range is shown and logged. Owner, 2026-12-18 (phase-3d gate not met,
+# reports/volatility_gate.md): the 93-day range was missed in 52% of 31 windows, so it is not shown.
+range_shown_calendar_days: [9, 30]
 
 # --- The model ladder (spec/20.3; phase 3d step 3). Written 2026-12-18 before any fit on
 # real data; forms and signs are the pre-registration (spec/decisions.md 2026-12-18).
