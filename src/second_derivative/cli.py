@@ -1652,38 +1652,39 @@ def _vol(args: argparse.Namespace) -> int:
     from second_derivative.settings import Settings
     from second_derivative.store.schema import connect
     from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility import implied as vi
 
     as_of: date = args.as_of
     recent = [d for d in weekly_grid(as_of - timedelta(days=13), as_of) if d > fc.TRAINING_END]
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     cfg, wf, weekly, _, _ = _vol_setup(con, recent)
     inputs = fc.load_inputs(con, as_of, weekly, pd.DatetimeIndex([as_of]).as_unit("s"))
-    con.close()
     fit_year = min(as_of.year, fc.FROZEN_REFIT_YEAR)
     out = fc.predict(wf.fits[fit_year], inputs, pd.DatetimeIndex([as_of]), cfg)
-    implied = inputs.implied.iloc[0]
-    label = "VXO (proxy)" if bool(implied["proxy"]) else "VIX"
-    print(f"Volatility outlook as of {as_of} (S&P 500; private; model, not advice)")
-    print(f"Fit made {wf.fits[fit_year].refit}; models chosen on 1990-1999.")
-    print(f"Implied 30-day ({label}): {implied['implied_pct']:.1f}")
+    windows = []
     for days in cfg.windows_calendar_days:
         sel = fc.select(wf.forecasts[days], days)
         row = out[days].iloc[0]
-        median = float(row[f"{sel.published}:median"])
         low, high = row.get(f"{sel.published}:low"), row.get(f"{sel.published}:high")
-        rng = (
-            f"80% range {100 * np.sqrt(low):.1f}-{100 * np.sqrt(high):.1f}"
-            if low is not None and np.isfinite(low)
-            else "no range"
+        windows.append(
+            vi.WindowOutlook(
+                calendar_days=days,
+                published=sel.published,
+                median_variance=float(row[f"{sel.published}:median"]),
+                low_variance=float(low) if low is not None and np.isfinite(low) else None,
+                high_variance=float(high) if high is not None and np.isfinite(high) else None,
+                adds_nothing=sel.adds_nothing,
+                implied=vi.matching_implied(con, as_of, days),
+                every_rung={
+                    m: float(row[f"{m}:median"])
+                    for m in (*fc.LADDER, *fc.BRANCHES)
+                    if f"{m}:median" in row
+                },
+            )
         )
-        note = " (our forecast adds nothing to option prices here)" if sel.adds_nothing else ""
-        print(f"{days:>3} days: {100 * np.sqrt(median):.1f}% ({sel.published}{note}); {rng}")
-        others = [
-            f"{m} {100 * np.sqrt(row[f'{m}:median']):.1f}"
-            for m in (*fc.LADDER, *fc.BRANCHES)
-            if f"{m}:median" in row and np.isfinite(row[f"{m}:median"])
-        ]
-        print("          every rung: " + ", ".join(others))
+    con.close()
+    for line in vi.outlook_lines(as_of, wf.fits[fit_year].refit, windows):
+        print(line)
     return 0
 
 

@@ -66,6 +66,7 @@ Rules:
 - **Gate (phase 3d), on pre-2000 walk-forward:** the published model beats `vol_ewma` and `vol_garch` at every horizon (QLIKE, Diebold-Mariano p < 0.10); the range passes its coverage tests; the comparison with `vol_implied` is reported whatever it shows. Report: `reports/volatility_gate.md`.
 
 ### 20.6 The implied side and the gap
+**Reduced (owner, 2026-12-18; `spec/decisions.md`):** while `vol_implied` is the published rung at every window, only the matching index, the forecast with its range, the difference in points and the price sentence below are built; the percentile, the words and "when the gap was here before" wait until a rung other than `vol_implied` is published.
 - Implied volatility by window: VIX9D (9 days), VIX (30 days), VIX3M (93 days). VIX6M and VIX1Y appear on the term-structure chart only; there is no forecast beyond 93 days (the 12-month view is the drawdown outlook, §7).
 - **Gap** = implied − forecast, in volatility points. Beside it: its usual size (expanding median, as of the date) and its percentile. Words: below the 25th percentile "narrower than usual", 25th to 75th "usual", above the 75th "wider than usual".
 - The page must say, next to the gap: implied volatility is a price, it includes pay for carrying crash risk, and it sits above the forecast most of the time. A wide gap has sometimes meant the market knew something the model did not.
