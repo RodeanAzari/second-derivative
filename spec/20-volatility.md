@@ -78,7 +78,7 @@ Rules:
 
 **Outputs.** For the model and for option prices: (1) chance the index **closes at or beyond the level on any day up to the date** ("touches", closing basis; intraday touches are not counted and the page says so); (2) chance it **finishes beyond the level on the date**. Plus a fan chart (50% and 80% ranges of the model's paths, the implied 80% range as an outline, the level, the date) and a grid of standard levels by standard dates.
 
-**Model method.** Filtered historical simulation (Barone-Adesi, Giannopoulos and Vosper 1999): standardised daily residuals from `vol_garch`, block-resampled from the history available as of the date, rescaled so that each path's variance over 9, 30 and 93 days matches the published forecasts; zero drift; 20,000 seeded paths. It reuses the path engine of §9c (`portfolio/simulate.py`) and adds no new model.
+**Model method.** Filtered historical simulation (Barone-Adesi, Giannopoulos and Vosper 1999): standardised daily residuals from `vol_garch`, block-resampled from the history available as of the date, rescaled so that each path's variance over 9, 30 and 93 days matches the published forecasts; zero drift; 20,000 seeded paths. It reuses the block bootstrap of the §9c path engine (`portfolio/engine.py`) and adds no new model; the variance matches the forecasts in expectation, not path by path (`spec/decisions.md` 2026-12-18, step 6a).
 
 **Option-priced method.** v1 (free data): lognormal with the implied index for the matching window, zero drift, no skew. Label it on the page: "approximate: ignores skew, so it understates how options price large falls". v2 (needs option chains, §0 decision 13): the risk-neutral distribution from listed option prices (Breeden and Litzenberger 1978).
 
