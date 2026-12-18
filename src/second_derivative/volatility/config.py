@@ -60,6 +60,7 @@ class VolatilityConfig(BaseModel):
     windows_calendar_days: tuple[int, ...] = Field(min_length=1)
     trading_days_per_year: int = Field(gt=0)
     range_inputs_from: date
+    range_shown_calendar_days: tuple[int, ...]
     ewma_lambda: float = Field(gt=0.0, lt=1.0)
     ewma_seed_sessions: int = Field(gt=0)
     har_floor_share: float = Field(gt=0.0, lt=1.0)
@@ -78,6 +79,8 @@ class VolatilityConfig(BaseModel):
         ids = [r.id for r in self.rungs]
         if len(set(ids)) != len(ids):
             raise ValueError("rung ids must be unique")
+        if not set(self.range_shown_calendar_days) <= set(self.windows_calendar_days):
+            raise ValueError("range_shown_calendar_days must be among the windows")
         for rung in self.rungs:
             limit = rung.max_fitted_parameters or self.max_fitted_parameters
             if rung.n_parameters > limit:

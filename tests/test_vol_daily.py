@@ -137,3 +137,15 @@ def test_check_surface(tmp_path: Path, reading: vd.Reading) -> None:
     path.unlink()
     with pytest.raises(DataError, match="no cached surface"):
         vd.check_surface(path, entry)
+
+
+def test_93_day_range_is_withheld_and_logged_so(reading: vd.Reading) -> None:
+    """Owner, 2026-12-18: the 93-day range is not shown (config `range_shown_calendar_days`)."""
+    assert CFG.range_shown_calendar_days == (9, 30)
+    by_days = {w.calendar_days: w for w in reading.windows}
+    assert not by_days[93].range_shown
+    assert by_days[93].low_variance is None
+    assert by_days[93].high_variance is None
+    assert by_days[9].range_shown
+    body = json.loads(json.dumps(vd.payload(reading, "ab" * 32)))
+    assert [w["range_shown"] for w in body["windows"]] == [True, True, False]

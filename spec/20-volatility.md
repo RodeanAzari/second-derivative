@@ -65,6 +65,8 @@ Rules:
 - **Grade.** Volatility forecasts are graded as distribution forecasts under §10c.8: `Accuracy = 100 × (0.40·Cv + 0.40·Q + 0.20·S)`, with Q built from the QLIKE skill against `vol_implied` (`Q = clip(skill / 0.10, 0, 1)`) and S the stability of that skill across decades. Level-calculator probabilities are graded as probabilities of events (reliability, Brier, log loss) on a fixed grid: ±3%, ±5%, ±7%, −10% by 9, 30 and 93 days, against two baselines: the lognormal probability from implied volatility and the same from `vol_ewma`.
 - **Gate (phase 3d), on pre-2000 walk-forward:** the published model beats `vol_ewma` and `vol_garch` at every horizon (QLIKE, Diebold-Mariano p < 0.10); the range passes its coverage tests; the comparison with `vol_implied` is reported whatever it shows. Report: `reports/volatility_gate.md`.
 
+**Phase-3d gate not met (2026-12-18; owner's choice in `spec/decisions.md`):** the outlook is kept private and labelled as option prices with their average premium removed, with no tested skill beyond them; the 93-day 80% range is not shown.
+
 ### 20.6 The implied side and the gap
 **Reduced (owner, 2026-12-18; `spec/decisions.md`):** while `vol_implied` is the published rung at every window, only the matching index, the forecast with its range, the difference in points and the price sentence below are built; the percentile, the words and "when the gap was here before" wait until a rung other than `vol_implied` is published.
 - Implied volatility by window: VIX9D (9 days), VIX (30 days), VIX3M (93 days). VIX6M and VIX1Y appear on the term-structure chart only; there is no forecast beyond 93 days (the 12-month view is the drawdown outlook, §7).

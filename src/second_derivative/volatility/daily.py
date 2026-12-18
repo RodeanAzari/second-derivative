@@ -196,6 +196,9 @@ def reading(
         chosen = frozen.chosen[days]
         row = out[days].iloc[0]
         low, high = row.get(f"{chosen.published}:low"), row.get(f"{chosen.published}:high")
+        shown = days in cfg.range_shown_calendar_days
+        if not shown:
+            low = high = None
         windows.append(
             vi.WindowOutlook(
                 calendar_days=days,
@@ -210,6 +213,7 @@ def reading(
                     for m in (*fc.LADDER, *fc.BRANCHES)
                     if f"{m}:median" in row
                 },
+                range_shown=shown,
             )
         )
         n = int(rv.window_sessions([as_of], days, side="forward")[0])
@@ -311,6 +315,7 @@ def payload(r: Reading, surface_sha256: str) -> dict[str, JsonValue]:
                 "low_variance": _finite(w.low_variance),
                 "high_variance": _finite(w.high_variance),
                 "adds_nothing": w.adds_nothing,
+                "range_shown": w.range_shown,
                 "implied": implied,
             }
         )

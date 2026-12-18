@@ -30,8 +30,10 @@ scores, analogs shown as history ("no forecast skill"), sector scores and Theme 
 regime hidden.
 Phase 3c-i (portfolio engine, model portfolios): gate **met**, accepted 2026-12-09 with a label
 (equity tails may be understated). Next: 3c-ii (the owner's own IBKR positions, private,
-read-only; plan in `docs/buildplan.md` §13). Owner, 2026-12-08: build for the owner's own
+read-only; plan in `docs/buildplan.md` §13; waits on the owner's evening margin reads). Owner, 2026-12-08: build for the owner's own
 use first; commercial and public-launch work later.
+Phase 3d (volatility outlook) built; gate **not met** 2026-12-18: owner kept it private, labelled
+as option prices without their premium (no tested skill beyond them), 93-day range withheld.
 
 **Open decisions: the build session must not decide these; the default applies until the
 owner answers** (full table in `docs/buildplan.md` §0).

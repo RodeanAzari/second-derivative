@@ -327,3 +327,8 @@ def test_residual_variance_is_degrees_of_freedom_adjusted() -> None:
     beta, ssr, *_ = np.linalg.lstsq(x, target.to_numpy(), rcond=None)
     assert min(beta[1:]) > 0  # bounds inactive, so the two fits must agree
     assert fitted.residual_variance == pytest.approx(float(ssr[0]) / (40 - 3), rel=1e-9)
+
+
+def test_shown_ranges_must_be_windows(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="range_shown_calendar_days"):
+        vconfig.load_volatility_config(_write(tmp_path, {"range_shown_calendar_days": [9, 45]}))
