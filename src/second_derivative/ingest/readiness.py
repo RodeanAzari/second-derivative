@@ -10,6 +10,7 @@ from second_derivative.ingest.config import DatasetConfig
 from second_derivative.ingest.health import SeriesHealth, check_series, series_ids
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.store.asof import stored_rows
+from second_derivative.volatility.realised import load_volatility_config
 
 # The rows of the spec §11 "MVP data readiness" table and the series that answer each one.
 # A pattern ending in ":*" means every series of that dataset. An empty list: not in step 3.
@@ -206,7 +207,11 @@ def build_report(
         lines.append(f"| {label} | {'<br>'.join(cells)} | {note} |")
     lines += [
         "",
-        f"S&P 500 daily open/high/low usable from: {ohlc_reliable_from(con, '^GSPC')}.",
+        f"S&P 500 daily open/high/low differ from the close from: "
+        f"{ohlc_reliable_from(con, '^GSPC')}. Range-based volatility inputs start "
+        f"{load_volatility_config().range_inputs_from} (`config/volatility.yaml`): before then "
+        "the daily high-low range runs 1.4 to 3.4 times what close-to-close returns imply, so it "
+        "is not the index's own range (spec/decisions.md 2026-12-18).",
         "",
         f"Scheduled events (`ingest/release_calendar.py`): {event_spans(con)}.",
         "",

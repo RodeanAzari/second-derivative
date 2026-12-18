@@ -1,0 +1,12 @@
+# Volatility outlook settings (phase 3d, spec/20). Not a score-cache input: nothing here feeds
+# a score (spec/20.3 rule 5). Later steps add the model ladder, limits and the calculator grid.
+
+# Target and input windows in calendar days, counted from the day after the as-of date, so they
+# line up with VIX9D, VIX and VIX3M (spec/20.2). n = NYSE trading days inside the window.
+windows_calendar_days: [9, 30, 93]
+# Annualisation: RV = (trading_days_per_year / n) x sum of daily log-return squares.
+trading_days_per_year: 252
+# First day the S&P 500's daily high and low are the index's own range
+# (spec/decisions.md 2026-12-18: the range before 1982-04-21 is far wider than close-to-close
+# returns imply). Range-based inputs start here; never the target.
+range_inputs_from: 1982-04-21
