@@ -14,49 +14,18 @@ before A. A window not wholly covered by the data is unknown (NaN), never shorte
 import math
 from collections.abc import Sequence
 from datetime import date
-from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import pandas as pd
-import pydantic
-import yaml
-from pydantic import BaseModel, ConfigDict, Field
 
 from second_derivative.conventions.calendar import trading_days
-from second_derivative.errors import ConfigError, DataError
+from second_derivative.errors import DataError
 
-DEFAULT_PATH = Path("config/volatility.yaml")
 # 2 ln 2 - 1, Garman and Klass (1980).
 _GK_CLOSE_WEIGHT = 2.0 * math.log(2.0) - 1.0
 
 Side = Literal["forward", "trailing"]
-
-
-class VolatilityConfig(BaseModel):
-    """`config/volatility.yaml`: windows, annualisation and the start of range-based inputs."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    windows_calendar_days: tuple[int, ...] = Field(min_length=1)
-    trading_days_per_year: int = Field(gt=0)
-    range_inputs_from: date
-
-    @pydantic.field_validator("windows_calendar_days")
-    @classmethod
-    def _positive_unique(cls, days: tuple[int, ...]) -> tuple[int, ...]:
-        if any(d < 1 for d in days) or len(set(days)) != len(days):
-            raise ValueError("windows must be distinct positive numbers of calendar days")
-        return days
-
-
-def load_volatility_config(path: Path = DEFAULT_PATH) -> VolatilityConfig:
-    """Return the validated volatility settings; `ConfigError` naming the file and the reason."""
-    try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return VolatilityConfig.model_validate(raw)
-    except (OSError, yaml.YAMLError, pydantic.ValidationError) as exc:
-        raise ConfigError(f"{path}: {exc}") from exc
 
 
 def _sessions(start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
@@ -155,6 +124,38 @@ def garman_klass_variance(ohlc: pd.DataFrame, from_date: date) -> pd.Series:
     return pd.Series(variance, index=frame.index, name="variance")
 
 
+def _bounds(
+    as_of: pd.DatetimeIndex, calendar_days: int, side: Side
+) -> tuple[pd.DatetimeIndex, pd.DatetimeIndex]:
+    offset = pd.Timedelta(days=calendar_days)
+    if side == "forward":
+        return as_of, as_of + offset
+    return as_of - offset, as_of
+
+
+def window_sessions(
+    as_of_dates: Sequence[date] | pd.DatetimeIndex, calendar_days: int, *, side: Side
+) -> np.ndarray:
+    """Return n, the NYSE sessions in each as-of date's window (see `window_variance`)."""
+    as_of = pd.DatetimeIndex(list(as_of_dates)).as_unit("s")
+    if as_of.empty:
+        return np.zeros(0, dtype="int64")
+    lo, hi = _bounds(as_of, calendar_days, side)
+    calendar = _sessions(lo.min(), hi.max())
+    counts = calendar.searchsorted(hi, side="right") - calendar.searchsorted(lo, side="right")
+    return np.asarray(counts, dtype="int64")
+
+
+def last_session_on_or_before(as_of_dates: Sequence[date] | pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """Return, for each date, the last NYSE session on or before it (its latest close)."""
+    as_of = pd.DatetimeIndex(list(as_of_dates)).as_unit("s")
+    if as_of.empty:
+        return as_of
+    # Every 14-day span holds a session (the longest NYSE closure since 1933 is 4 days).
+    calendar = _sessions(as_of.min() - pd.Timedelta(days=14), as_of.max())
+    return calendar[calendar.searchsorted(as_of, side="right") - 1]
+
+
 def window_variance(
     daily_variance: pd.Series,
     as_of_dates: Sequence[date] | pd.DatetimeIndex,
@@ -179,14 +180,9 @@ def window_variance(
     as_of = pd.DatetimeIndex(list(as_of_dates)).as_unit("s")
     if as_of.empty:
         return pd.Series(dtype="float64", index=as_of, name="variance")
-    offset = pd.Timedelta(days=calendar_days)
-    if side == "forward":
-        lo, hi = as_of, as_of + offset
-    else:
-        lo, hi = as_of - offset, as_of
-    # Sessions in (lo, hi] from the calendar (n) and from the data (must be all of them).
-    calendar = _sessions(min(lo.min(), daily.index[0]), max(hi.max(), daily.index[-1]))
-    n_sessions = calendar.searchsorted(hi, side="right") - calendar.searchsorted(lo, side="right")
+    lo, hi = _bounds(as_of, calendar_days, side)
+    n_sessions = window_sessions(as_of, calendar_days, side=side)
+    # The data must hold every one of the window's sessions.
     first = daily.index.searchsorted(lo, side="right")
     last = daily.index.searchsorted(hi, side="right")
     cumulative = np.concatenate([[0.0], np.cumsum(daily.to_numpy())])

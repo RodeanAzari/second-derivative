@@ -10,7 +10,7 @@ from second_derivative.ingest.config import DatasetConfig
 from second_derivative.ingest.health import SeriesHealth, check_series, series_ids
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.store.asof import stored_rows
-from second_derivative.volatility.realised import load_volatility_config
+from second_derivative.volatility.config import load_volatility_config
 
 # The rows of the spec §11 "MVP data readiness" table and the series that answer each one.
 # A pattern ending in ":*" means every series of that dataset. An empty list: not in step 3.
