@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-18 (3d steps 2-6 built)._
+_Last updated: 2026-12-18 (phase-3d gate not met; owner to choose)._
 
 ## Where we are
 
@@ -81,7 +81,13 @@ _Last updated: 2026-12-18 (3d steps 2-6 built)._
    Step 6 built 2026-12-18: level calculator (`volatility/touch.py`, `sd vol --level --by`),
    live log (`livelog.py`, `data/live/live_log.jsonl`, hash-chained) and `sd vol-daily`, run by
    `ops/run-job.sh daily` after ingestion (first real entry expected at the 2026-12-18 18:30
-   run; check `data/logs/vol-daily.log`). Next: step 7 (the phase-3d gate; likely not met).
+   run; check `data/logs/vol-daily.log`). Step 7: **gate not met** 2026-12-18
+   (`reports/volatility_gate.md`): `vol_implied` (published at every window) fails to beat
+   `vol_garch` at 30 days (p 0.12) and both benchmarks at 93 days; the 93-day 80% range is
+   missed in 52% of 31 windows (Kupiec rejects after Holm); grades C (9 days), U, U. The
+   calculator beats implied lognormal chances below the market (Brier skill +0.05 to +0.21)
+   but not `vol_ewma`'s at 93 days, and zero drift underpredicts upside touches in the 1990s.
+   **Owner to choose** under the kill criteria (`docs/buildplan.md` §13).
 
 ## Waiting on the owner
 
