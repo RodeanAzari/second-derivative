@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-5 verified, step 6 built)._
+_Last updated: 2026-12-18 (3d step 2 built)._
 
 ## Where we are
 
@@ -60,7 +60,10 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-5 verified, step 6 bu
    §13 "Phase 3d work breakdown", 7 steps). Step 1 built 2026-12-17 (`sd vol-data`: VXO
    and the CPI, jobs-report and FOMC calendar, owner's rule; ingested into the market store).
    Open item: upcoming CPI and jobs-report dates for live readings (FRED lists past dates
-   only). Next: step 2 (realised volatility).
+   only). Step 2 built 2026-12-18 (`volatility/realised.py`, `config/volatility.yaml`):
+   target and trailing realised variance on NYSE windows, Parkinson and Garman-Klass inputs.
+   Finding: the S&P 500 high and low are not the index's own range before 1982-04-21, so
+   range inputs start then (`spec/decisions.md` 2026-12-18). Next: step 3 (the model ladder).
 
 ## Waiting on the owner
 
