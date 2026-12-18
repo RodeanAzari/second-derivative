@@ -247,6 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
         "vol-data", help="volatility inputs: VXO and the CPI, jobs-report and FOMC calendar"
     )
     vol_data.add_argument("--update", action="store_true", help="download first")
+    commands.add_parser("volatility-gate", help="phase-3d gate report (reports/volatility_gate.md)")
     commands.add_parser(
         "vol-walkforward",
         help="volatility ladder: pre-2000 walk-forward and selection (reports/)",
@@ -1606,8 +1607,9 @@ VOL_WALKFORWARD_REPORT = Path("reports/volatility_walkforward.md")
 
 def _vol_setup(
     con: "duckdb.DuckDBPyConnection",
-) -> tuple["VolatilityConfig", "fc.WalkForward", "pd.DataFrame", str, int]:
-    """Run the pre-2000 walk-forward: config, result, weekly inputs, score cache, proxy rows."""
+) -> tuple["VolatilityConfig", "fc.WalkForward", "pd.DataFrame", str, int, "fc.Inputs"]:
+    """Run the pre-2000 walk-forward: config, result, weekly inputs, score cache, proxy rows,
+    inputs."""
     import pandas as pd
 
     from second_derivative.analog.library import SCORE_CACHE_INPUTS
@@ -1630,7 +1632,7 @@ def _vol_setup(
     )
     proxy = inputs.implied["proxy"] & inputs.implied["implied_pct"].notna()
     wf = fc.walk_forward(inputs, cfg, sessions)
-    return cfg, wf, weekly, cache.name[:7], int(proxy.sum())
+    return cfg, wf, weekly, cache.name[:7], int(proxy.sum()), inputs
 
 
 def _vol_walkforward(args: argparse.Namespace) -> int:
@@ -1641,7 +1643,7 @@ def _vol_walkforward(args: argparse.Namespace) -> int:
 
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
-    cfg, wf, _, cache, proxy_rows = _vol_setup(con)
+    cfg, wf, _, cache, proxy_rows, _ = _vol_setup(con)
     con.close()
     selections = {d: fc.select(wf.forecasts[d], d) for d in cfg.windows_calendar_days}
     text = vr.build_report(
@@ -1649,6 +1651,105 @@ def _vol_walkforward(args: argparse.Namespace) -> int:
         str(snapshot[0]) if snapshot else "-", cache,
     )  # fmt: skip
     return _write(VOL_WALKFORWARD_REPORT, text)
+
+
+VOL_GATE_REPORT = Path("reports/volatility_gate.md")
+
+
+def _volatility_gate(args: argparse.Namespace) -> int:
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.conventions.calendar import trading_days
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.volatility import daily as vd
+    from second_derivative.volatility import evaluate as ev
+    from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility import gate as vg
+    from second_derivative.volatility import gate_report as gr
+    from second_derivative.volatility import models as vm
+    from second_derivative.volatility import realised as rv
+    from second_derivative.volatility import touch as vt
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    cfg, wf, _, cache, _, inputs = _vol_setup(con)
+    con.close()
+    frozen = vd.frozen_from(wf, cfg)
+    published = {d: c.published for d, c in frozen.chosen.items()}
+    dm = vg.benchmark_tests(wf.forecasts, published)
+    cov = vg.coverage_tests(wf.forecasts, published)
+    grades = {d: vg.grade(wf.forecasts[d], published[d], d, cov) for d in published}
+    others = [m for m in (*fc.LADDER[3:], *fc.BRANCHES)]
+    against, conditions, misses = [], {}, {}
+    for days, frame in wf.forecasts.items():
+        common = fc.common_rows(frame, (*fc.LADDER, *fc.BRANCHES))
+        target = common["target"].to_numpy()
+        rest = [m for m in others if m != published[days]]
+        best = min(
+            rest, key=lambda m: float(np.mean(ev.qlike(target, common[f"{m}:mean"].to_numpy())))
+        )
+        h = fc.DM_HORIZON_SESSIONS[days]
+        up, down = (
+            fc.compare(common, best, "vol_implied", h),
+            fc.compare(common, "vol_implied", best, h),
+        )
+        against.append({
+            "window": days, "rung": best, "qlike": up.mean_qlike_upper,
+            "qlike_implied": up.mean_qlike_lower,
+            "skill": 1.0 - up.mean_qlike_upper / up.mean_qlike_lower,
+            "p_rung": up.p_upper_better, "p_implied": down.p_upper_better,
+        })  # fmt: skip
+        events = fc.event_counts(inputs.events, pd.DatetimeIndex(common.index), days)
+        models = [published[days], "vol_ewma", "vol_garch", best]
+        conditions[days] = vg.condition_table(frame, published[days], models, events)
+        misses[days] = vg.largest_misses(
+            frame, published[days], days, inputs.implied["implied_pct"]
+        )
+    sessions = pd.DatetimeIndex(trading_days(date(1990, 1, 2), fc.TRAINING_END)).as_unit("s")
+    dates = vg.grading_dates(sessions)
+    cond_var = {
+        y: vm.garch_conditional_variance(inputs.returns, wf.fits[y].garch)
+        for y in sorted({d.year for d in dates})
+    }
+    rows: list[dict[str, float | int | bool | pd.Timestamp]] = []
+    for stamp in dates:
+        day = stamp.date()
+        means = {
+            d: (
+                int(rv.window_sessions([day], d, side="forward")[0]),
+                float(
+                    wf.forecasts[d][f"{published[d]}:mean"].to_numpy()[
+                        wf.forecasts[d].index.get_loc(stamp)
+                    ]
+                ),
+            )
+            for d in cfg.windows_calendar_days
+        }
+        model = vt.model_surface(
+            inputs.returns, cond_var[day.year], means, day, cfg.trading_days_per_year,
+            np.random.default_rng([vg.SEED, day.toordinal()]),
+        )  # fmt: skip
+        implied = float(
+            inputs.implied["implied_pct"].to_numpy()[inputs.implied.index.get_loc(stamp)]
+        )
+        ewma = float(
+            wf.forecasts[30]["vol_ewma:mean"].to_numpy()[wf.forecasts[30].index.get_loc(stamp)]
+        )
+        rows += vg.calculator_rows(stamp, model, implied, ewma, inputs.returns)
+    table = pd.DataFrame(rows)
+    text = gr.build_report(
+        gr.GateInputs(
+            published=published, dm=dm, coverage=cov, grades=grades,
+            against_implied=pd.DataFrame(against), conditions=conditions, misses=misses,
+            cells=vg.score_cells(table),
+            reliability={m: vg.reliability(table, m) for m in ("model", "implied", "ewma")},
+            calculator_dates=len(dates),
+        ),
+        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", cache,
+    )  # fmt: skip
+    return _write(VOL_GATE_REPORT, text)
 
 
 def _vol_frozen(con: "duckdb.DuckDBPyConnection") -> "vd.Frozen":
@@ -1664,7 +1765,7 @@ def _vol_frozen(con: "duckdb.DuckDBPyConnection") -> "vd.Frozen":
         cache = root / code
 
     def build() -> "vd.Frozen":
-        cfg, wf, _, _, _ = _vol_setup(con)
+        cfg, wf, _, _, _, _ = _vol_setup(con)
         return vd.frozen_from(wf, cfg)
 
     return vd.load_or_build(cache, build)
@@ -2663,6 +2764,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _vol(args)
     if args.command == "vol-daily":
         return _vol_daily(args)
+    if args.command == "volatility-gate":
+        return _volatility_gate(args)
     if args.command == "portfolio":
         if args.portfolio_command == "outlook":
             return _portfolio_outlook(args)
