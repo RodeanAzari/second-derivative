@@ -6,7 +6,7 @@ open.
 
 | Job | When (Eastern) | Downloads | Typical run |
 |---|---|---|---|
-| `daily` | Mon-Fri 18:30 | datasets whose source publishes daily (`releases`, `config/publication_lags.yaml`), then the volatility reading | ~1.5 min (+ under 1 min; ~3 min after a code change) |
+| `daily` | Mon-Fri 18:30 | datasets whose source publishes daily (`releases`, `config/publication_lags.yaml`), then the volatility reading | ~1.5 min (+ ~3 s; ~3 min after a code change) |
 | `weekly` | Sat 10:00 | every dataset still updated (not `releases: ended`) | ~8 min |
 
 After downloading, each run checks the health of every series that is still updated, appends one
@@ -24,7 +24,7 @@ surface file must still match the logged SHA-256). Its log is `data/logs/vol-dai
 refuses to run if the day's S&P 500 close is not in the store yet. A failure never changes the
 ingestion run's record: it emails (when the SMTP settings are filled in) and makes the script
 exit non-zero. The first run after a code change rebuilds the walk-forward cache
-(`data/derived/vol/<commit>/`, about 3 minutes); later runs take seconds. Keep `data/live/`:
+(`data/derived/vol/<commit>/`; 2 min 39 s measured); later runs take about 3 seconds. Keep `data/live/`:
 it is the real-time record (CLAUDE.md §2 rule 7) and cannot be rebuilt.
 
 ## Set up (once)
