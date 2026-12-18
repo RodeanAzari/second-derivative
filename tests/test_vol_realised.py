@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 
 from second_derivative.conventions.calendar import trading_days
 from second_derivative.errors import ConfigError, DataError
+from second_derivative.volatility import config as vconfig
 from second_derivative.volatility import realised as rv
 
 YEAR = 252
@@ -228,7 +229,7 @@ def test_no_look_ahead(seed: int, position: int, days: int, weekend_shift: int) 
 
 
 def test_config_loads_and_rejects_bad_files(tmp_path: Path) -> None:
-    config = rv.load_volatility_config()
+    config = vconfig.load_volatility_config()
     assert config.windows_calendar_days == (9, 30, 93)
     assert config.trading_days_per_year == YEAR
     bad = tmp_path / "volatility.yaml"
@@ -236,6 +237,6 @@ def test_config_loads_and_rejects_bad_files(tmp_path: Path) -> None:
         "windows_calendar_days: [9, 9]\ntrading_days_per_year: 252\nrange_inputs_from: 1982-04-21\n"
     )
     with pytest.raises(ConfigError, match=str(bad)):
-        rv.load_volatility_config(bad)
+        vconfig.load_volatility_config(bad)
     with pytest.raises(ConfigError):
-        rv.load_volatility_config(tmp_path / "missing.yaml")
+        vconfig.load_volatility_config(tmp_path / "missing.yaml")

@@ -122,7 +122,7 @@ Not legal advice; these go to the lawyer with the §14 list. (1) Is a volatility
 ```
 src/second_derivative/volatility/
   realised.py      # close-to-close and range-based variance; window arithmetic on the NYSE calendar
-  models.py        # the ladder of §20.3, one class per rung, same interface
+  models.py        # the ladder of §20.3: features, fits and forecasts (forms in decisions.md 2026-12-18)
   forecast.py      # fit, select, likely range; reads only through asof()
   implied.py       # index-to-window mapping, gap, percentile, "when the gap was here before"
   touch.py         # filtered historical simulation, lognormal option-priced version, daily surface

@@ -35,3 +35,6 @@ Thumbs.db
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
 .playwright/
+
+# Local Claude Code settings and skills (untracked; made reports read -dirty)
+.claude/

@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-18 (3d step 2 built)._
+_Last updated: 2026-12-18 (3d steps 2-3 built)._
 
 ## Where we are
 
@@ -63,7 +63,10 @@ _Last updated: 2026-12-18 (3d step 2 built)._
    only). Step 2 built 2026-12-18 (`volatility/realised.py`, `config/volatility.yaml`):
    target and trailing realised variance on NYSE windows, Parkinson and Garman-Klass inputs.
    Finding: the S&P 500 high and low are not the index's own range before 1982-04-21, so
-   range inputs start then (`spec/decisions.md` 2026-12-18). Next: step 3 (the model ladder).
+   range inputs start then (`spec/decisions.md` 2026-12-18). Step 3 built 2026-12-18
+   (`volatility/models.py`; forms pre-registered in `spec/decisions.md` 2026-12-18, no fit on
+   real data yet). Next: step 4 (walk-forward fit and evaluation; write the test design and
+   refit schedule in `spec/decisions.md` before the run).
 
 ## Waiting on the owner
 

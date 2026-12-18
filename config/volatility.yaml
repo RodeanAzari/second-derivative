@@ -10,3 +10,50 @@ trading_days_per_year: 252
 # (spec/decisions.md 2026-12-18: the range before 1982-04-21 is far wider than close-to-close
 # returns imply). Range-based inputs start here; never the target.
 range_inputs_from: 1982-04-21
+
+# --- The model ladder (spec/20.3; phase 3d step 3). Written 2026-12-18 before any fit on
+# real data; forms and signs are the pre-registration (spec/decisions.md 2026-12-18).
+# Every regression rung: log of the target's annualised variance = intercept + sum of
+# coefficient x feature, one fit per window, by bounded least squares. A sign of
+# "nonnegative" or "nonpositive" is a bound the fit cannot cross (CLAUDE.md §2 rule 4).
+# Features (built from data known at the as-of close):
+#   har_1d, har_5d, har_22d: log of 252 x the mean squared close-to-close log return over the
+#     last 1, 5, 22 sessions, each mean floored at har_floor_share x the 22-session mean
+#     (a day with a 0.0% return would give log 0).
+#   lev_5d, lev_22d: the sum of the last 5 or 22 log returns when negative, else 0.
+#   log_implied_var: log((implied volatility / 100)^2), the 30-day VIX (VXO before 1990).
+#   fear: (50 - market_mood) / 50 (spec/08 §8.4).
+#   crs_above_normal: (Correction Risk - 50) / 50 (percentile display; normal level 50).
+#   crs_slope_13w: Correction Risk's 13-week change / 50.
+#   regime_stressed: 1 in the Decline or Capitulation regime state, else 0.
+#   events_in_window: scheduled FOMC, CPI and jobs-report days inside the target window,
+#     as known at the as-of date.
+ewma_lambda: 0.94
+# EWMA starts from the mean squared return of its first this-many sessions; no value before.
+ewma_seed_sessions: 22
+har_floor_share: 0.01
+max_fitted_parameters: 8
+rungs:
+  - id: vol_implied
+    features: {log_implied_var: nonnegative}
+  - id: vol_har
+    features: {har_1d: nonnegative, har_5d: nonnegative, har_22d: nonnegative,
+               lev_5d: nonpositive, lev_22d: nonpositive}
+  - id: vol_har_iv
+    features: {har_1d: nonnegative, har_5d: nonnegative, har_22d: nonnegative,
+               lev_5d: nonpositive, lev_22d: nonpositive, log_implied_var: nonnegative}
+  - id: vol_har_iv_mood
+    features: {har_1d: nonnegative, har_5d: nonnegative, har_22d: nonnegative,
+               lev_5d: nonpositive, lev_22d: nonpositive, log_implied_var: nonnegative,
+               fear: nonnegative}
+  - id: vol_har_iv_x
+    # 11 parameters, owner accepted 2026-11-21 (spec/20.3 rule 1).
+    max_fitted_parameters: 11
+    features: {har_1d: nonnegative, har_5d: nonnegative, har_22d: nonnegative,
+               lev_5d: nonpositive, lev_22d: nonpositive, log_implied_var: nonnegative,
+               crs_above_normal: nonnegative, crs_slope_13w: nonnegative,
+               regime_stressed: nonnegative, events_in_window: nonnegative}
+# vol_garch: GJR-GARCH(1,1) with Student t errors and zero mean (the level calculator's
+# driftless paths, spec/20.7), on daily log returns in percent; arch's maximum likelihood.
+# vol_rw: the trailing window of the same calendar length. vol_ewma: 252 x the EWMA daily
+# variance, the same for every window. Neither is fitted.
