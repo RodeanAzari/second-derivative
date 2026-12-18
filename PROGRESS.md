@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-18 (3d steps 2-4 built)._
+_Last updated: 2026-12-18 (3d steps 2-5 built)._
 
 ## Where we are
 
@@ -74,7 +74,11 @@ _Last updated: 2026-12-18 (3d steps 2-4 built)._
    `vol_implied` beat `vol_garch` at 9 days only (p 0.08; 0.12 at 30, 0.63 at 93), so the gate
    is likely not met. Live CRS and regime stop in 1999 (score cache), so `vol_har_iv_x` has no
    live reading; `sd vol` reruns the walk-forward (~3 min, holds the store). Live log not built
-   (step 6). Next: step 5 (implied side and the gap).
+   (step 6). Step 5 built reduced 2026-12-18 (owner): matching Cboe index next to the forecast
+   and range, difference in points, price sentence; no percentile, words or "gap before".
+   First live read (2026-12-17): 30-day forecast 15.8% (median) against VIX 23.8 and realised
+   26-29%: the 1990s-fitted `vol_implied` sits low in a volatile market. Show the owner.
+   Next: step 6 (level calculator, daily cache, live log).
 
 ## Waiting on the owner
 
