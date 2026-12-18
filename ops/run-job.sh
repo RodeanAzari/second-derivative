@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # Run one scheduled ingestion job (daily | weekly) inside WSL. Windows Task Scheduler launches it
 # (ops/windows/register-tasks.ps1; docs/operations.md). Output goes to data/logs/ (gitignored).
-set -euo pipefail
+# After the daily ingestion, the volatility reading runs on its own (`sd vol-daily`): its failure
+# never changes the ingestion run's record, but it emails and makes this script exit non-zero.
+set -uo pipefail
 job="${1:?usage: run-job.sh daily|weekly}"
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 mkdir -p data/logs
-exec "$HOME/.local/bin/uv" run --frozen sd jobs run "$job" >>"data/logs/jobs-$job.log" 2>&1
+uv="$HOME/.local/bin/uv"
+"$uv" run --frozen sd jobs run "$job" >>"data/logs/jobs-$job.log" 2>&1
+status=$?
+if [ "$job" = "daily" ]; then
+    "$uv" run --frozen sd vol-daily >>"data/logs/vol-daily.log" 2>&1
+    vol_status=$?
+    if [ "$status" -eq 0 ]; then status=$vol_status; fi
+fi
+exit "$status"

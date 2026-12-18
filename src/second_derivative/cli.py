@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from second_derivative.positions.outlook import Exposure
     from second_derivative.positions.relative import Relative
     from second_derivative.settings import Settings
+    from second_derivative.volatility import daily as vd
     from second_derivative.volatility import forecast as fc
     from second_derivative.volatility.config import VolatilityConfig
 
@@ -256,6 +257,10 @@ def build_parser() -> argparse.ArgumentParser:
     vol.add_argument("--as-of", type=date.fromisoformat, required=True, help="YYYY-MM-DD")
     vol.add_argument("--level", type=float, help="level calculator: percent from the last close")
     vol.add_argument("--by", type=date.fromisoformat, help="level calculator: a session date")
+    vol_daily = commands.add_parser(
+        "vol-daily", help="daily job: volatility reading, cached surfaces, live log (private)"
+    )
+    vol_daily.add_argument("--as-of", type=date.fromisoformat, help="default: today (New York)")
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1600,7 +1605,7 @@ VOL_WALKFORWARD_REPORT = Path("reports/volatility_walkforward.md")
 
 
 def _vol_setup(
-    con: "duckdb.DuckDBPyConnection", extra_mood_weeks: list[date]
+    con: "duckdb.DuckDBPyConnection",
 ) -> tuple["VolatilityConfig", "fc.WalkForward", "pd.DataFrame", str, int]:
     """Run the pre-2000 walk-forward: config, result, weekly inputs, score cache, proxy rows."""
     import pandas as pd
@@ -1617,7 +1622,7 @@ def _vol_setup(
     if cache is None:
         raise DataError("no market score cache for this code: run `uv run sd readouts` first")
     cfg = load_volatility_config()
-    mood_grid = weekly_grid(date(1986, 1, 1), fc.TRAINING_END) + extra_mood_weeks
+    mood_grid = weekly_grid(date(1986, 1, 1), fc.TRAINING_END)
     weekly = fc.weekly_from_cache(con, cache, mood_grid)
     sessions = pd.DatetimeIndex(trading_days(date(1928, 1, 3), fc.TRAINING_END)).as_unit("s")
     inputs = fc.load_inputs(
@@ -1636,7 +1641,7 @@ def _vol_walkforward(args: argparse.Namespace) -> int:
 
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
-    cfg, wf, _, cache, proxy_rows = _vol_setup(con, [])
+    cfg, wf, _, cache, proxy_rows = _vol_setup(con)
     con.close()
     selections = {d: fc.select(wf.forecasts[d], d) for d in cfg.windows_calendar_days}
     text = vr.build_report(
@@ -1646,82 +1651,115 @@ def _vol_walkforward(args: argparse.Namespace) -> int:
     return _write(VOL_WALKFORWARD_REPORT, text)
 
 
-def _vol(args: argparse.Namespace) -> int:
-    import numpy as np
-    import pandas as pd
+def _vol_frozen(con: "duckdb.DuckDBPyConnection") -> "vd.Frozen":
+    """Return the walk-forward summary from its cache, building it on a miss (~3 min)."""
+    from second_derivative.provenance import matching_cache
+    from second_derivative.settings import Settings
+    from second_derivative.volatility import daily as vd
 
+    root = Settings().data_dir / "derived" / "vol"
+    cache = matching_cache(root, vd.VOL_CACHE_INPUTS)
+    code = git_hash()
+    if cache is None and "-dirty" not in code and " " not in code:
+        cache = root / code
+
+    def build() -> "vd.Frozen":
+        cfg, wf, _, _, _ = _vol_setup(con)
+        return vd.frozen_from(wf, cfg)
+
+    return vd.load_or_build(cache, build)
+
+
+def _vol_weekly(con: "duckdb.DuckDBPyConnection", as_of: date) -> "pd.DataFrame":
+    """Return the weekly inputs a reading as of `as_of` needs."""
+    from second_derivative.analog.library import SCORE_CACHE_INPUTS
     from second_derivative.conventions.calendar import weekly_grid
+    from second_derivative.provenance import matching_cache
+    from second_derivative.settings import Settings
+    from second_derivative.volatility import forecast as fc
+
+    if as_of > fc.TRAINING_END:
+        return fc.mood_only_weekly(con, weekly_grid(as_of - timedelta(days=13), as_of))
+    cache = matching_cache(Settings().data_dir / "derived" / "scores", SCORE_CACHE_INPUTS)
+    if cache is None:
+        from second_derivative.errors import DataError
+
+        raise DataError("no market score cache for this code: run `uv run sd readouts` first")
+    return fc.weekly_from_cache(con, cache, weekly_grid(date(1986, 1, 1), fc.TRAINING_END))
+
+
+def _vol(args: argparse.Namespace) -> int:
     from second_derivative.settings import Settings
     from second_derivative.store.schema import connect
-    from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility import daily as vd
     from second_derivative.volatility import implied as vi
-    from second_derivative.volatility import models as vm
-    from second_derivative.volatility import realised as rv
     from second_derivative.volatility import touch as vt
+    from second_derivative.volatility.config import load_volatility_config
 
     as_of: date = args.as_of
     if (args.level is None) != (args.by is None):
         raise SystemExit("--level and --by go together")
-    recent = [d for d in weekly_grid(as_of - timedelta(days=13), as_of) if d > fc.TRAINING_END]
     con = connect(Settings().data_dir / "second_derivative.duckdb")
-    cfg, wf, weekly, _, _ = _vol_setup(con, recent)
-    inputs = fc.load_inputs(con, as_of, weekly, pd.DatetimeIndex([as_of]).as_unit("s"))
-    fit_year = min(as_of.year, fc.FROZEN_REFIT_YEAR)
-    out = fc.predict(wf.fits[fit_year], inputs, pd.DatetimeIndex([as_of]), cfg)
-    windows = []
-    for days in cfg.windows_calendar_days:
-        sel = fc.select(wf.forecasts[days], days)
-        row = out[days].iloc[0]
-        low, high = row.get(f"{sel.published}:low"), row.get(f"{sel.published}:high")
-        windows.append(
-            vi.WindowOutlook(
-                calendar_days=days,
-                published=sel.published,
-                median_variance=float(row[f"{sel.published}:median"]),
-                low_variance=float(low) if low is not None and np.isfinite(low) else None,
-                high_variance=float(high) if high is not None and np.isfinite(high) else None,
-                adds_nothing=sel.adds_nothing,
-                implied=vi.matching_implied(con, as_of, days),
-                every_rung={
-                    m: float(row[f"{m}:median"])
-                    for m in (*fc.LADDER, *fc.BRANCHES)
-                    if f"{m}:median" in row
-                },
-            )
-        )
-    con.close()
-    for line in vi.outlook_lines(as_of, wf.fits[fit_year].refit, windows):
-        print(line)
-    year_fit = wf.fits[fit_year]
-    model = vt.model_surface(
-        inputs.returns,
-        vm.garch_conditional_variance(inputs.returns, year_fit.garch),
-        {
-            w.calendar_days: (
-                int(rv.window_sessions([as_of], w.calendar_days, side="forward")[0]),
-                float(out[w.calendar_days].iloc[0][f"{w.published}:mean"]),
-            )
-            for w in windows
-        },
-        as_of,
-        cfg.trading_days_per_year,
-        np.random.default_rng(vt.SEED),
-    )
-    readings = {w.calendar_days: w.implied for w in windows}
-    if any(r is None for r in readings.values()):
-        print("Option-priced chances: an implied index is missing; not shown.")
-        lines = []
+    try:
+        frozen = _vol_frozen(con)
+        r = vd.reading(con, as_of, load_volatility_config(), frozen, _vol_weekly(con, as_of))
+    finally:
+        con.close()
+    lines = vi.outlook_lines(as_of, r.fit_made, r.windows)
+    if r.option is None:
+        lines.append("Option-priced chances: an implied index is missing; not shown.")
     else:
-        option = vt.option_surface(
-            {d: r.value_pct for d, r in readings.items() if r is not None},
-            as_of,
-            stand_in=any(r is not None and r.stand_in for r in readings.values()),
-        )
-        lines = vt.grid_lines(model, option)
+        lines += vt.grid_lines(r.model, r.option)
         if args.level is not None:
-            lines += vt.level_lines(model, option, args.level, args.by)
+            lines += vt.level_lines(r.model, r.option, args.level, args.by)
     for line in lines:
         print(line)
+    return 0
+
+
+def _vol_daily(args: argparse.Namespace) -> int:
+    from second_derivative import livelog
+    from second_derivative.alerts import email
+    from second_derivative.conventions.calendar import is_trading_day
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.volatility import daily as vd
+    from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility.config import load_volatility_config
+
+    settings = Settings()
+    as_of: date = args.as_of or datetime.now(NEW_YORK).date()
+    if not is_trading_day(as_of):
+        print(f"{as_of}: not a trading day; no reading")
+        return 0
+    if as_of <= fc.TRAINING_END:
+        raise SystemExit("live readings are for dates after 1999 only")
+    log = livelog.log_path(settings.data_dir)
+    surface = vd.surface_path(settings.data_dir, as_of)
+    logged = livelog.find(log, vd.LIVE_KIND, as_of)
+    if logged is not None:
+        # A logged reading is final: never recomputed, and its surface must be the one logged.
+        vd.check_surface(surface, logged)
+        print(f"{as_of}: volatility reading already logged (entry {logged['seq']}); unchanged")
+        return 0
+    try:
+        con = connect(settings.data_dir / "second_derivative.duckdb")
+        try:
+            frozen = _vol_frozen(con)
+            r = vd.reading(con, as_of, load_volatility_config(), frozen, _vol_weekly(con, as_of))
+        finally:
+            con.close()
+        sha = vd.save_surfaces(surface, r)
+        entry, _ = livelog.append(
+            log, vd.LIVE_KIND, as_of, vd.payload(r, sha), datetime.now(UTC), git_hash()
+        )
+    except Exception as exc:
+        smtp = email.smtp_config(settings)
+        if smtp is not None:
+            body = f"sd vol-daily failed for {as_of}: {type(exc).__name__}: {exc}"
+            email.send(smtp, email.build_message(smtp, "Second Derivative: vol-daily failed", body))
+        raise
+    print(f"{as_of}: volatility reading logged, entry {entry['seq']}; surfaces {sha[:12]}")
     return 0
 
 
@@ -2623,6 +2661,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _vol_walkforward(args)
     if args.command == "vol":
         return _vol(args)
+    if args.command == "vol-daily":
+        return _vol_daily(args)
     if args.command == "portfolio":
         if args.portfolio_command == "outlook":
             return _portfolio_outlook(args)
