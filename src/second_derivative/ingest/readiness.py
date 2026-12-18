@@ -51,15 +51,16 @@ READINESS_ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("VIX, VIX3M", ("cboe:VIX", "cboe:VIX3M", "fred:VIXCLS"), ""),
     (
         "VIX9D, VIX6M, VIX1Y, VVIX, VXO",
-        ("cboe:VIX9D", "cboe:VIX6M", "cboe:VIX1Y", "cboe:VVIX", "cboe:SKEW"),
-        "VXO archive not located: Cboe's VXO_History.csv returns AccessDenied",
+        ("cboe:VIX9D", "cboe:VIX6M", "cboe:VIX1Y", "cboe:VVIX", "cboe:SKEW", "fred:VXOCLS"),
+        "VXO from FRED (`config/volatility_data.yaml`; Cboe's VXO_History.csv returns "
+        "AccessDenied)",
     ),
     (
         "S&P 500 daily open, high, low",
         ("yahoo:^GSPC:open", "yahoo:^GSPC:high", "yahoo:^GSPC:low"),
         "",
     ),
-    ("FOMC, CPI and payroll dates", (), "not in step 3 (phase 3d, §20.9)"),
+    ("FOMC, CPI and payroll dates", (), "phase 3d: see the scheduled-event line below"),
     ("AAII survey", (), "aaii.com blocks automated downloads (HTTP 403); needs a manual copy"),
     (
         "Ken French industries",
@@ -156,6 +157,18 @@ def ohlc_reliable_from(con: duckdb.DuckDBPyConnection, ticker: str) -> str:
     return "never (no year from which every year has 99% of days with high > low)"
 
 
+def event_spans(con: duckdb.DuckDBPyConnection) -> str:
+    """Return each stored event calendar's count and first and last date."""
+    found = con.execute(
+        "SELECT series_id, count(DISTINCT period_date), min(period_date), max(period_date) "
+        "FROM observations WHERE series_id LIKE 'events:%' GROUP BY series_id ORDER BY 1"
+    ).fetchall()
+    if not found:
+        return "not ingested (run `sd vol-data --update`)"
+    return "; ".join(f"`{sid}` {n:,} from {lo:%Y-%m-%d} to {hi:%Y-%m-%d}"
+                     for sid, n, lo, hi in found)  # fmt: skip
+
+
 def build_report(
     con: duckdb.DuckDBPyConnection,
     datasets: Sequence[DatasetConfig],
@@ -194,6 +207,8 @@ def build_report(
     lines += [
         "",
         f"S&P 500 daily open/high/low usable from: {ohlc_reliable_from(con, '^GSPC')}.",
+        "",
+        f"Scheduled events (`ingest/release_calendar.py`): {event_spans(con)}.",
         "",
         "## Every dataset",
         "",

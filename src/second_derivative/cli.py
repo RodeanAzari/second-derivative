@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from second_derivative.settings import Settings
 
 READINESS_REPORT = Path("reports/data_readiness.md")
+VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
 EVENTS_V1_REPORT = Path("reports/events_v1.md")
 MARKETS_REPORT = Path("reports/markets_v1.md")
@@ -239,6 +240,10 @@ def build_parser() -> argparse.ArgumentParser:
     pos_del = pos_cmd.add_parser("delete", help="delete every stored snapshot")
     pos_del.add_argument("--yes", action="store_true", help="confirm the deletion")
 
+    vol_data = commands.add_parser(
+        "vol-data", help="volatility inputs: VXO and the CPI, jobs-report and FOMC calendar"
+    )
+    vol_data.add_argument("--update", action="store_true", help="download first")
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -833,6 +838,45 @@ def _phase2_gate(args: argparse.Namespace) -> int:
     return 0 if all(c.met for c in checks) else 1
 
 
+def _vol_data(args: argparse.Namespace) -> int:
+    """`sd vol-data [--update]`: VXO and the scheduled-event calendar (public data, market
+    store; phase 3d step 1)."""
+    from second_derivative.errors import ConfigError, DataError
+    from second_derivative.ingest import jobs, release_calendar
+    from second_derivative.ingest.config import load_datasets
+    from second_derivative.ingest.http import make_session
+    from second_derivative.ingest.readiness import event_spans
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    settings = Settings()
+    con = connect(settings.data_dir / "second_derivative.duckdb")
+    try:
+        if args.update:
+            key = settings.fred_api_key.get_secret_value() if settings.fred_api_key else ""
+            now = datetime.now(UTC)
+            ctx = jobs.Context(con, settings.data_dir, make_session(), now, key)
+            try:
+                for result in jobs.run(ctx, load_datasets(VOLATILITY_DATA)):
+                    if result.error:
+                        print(f"could not download {result.dataset}: {result.error}")
+                counts = release_calendar.ingest(con, settings.data_dir, ctx.session, now, key)
+            except (DataError, ConfigError) as exc:
+                print(f"error: {exc}")
+                return 1
+            print("events stored: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
+        row = con.execute("SELECT count(DISTINCT period_date), min(period_date), "
+                          "max(period_date) FROM observations WHERE series_id = 'fred:VXOCLS'"
+                          ).fetchone()  # fmt: skip
+        vxo = (f"{row[0]:,} days from {row[1]:%Y-%m-%d} to {row[2]:%Y-%m-%d}"
+               if row and row[0] else "not ingested")  # fmt: skip
+        print(f"VXO: {vxo}")
+        print(f"Scheduled events: {event_spans(con)}")
+    finally:
+        con.close()
+    return 0
+
+
 def _report(args: argparse.Namespace) -> int:
     from second_derivative.backtest.events_report import ReportInputs, build_events_report
     from second_derivative.ingest.config import load_datasets
@@ -877,7 +921,8 @@ def _report(args: argparse.Namespace) -> int:
         path = BASELINES_REPORT
         text = baselines_report(study, now, str(snapshot[0]) if snapshot else "—")
     else:
-        path, text = READINESS_REPORT, build_report(con, load_datasets(), now.date(), now)
+        datasets = load_datasets() + load_datasets(VOLATILITY_DATA)
+        path, text = READINESS_REPORT, build_report(con, datasets, now.date(), now)
     con.close()
     return _write(path, text)
 
@@ -2431,6 +2476,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _sector_analog(args) if args.sector else _analog(args)
     if args.command == "positions":
         return _positions(args)
+    if args.command == "vol-data":
+        return _vol_data(args)
     if args.command == "portfolio":
         if args.portfolio_command == "outlook":
             return _portfolio_outlook(args)

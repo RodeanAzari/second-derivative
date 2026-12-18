@@ -57,8 +57,10 @@ _Last updated: 2026-12-16 (phase-2 gate met; 3c-ii steps 1-5 verified, step 6 bu
    moved to extensions (owner, 2026-12-17: only stocks held). Step 10 (the 3c-ii gate report)
    needs the reads.
 8. **Phase 3d (volatility outlook, spec/20):** plan approved 2026-12-17 (`docs/buildplan.md`
-   §13 "Phase 3d work breakdown", 7 steps). Next: step 1 (VXO, real OHLC start, event
-   calendar; ask the owner about pre-2000 schedules if they cannot be dated).
+   §13 "Phase 3d work breakdown", 7 steps). Step 1 built 2026-12-17 (`sd vol-data`: VXO
+   and the CPI, jobs-report and FOMC calendar, owner's rule; ingested into the market store).
+   Open item: upcoming CPI and jobs-report dates for live readings (FRED lists past dates
+   only). Next: step 2 (realised volatility).
 
 ## Waiting on the owner
 

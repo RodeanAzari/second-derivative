@@ -1,0 +1,6 @@
+# Volatility-only inputs (phase 3d, spec/20.9; spec/decisions.md 2026-12-17). Same schema as
+# publication_lags.yaml, kept apart because that file is a market score-cache input
+# (analog.library.SCORE_CACHE_INPUTS) and nothing here feeds a score. The scheduled-event
+# calendar (CPI, jobs report, FOMC) is not a dataset here: `ingest/release_calendar.py`.
+datasets:
+  - {source: fred, dataset: VXOCLS, frequency: daily, releases: ended, lag_days: 1, note: "Cboe VXO (S&P 100 30-day implied volatility) via FRED, 1986-2021; the 1986-1989 stand-in for the VIX in training, flagged (spec/20.4)"}
