@@ -5,7 +5,7 @@ import logging
 import os
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from second_derivative.positions.outlook import Exposure
     from second_derivative.positions.relative import Relative
     from second_derivative.settings import Settings
+    from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility.config import VolatilityConfig
 
 READINESS_REPORT = Path("reports/data_readiness.md")
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
@@ -244,6 +246,14 @@ def build_parser() -> argparse.ArgumentParser:
         "vol-data", help="volatility inputs: VXO and the CPI, jobs-report and FOMC calendar"
     )
     vol_data.add_argument("--update", action="store_true", help="download first")
+    commands.add_parser(
+        "vol-walkforward",
+        help="volatility ladder: pre-2000 walk-forward and selection (reports/)",
+    )
+    vol = commands.add_parser(
+        "vol", help="volatility forecasts as of a date (frozen fit after 1999; private)"
+    )
+    vol.add_argument("--as-of", type=date.fromisoformat, required=True, help="YYYY-MM-DD")
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1584,6 +1594,99 @@ def _write(path: Path, text: str) -> int:
     return 0
 
 
+VOL_WALKFORWARD_REPORT = Path("reports/volatility_walkforward.md")
+
+
+def _vol_setup(
+    con: "duckdb.DuckDBPyConnection", extra_mood_weeks: list[date]
+) -> tuple["VolatilityConfig", "fc.WalkForward", "pd.DataFrame", str, int]:
+    """Run the pre-2000 walk-forward: config, result, weekly inputs, score cache, proxy rows."""
+    import pandas as pd
+
+    from second_derivative.analog.library import SCORE_CACHE_INPUTS
+    from second_derivative.conventions.calendar import trading_days, weekly_grid
+    from second_derivative.errors import DataError
+    from second_derivative.provenance import matching_cache
+    from second_derivative.settings import Settings
+    from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility.config import load_volatility_config
+
+    cache = matching_cache(Settings().data_dir / "derived" / "scores", SCORE_CACHE_INPUTS)
+    if cache is None:
+        raise DataError("no market score cache for this code: run `uv run sd readouts` first")
+    cfg = load_volatility_config()
+    mood_grid = weekly_grid(date(1986, 1, 1), fc.TRAINING_END) + extra_mood_weeks
+    weekly = fc.weekly_from_cache(con, cache, mood_grid)
+    sessions = pd.DatetimeIndex(trading_days(date(1928, 1, 3), fc.TRAINING_END)).as_unit("s")
+    inputs = fc.load_inputs(
+        con, fc.TRAINING_END, weekly, sessions[sessions >= pd.Timestamp("1986-01-01")]
+    )
+    proxy = inputs.implied["proxy"] & inputs.implied["implied_pct"].notna()
+    wf = fc.walk_forward(inputs, cfg, sessions)
+    return cfg, wf, weekly, cache.name[:7], int(proxy.sum())
+
+
+def _vol_walkforward(args: argparse.Namespace) -> int:
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.volatility import forecast as fc
+    from second_derivative.volatility import report as vr
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    cfg, wf, _, cache, proxy_rows = _vol_setup(con, [])
+    con.close()
+    selections = {d: fc.select(wf.forecasts[d], d) for d in cfg.windows_calendar_days}
+    text = vr.build_report(
+        wf, selections, cfg, proxy_rows, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-", cache,
+    )  # fmt: skip
+    return _write(VOL_WALKFORWARD_REPORT, text)
+
+
+def _vol(args: argparse.Namespace) -> int:
+    import numpy as np
+    import pandas as pd
+
+    from second_derivative.conventions.calendar import weekly_grid
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.volatility import forecast as fc
+
+    as_of: date = args.as_of
+    recent = [d for d in weekly_grid(as_of - timedelta(days=13), as_of) if d > fc.TRAINING_END]
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    cfg, wf, weekly, _, _ = _vol_setup(con, recent)
+    inputs = fc.load_inputs(con, as_of, weekly, pd.DatetimeIndex([as_of]).as_unit("s"))
+    con.close()
+    fit_year = min(as_of.year, fc.FROZEN_REFIT_YEAR)
+    out = fc.predict(wf.fits[fit_year], inputs, pd.DatetimeIndex([as_of]), cfg)
+    implied = inputs.implied.iloc[0]
+    label = "VXO (proxy)" if bool(implied["proxy"]) else "VIX"
+    print(f"Volatility outlook as of {as_of} (S&P 500; private; model, not advice)")
+    print(f"Fit made {wf.fits[fit_year].refit}; models chosen on 1990-1999.")
+    print(f"Implied 30-day ({label}): {implied['implied_pct']:.1f}")
+    for days in cfg.windows_calendar_days:
+        sel = fc.select(wf.forecasts[days], days)
+        row = out[days].iloc[0]
+        median = float(row[f"{sel.published}:median"])
+        low, high = row.get(f"{sel.published}:low"), row.get(f"{sel.published}:high")
+        rng = (
+            f"80% range {100 * np.sqrt(low):.1f}-{100 * np.sqrt(high):.1f}"
+            if low is not None and np.isfinite(low)
+            else "no range"
+        )
+        note = " (our forecast adds nothing to option prices here)" if sel.adds_nothing else ""
+        print(f"{days:>3} days: {100 * np.sqrt(median):.1f}% ({sel.published}{note}); {rng}")
+        others = [
+            f"{m} {100 * np.sqrt(row[f'{m}:median']):.1f}"
+            for m in (*fc.LADDER, *fc.BRANCHES)
+            if f"{m}:median" in row and np.isfinite(row[f"{m}:median"])
+        ]
+        print("          every rung: " + ", ".join(others))
+    return 0
+
+
 PHASE3C_GATE_REPORT = Path("reports/phase3c_gate.md")
 
 
@@ -2478,6 +2581,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _positions(args)
     if args.command == "vol-data":
         return _vol_data(args)
+    if args.command == "vol-walkforward":
+        return _vol_walkforward(args)
+    if args.command == "vol":
+        return _vol(args)
     if args.command == "portfolio":
         if args.portfolio_command == "outlook":
             return _portfolio_outlook(args)

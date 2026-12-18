@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-18 (3d steps 2-3 built)._
+_Last updated: 2026-12-18 (3d steps 2-4 built)._
 
 ## Where we are
 
@@ -65,8 +65,16 @@ _Last updated: 2026-12-18 (3d steps 2-3 built)._
    Finding: the S&P 500 high and low are not the index's own range before 1982-04-21, so
    range inputs start then (`spec/decisions.md` 2026-12-18). Step 3 built 2026-12-18
    (`volatility/models.py`; forms pre-registered in `spec/decisions.md` 2026-12-18, no fit on
-   real data yet). Next: step 4 (walk-forward fit and evaluation; write the test design and
-   refit schedule in `spec/decisions.md` before the run).
+   real data yet). Step 4 built 2026-12-18 (`volatility/forecast.py`, `evaluate.py`,
+   `sd vol-walkforward`, `sd vol --as-of`; `reports/volatility_walkforward.md`; design fixed
+   in `spec/decisions.md` first). **Result: `vol_implied` is published at 9, 30 and 93 days**
+   (no rung beat it at p < 0.10; closest: `vol_har_iv_mood` at 9 days, p 0.105; `vol_har` at
+   93 days, +9.6% QLIKE skill, p 0.13). Not shown to the owner yet. Consequence for the step-7
+   gate (published model beats `vol_ewma` and `vol_garch`, DM p < 0.10, every window):
+   `vol_implied` beat `vol_garch` at 9 days only (p 0.08; 0.12 at 30, 0.63 at 93), so the gate
+   is likely not met. Live CRS and regime stop in 1999 (score cache), so `vol_har_iv_x` has no
+   live reading; `sd vol` reruns the walk-forward (~3 min, holds the store). Live log not built
+   (step 6). Next: step 5 (implied side and the gap).
 
 ## Waiting on the owner
 
