@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-18 (3d steps 2-5 built)._
+_Last updated: 2026-12-18 (3d steps 2-6 built)._
 
 ## Where we are
 
@@ -78,7 +78,10 @@ _Last updated: 2026-12-18 (3d steps 2-5 built)._
    and range, difference in points, price sentence; no percentile, words or "gap before".
    First live read (2026-12-17): 30-day forecast 15.8% (median) against VIX 23.8 and realised
    26-29%: the 1990s-fitted `vol_implied` sits low in a volatile market. Show the owner.
-   Next: step 6 (level calculator, daily cache, live log).
+   Step 6 built 2026-12-18: level calculator (`volatility/touch.py`, `sd vol --level --by`),
+   live log (`livelog.py`, `data/live/live_log.jsonl`, hash-chained) and `sd vol-daily`, run by
+   `ops/run-job.sh daily` after ingestion (first real entry expected at the 2026-12-18 18:30
+   run; check `data/logs/vol-daily.log`). Next: step 7 (the phase-3d gate; likely not met).
 
 ## Waiting on the owner
 

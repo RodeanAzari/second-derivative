@@ -496,3 +496,14 @@ def weekly_from_cache(
     states = rg.states(inputs, rg.load_regime())
     mood = weekly_values(con, specs["market_mood"], mood_grid)
     return weekly_frame(crs.score, states, mood.set_axis(pd.DatetimeIndex(mood.index)))
+
+
+def mood_only_weekly(con: duckdb.DuckDBPyConnection, weeks: list[date]) -> pd.DataFrame:
+    """Return weekly inputs for live readings after 1999: market mood on `weeks`, each as known
+    on its own grid date; Correction Risk and the regime are not cached after 1999 (NaN)."""
+    from second_derivative.indicators.compute import weekly_values
+    from second_derivative.indicators.registry import load_indicators
+
+    mood = weekly_values(con, load_indicators()["market_mood"], weeks)
+    empty = pd.Series(dtype="float64", index=pd.DatetimeIndex([]).as_unit("s"))
+    return weekly_frame(empty, empty.astype(object), mood.set_axis(pd.DatetimeIndex(mood.index)))
