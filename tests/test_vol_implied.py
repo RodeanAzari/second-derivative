@@ -12,6 +12,7 @@ from second_derivative.store.schema import connect
 from second_derivative.volatility import forecast as fc
 from second_derivative.volatility import implied as vi
 from second_derivative.volatility import report as vr
+from second_derivative.volatility import touch as vt
 from test_vol_forecast import CFG, _row
 from test_vol_report import full_run  # noqa: F401  # fixture
 
@@ -86,6 +87,15 @@ def test_banned_words_are_caught(word: str) -> None:
 def test_banned_words_absent_from_every_output(full_run: fc.WalkForward) -> None:  # noqa: F811
     assert not _banned("hedged, written, enriched, knowledge")  # words that only contain them
     outputs = ["\n".join(vi.outlook_lines(date(2015, 3, 2), date(2000, 1, 1), _windows()))]
+    option = vt.option_surface({9: 18.0, 30: 20.0, 93: 22.0}, date(2015, 3, 2))
+    outputs.append(
+        "\n".join(
+            [
+                *vt.grid_lines(option, option),
+                *vt.level_lines(option, option, -5.0, option.dates[5].date()),
+            ]
+        )
+    )
     selections = {d: fc.select(full_run.forecasts[d], d) for d in CFG.windows_calendar_days}
     outputs.append(vr.build_report(full_run, selections, CFG, 1, NOW, "-", "abc1234"))
     committed = Path("reports/volatility_walkforward.md")

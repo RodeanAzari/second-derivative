@@ -254,6 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
         "vol", help="volatility forecasts as of a date (frozen fit after 1999; private)"
     )
     vol.add_argument("--as-of", type=date.fromisoformat, required=True, help="YYYY-MM-DD")
+    vol.add_argument("--level", type=float, help="level calculator: percent from the last close")
+    vol.add_argument("--by", type=date.fromisoformat, help="level calculator: a session date")
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1653,8 +1655,13 @@ def _vol(args: argparse.Namespace) -> int:
     from second_derivative.store.schema import connect
     from second_derivative.volatility import forecast as fc
     from second_derivative.volatility import implied as vi
+    from second_derivative.volatility import models as vm
+    from second_derivative.volatility import realised as rv
+    from second_derivative.volatility import touch as vt
 
     as_of: date = args.as_of
+    if (args.level is None) != (args.by is None):
+        raise SystemExit("--level and --by go together")
     recent = [d for d in weekly_grid(as_of - timedelta(days=13), as_of) if d > fc.TRAINING_END]
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     cfg, wf, weekly, _, _ = _vol_setup(con, recent)
@@ -1684,6 +1691,36 @@ def _vol(args: argparse.Namespace) -> int:
         )
     con.close()
     for line in vi.outlook_lines(as_of, wf.fits[fit_year].refit, windows):
+        print(line)
+    year_fit = wf.fits[fit_year]
+    model = vt.model_surface(
+        inputs.returns,
+        vm.garch_conditional_variance(inputs.returns, year_fit.garch),
+        {
+            w.calendar_days: (
+                int(rv.window_sessions([as_of], w.calendar_days, side="forward")[0]),
+                float(out[w.calendar_days].iloc[0][f"{w.published}:mean"]),
+            )
+            for w in windows
+        },
+        as_of,
+        cfg.trading_days_per_year,
+        np.random.default_rng(vt.SEED),
+    )
+    readings = {w.calendar_days: w.implied for w in windows}
+    if any(r is None for r in readings.values()):
+        print("Option-priced chances: an implied index is missing; not shown.")
+        lines = []
+    else:
+        option = vt.option_surface(
+            {d: r.value_pct for d, r in readings.items() if r is not None},
+            as_of,
+            stand_in=any(r is not None and r.stand_in for r in readings.values()),
+        )
+        lines = vt.grid_lines(model, option)
+        if args.level is not None:
+            lines += vt.level_lines(model, option, args.level, args.by)
+    for line in lines:
         print(line)
     return 0
 

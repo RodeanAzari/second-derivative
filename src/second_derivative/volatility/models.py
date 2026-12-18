@@ -118,6 +118,14 @@ def fit_garch(returns: pd.Series) -> GarchFit:
     )
 
 
+def garch_conditional_variance(returns: pd.Series, fit: GarchFit) -> pd.Series:
+    """Return each session's GARCH variance (daily, a fraction, not annualised): the forecast
+    for that day made after the previous close, filtered with the fixed parameters `fit`."""
+    fixed = _garch_model(returns).fix(fit.as_array())
+    vol = np.asarray(fixed.conditional_volatility, dtype="float64") / _PERCENT
+    return pd.Series(vol**2, index=returns.index, name="variance")
+
+
 def garch_window_variance(
     returns: pd.Series,
     fit: GarchFit,
