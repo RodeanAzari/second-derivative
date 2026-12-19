@@ -347,6 +347,28 @@ def test_sector_level_sees_each_close_the_next_evening_not_after_french_posts() 
         si.sector_level(con, CFG, date(1989, 12, 1))
 
 
+def test_sector_level_waits_for_the_weights_of_a_month_the_daily_file_runs_into() -> None:
+    frames = _frames()
+    for ind in INDUSTRIES:  # monthly files end in 1991-05; the daily file runs on
+        for name in (si.FIRMS, si.SIZE):
+            key = f"{name}:{ind}"
+            frames[key] = frames[key].loc[:"1991-05-01"]
+    con = _store(frames)
+    level = si.sector_level(con, CFG, date(1991, 6, 12))
+    assert level.index[-1] == pd.Timestamp("1991-05-31")  # June waits for June's weights
+
+
+def test_sector_level_still_refuses_a_month_missing_before_the_last_weights() -> None:
+    frames = _frames()
+    for ind in INDUSTRIES:
+        for name in (si.FIRMS, si.SIZE):
+            key = f"{name}:{ind}"
+            frames[key] = frames[key].drop(pd.Timestamp("1991-03-01"))
+    con = _store(frames)
+    with pytest.raises(DataError, match="no weights for month 1991-03"):
+        si.sector_level(con, CFG, date(1991, 6, 12))
+
+
 def _spec(spec_id: str) -> IndicatorSpec:
     return load_indicators(scopes=SECTOR)[spec_id]
 

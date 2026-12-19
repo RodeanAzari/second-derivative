@@ -58,6 +58,14 @@ def sector_level(con: duckdb.DuckDBPyConnection, cfg: SectorConfig, as_of: date)
     weights = hist.monthly_weights(
         _frame(con, FIRMS, cfg.industries, as_of), _frame(con, SIZE, cfg.industries, as_of)
     )
+    if weights.empty:
+        raise DataError(f"{cfg.id}: no industry weights as of {as_of}")
+    # French's daily file can run into a month its monthly firm and size files do not cover
+    # yet (the 2026-12 release had 2026-10-01 and 02 daily, monthly to 2026-09): those days
+    # are not usable until the month's weights are known. A gap before the last weighted
+    # month still raises in `sector_returns`.
+    next_month = weights.index.max() + pd.offsets.MonthBegin(1)
+    daily = daily.loc[daily.index < next_month]
     return hist.total_return_index(hist.sector_returns(daily, weights)).rename(cfg.id)
 
 
