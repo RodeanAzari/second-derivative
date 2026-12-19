@@ -394,7 +394,7 @@ One PR-sized step each (written 2026-12-17, before any 3d code; spec/20, `spec/d
 
 Not in 3d: web pages, alerts, rules and the weekly brief (phase 5); the touch chance on held option positions (§20.8: after the legal opinion, and options are an extension, §17.1); option chains (§0 decision 13).
 
-### Phase 4 work breakdown (proposed 2026-12-18; **awaiting the owner's approval**)
+### Phase 4 work breakdown (written 2026-12-18; **approved by the owner 2026-12-19**; decisions of step 0 in `spec/decisions.md`)
 Phase 4 is the one irreversible step: everything is frozen (`git tag frozen-v1`) and the holdout (US 2000-2026 and the 8 held-out markets) is opened once (§2 rule 3). Nothing here runs on holdout data until the owner approves this plan and, separately, the tag.
 
 | # | Step | Done when |
