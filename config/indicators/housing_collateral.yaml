@@ -8,7 +8,7 @@ source:
   series: HNOREMQ027S
   frequency: quarterly
   vintages: true
-  publication_lag_days: 165
+  publication_lag_days: 172
   history_start: '1945-10-01'
 transform:
   type: ratio

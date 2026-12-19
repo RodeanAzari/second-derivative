@@ -8,7 +8,7 @@ source:
   series: IPN32221S
   frequency: monthly
   vintages: true
-  publication_lag_days: 50
+  publication_lag_days: 137
   history_start: '1972-01-01'
 transform:
   type: yoy

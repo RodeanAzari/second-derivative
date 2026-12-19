@@ -8,7 +8,7 @@ source:
   series: HTRUCKSSAAR
   frequency: monthly
   vintages: true
-  publication_lag_days: 40
+  publication_lag_days: 42
   history_start: '1967-01-01'
 transform:
   type: distance_from_rolling_max

@@ -6,8 +6,12 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from second_derivative.errors import ConfigError, DataError
+from second_derivative.ingest.config import lag_floors
+from second_derivative.store import asof as asof_module
 from second_derivative.store import schema
 from second_derivative.store.asof import asof, write_observations
 from second_derivative.store.schema import connect, migrate
@@ -290,3 +294,168 @@ def test_proxy_lag_never_delays_a_value_published_sooner() -> None:
     out = asof(con, "fred:TEST", date(2000, 1, 3), proxy_lag_days=5)
     assert out["value"].tolist() == [1.0]
     assert out["available_at"].iloc[0] == pd.Timestamp("2000-01-03 18:00", tz="America/New_York")
+
+
+# --- lag floor (split lag rule, spec/decisions.md 2026-12-19) ----------------------------------
+
+NY = "America/New_York"
+
+
+@pytest.fixture
+def floor_93(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fred:TEST is read with a 93-day lag floor; every other series with none."""
+    monkeypatch.setattr(
+        asof_module, "lag_floor_days", lambda sid: 93 if sid == "fred:TEST" else None
+    )
+
+
+def test_lag_floor_delays_a_lag_dated_row_to_period_plus_floor(floor_93: None) -> None:
+    con = connect(":memory:")
+    # history dated by an old 50-day lag: 2000-01-01 + 50 days; + 93 days is 2000-04-03
+    write_observations(con, frame(obs("2000-01-01", "2000-02-20 18:00", 1.0)), NOW)
+    assert asof(con, "fred:TEST", date(2000, 4, 2)).empty
+    out = asof(con, "fred:TEST", date(2000, 4, 3))
+    assert out["value"].tolist() == [1.0]
+    assert out["available_at"].iloc[0] == pd.Timestamp("2000-04-03 18:00", tz=NY)
+    assert out["first_available_at"].iloc[0] == pd.Timestamp("2000-04-03 18:00", tz=NY)
+
+
+def test_lag_floor_cutoff_is_6pm_new_york_across_dst(floor_93: None) -> None:
+    # 2000-06-01 + 93 days = 2000-09-02 (EDT); 2000-10-01 + 93 = 2001-01-02 (EST)
+    con = connect(":memory:")
+    write_observations(
+        con,
+        frame(obs("2000-06-01", "2000-06-02 08:00", 1.0), obs("2000-10-01", "2000-10-02", 2.0)),
+        NOW,
+    )
+    assert asof(con, "fred:TEST", date(2000, 9, 1))["value"].tolist() == []
+    assert asof(con, "fred:TEST", date(2000, 9, 2))["value"].tolist() == [1.0]
+    assert asof(con, "fred:TEST", date(2001, 1, 1))["value"].tolist() == [1.0]
+    assert asof(con, "fred:TEST", date(2001, 1, 2))["value"].tolist() == [1.0, 2.0]
+
+
+def test_lag_floor_leaves_vintage_rows_and_later_rows_alone(floor_93: None) -> None:
+    con = connect(":memory:")
+    write_observations(
+        con,
+        frame(
+            obs("2000-01-01", "2000-02-07 08:30", 1.0, vintage="2000-02-07"),  # real release
+            obs("2000-02-01", "2000-06-01 18:00", 2.0),  # lag-dated, later than the floor
+        ),
+        NOW,
+    )
+    out = asof(con, "fred:TEST", date(2000, 6, 1))
+    assert out["value"].tolist() == [1.0, 2.0]
+    assert out["first_available_at"].tolist() == [
+        pd.Timestamp("2000-02-07 08:30", tz=NY),
+        pd.Timestamp("2000-06-01 18:00", tz=NY),
+    ]
+    assert asof(con, "fred:TEST", date(2000, 5, 31))["value"].tolist() == [1.0]
+
+
+def test_lag_floor_never_lets_old_history_override_a_later_revision(floor_93: None) -> None:
+    con = connect(":memory:")
+    write_observations(
+        con,
+        frame(
+            obs("2000-01-01", "2000-02-20 18:00", 1.0),  # lag-dated, floored to 2000-04-03
+            obs("2000-01-01", "2000-03-10 18:00", 2.0, vintage="2000-03-10"),  # revision
+        ),
+        NOW,
+    )
+    assert asof(con, "fred:TEST", date(2000, 3, 9)).empty
+    mid = asof(con, "fred:TEST", date(2000, 3, 10))
+    assert mid["value"].tolist() == [2.0]
+    assert mid["first_available_at"].iloc[0] == pd.Timestamp("2000-03-10 18:00", tz=NY)
+    late = asof(con, "fred:TEST", date(2000, 5, 1))
+    assert late["value"].tolist() == [2.0]
+    assert late["available_at"].iloc[0] == pd.Timestamp("2000-03-10 18:00", tz=NY)
+    assert late["vintage"].iloc[0] == pd.Timestamp("2000-03-10")
+
+
+def test_lag_floor_applies_only_to_its_series(
+    floor_93: None, revised_series: duckdb.DuckDBPyConnection
+) -> None:
+    out = asof(revised_series, "fred:OTHER", date(2020, 2, 7))
+    assert out["value"].tolist() == [99.0]
+
+
+def test_lag_floor_and_proxy_lag_cannot_be_combined(floor_93: None) -> None:
+    con = connect(":memory:")
+    with pytest.raises(DataError, match="cannot be combined"):
+        asof(con, "fred:TEST", date(2000, 1, 1), proxy_lag_days=1)
+
+
+def test_lag_floor_of_an_empty_series_keeps_the_shape(floor_93: None) -> None:
+    out = asof(connect(":memory:"), "fred:TEST", date(2000, 1, 1))
+    assert out.empty
+    assert list(out.columns) == ["value", "available_at", "first_available_at", "vintage"]
+
+
+@st.composite
+def _stored_rows(draw: st.DrawFn) -> pd.DataFrame:
+    rows = []
+    for period in draw(st.sets(st.integers(0, 40), min_size=1, max_size=6)):
+        day = pd.Timestamp("2000-01-01") + pd.Timedelta(days=period)
+        offsets = draw(st.lists(st.integers(0, 150), min_size=1, max_size=3, unique=True))
+        for offset in offsets:
+            vintage = draw(st.booleans())
+            published = day + pd.Timedelta(days=offset)
+            rows.append(
+                obs(
+                    str(day.date()),
+                    # lag-dated rows are stamped 18:00 New York, as `ingest.stamping` does
+                    f"{published.date()} {'08:30' if vintage else '18:00'}",
+                    draw(st.floats(-10, 10, allow_nan=False)),
+                    vintage=str(published.date()) if vintage else None,
+                )
+            )
+    return frame(*rows)
+
+
+@settings(max_examples=60, deadline=None)
+@given(rows=_stored_rows(), floor=st.integers(0, 120), day=st.integers(0, 200))
+def test_lag_floor_never_shows_anything_sooner_and_zero_floor_changes_nothing(
+    rows: pd.DataFrame, floor: int, day: int
+) -> None:
+    con = connect(":memory:")
+    write_observations(con, rows, NOW)
+    as_of = date(2000, 1, 1) + pd.Timedelta(days=day)
+    plain = asof(con, "fred:TEST", as_of)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(asof_module, "lag_floor_days", lambda _sid: floor)
+        floored = asof(con, "fred:TEST", as_of)
+        patch.setattr(asof_module, "lag_floor_days", lambda _sid: 0)
+        zero = asof(con, "fred:TEST", as_of)
+    assert set(floored.index) <= set(plain.index)
+    assert (floored["first_available_at"] >= plain.loc[floored.index, "first_available_at"]).all()
+    # `vintage` left out: the SQL path's arg_max skips NULL vintages and can report an older
+    # row's vintage; the floored path reports the vintage of the value returned. Nothing in the
+    # engine reads the column.
+    columns = ["value", "available_at", "first_available_at"]
+    pd.testing.assert_frame_equal(zero[columns], plain[columns])
+
+
+def test_lag_floor_days_reads_the_dataset_of_a_series(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(asof_module, "_configured_floors", lambda: {"fred:STATE_UR": 67})
+    assert asof_module.lag_floor_days("fred:STATE_UR:AKUR") == 67
+    assert asof_module.lag_floor_days("fred:STATE_UR") == 67
+    assert asof_module.lag_floor_days("fred:STATE_URX") is None
+    assert asof_module.lag_floor_days("fred") is None
+
+
+def test_lag_floors_lists_only_flagged_datasets(tmp_path: Path) -> None:
+    path = tmp_path / "lags.yaml"
+    path.write_text(
+        "datasets:\n"
+        "  - {source: fred, dataset: A, frequency: monthly, lag_days: 70, lag_floor: true,"
+        " note: x}\n"
+        "  - {source: fred, dataset: B, frequency: monthly, lag_days: 50, note: x}\n",
+        encoding="utf-8",
+    )
+    assert lag_floors(path) == {"fred:A": 70}
+
+
+def test_configured_lag_floors_load_from_the_repo_config() -> None:
+    floors = asof_module._configured_floors()
+    assert all(days > 0 for days in floors.values())

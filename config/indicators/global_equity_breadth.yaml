@@ -8,7 +8,7 @@ source:
   series: OECD_SHARE_PRICES:*
   frequency: monthly
   vintages: true
-  publication_lag_days: 45
+  publication_lag_days: 93
   history_start: '1950-01-01'
 transform:
   type: custom

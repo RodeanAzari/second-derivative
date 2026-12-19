@@ -4,6 +4,7 @@ Every value is stored with the time it became public (`available_at`). A revisio
 with a later `available_at`; nothing is updated in place (CLAUDE.md §2 rules 1-2, §5).
 """
 
+import functools
 from datetime import UTC, date, datetime
 
 import duckdb
@@ -12,6 +13,7 @@ import pandas as pd
 
 from second_derivative.conventions.calendar import NEW_YORK, asof_cutoff
 from second_derivative.errors import DataError
+from second_derivative.ingest.config import lag_floors
 
 INPUT_COLUMNS = ("series_id", "period_date", "available_at", "value", "vintage", "source")
 _KEY = ["series_id", "period_date", "available_at"]
@@ -148,6 +150,65 @@ _ASOF_PROXY_SQL = """
 """
 
 
+# Every stored row of one series up to the cutoff, for series read with a lag floor.
+_ROWS_SQL = """
+    SELECT period_date, value, available_at, vintage
+    FROM observations
+    WHERE series_id = ? AND available_at <= ?
+    ORDER BY period_date, available_at
+"""
+
+
+@functools.cache
+def _configured_floors() -> dict[str, int]:
+    return lag_floors()
+
+
+def lag_floor_days(series_id: str) -> int | None:
+    """Return the read-time lag floor of a series in days, None when its dataset has none.
+
+    From `config/publication_lags.yaml` (`lag_floor`); a series `source:dataset:member` belongs
+    to the dataset `source:dataset`.
+    """
+    parts = series_id.split(":")
+    return _configured_floors().get(":".join(parts[:2])) if len(parts) >= 2 else None
+
+
+def _floored(rows: pd.DataFrame, floor_days: int, cutoff: datetime) -> pd.DataFrame:
+    """Aggregate stored rows as `_ASOF_SQL` does, with the lag floor applied.
+
+    A row without a vintage counts from max(its stored time, 18:00 New York on period date +
+    `floor_days`); a row with a vintage from its stored time. The value is still the latest
+    stored row among those that count, so a floored row never overrides a later revision.
+    """
+    if rows.empty:
+        return rows.assign(first_available_at=rows["available_at"])
+    periods = pd.to_datetime(rows["period_date"])
+    stored = pd.to_datetime(rows["available_at"]).astype("datetime64[us]").to_numpy()
+    floor_at = (
+        pd.DatetimeIndex(periods + pd.Timedelta(days=floor_days, hours=18))
+        .tz_localize(NEW_YORK)
+        .tz_convert(UTC)
+        .tz_localize(None)
+        .astype("datetime64[us]")
+    )
+    lag_dated = rows["vintage"].isna().to_numpy()
+    effective = np.where(lag_dated, np.maximum(stored, floor_at.to_numpy()), stored)
+    counted = rows.assign(effective=effective).loc[effective <= np.datetime64(cutoff, "us")]
+    latest = counted.groupby("period_date", sort=True).tail(1).set_index("period_date")
+    return pd.DataFrame(
+        {
+            "period_date": latest.index,
+            "value": latest["value"].to_numpy(),
+            "available_at": latest["effective"].to_numpy(),
+            "first_available_at": counted.groupby("period_date", sort=True)["effective"]
+            .min()
+            .to_numpy(),
+            "vintage": latest["vintage"].to_numpy(),
+        }
+    )
+
+
 def asof(
     con: duckdb.DuckDBPyConnection,
     series_id: str,
@@ -166,11 +227,20 @@ def asof(
     each close; spec/decisions.md 2026-12-01). Each period's first-published value then counts
     from 18:00 on period date + the lag (if that is earlier than its real publication), and its
     times are reported that way; later revisions still count only from their own publication.
+
+    A series whose dataset has a lag floor (`lag_floor_days`) is read with it: a value dated by
+    a lag rather than a real vintage counts from no earlier than period date + the floor, and
+    `available_at` and `first_available_at` report the time it counts from.
     """
     if proxy_lag_days is not None and proxy_lag_days < 0:
         raise DataError("proxy_lag_days must be zero or more")
     cutoff = _to_naive_utc(asof_cutoff(as_of))
-    if proxy_lag_days is None:
+    floor_days = lag_floor_days(series_id)
+    if floor_days is not None and proxy_lag_days is not None:
+        raise DataError(f"{series_id}: a lag floor and a proxy lag cannot be combined")
+    if floor_days is not None:
+        frame = _floored(con.execute(_ROWS_SQL, [series_id, cutoff]).df(), floor_days, cutoff)
+    elif proxy_lag_days is None:
         frame = con.execute(_ASOF_SQL, [series_id, cutoff]).df()
     else:
         frame = con.execute(_ASOF_PROXY_SQL, [series_id, cutoff, proxy_lag_days, as_of]).df()

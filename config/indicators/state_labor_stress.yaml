@@ -8,7 +8,7 @@ source:
   series: STATE_UR:*
   frequency: monthly
   vintages: true
-  publication_lag_days: 50
+  publication_lag_days: 67
   history_start: '1976-01-01'
 transform:
   type: custom

@@ -52,6 +52,11 @@ class DatasetConfig(BaseModel):
     # periods before ALFRED coverage that ALFRED first holds later are then dated by that later
     # vintage, not treated as history published at the time (spec/decisions.md 2026-12-01).
     model_history: bool = False
+    # The lag also applies when reading: a stored row without a vintage (dated by a lag, not by a
+    # real release) counts from no earlier than 18:00 on period date + `lag_days`. Raising the
+    # lag of an append-only store this way moves rows stamped under an older, shorter lag
+    # without rewriting them (`store.asof`; spec/decisions.md 2026-12-19).
+    lag_floor: bool = False
 
     @property
     def release(self) -> Release:
@@ -93,3 +98,8 @@ def load_datasets(path: Path = DEFAULT_PATH) -> list[DatasetConfig]:
     if duplicates:
         raise ConfigError(f"{path}: datasets listed twice: {duplicates}")
     return datasets
+
+
+def lag_floors(path: Path = DEFAULT_PATH) -> dict[str, int]:
+    """Return `source:dataset` -> lag in days for every dataset with `lag_floor` set."""
+    return {f"{d.source}:{d.dataset}": d.lag_days for d in load_datasets(path) if d.lag_floor}
