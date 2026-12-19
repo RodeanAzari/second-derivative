@@ -12,6 +12,13 @@
 #
 # Lags err on the late side: a lag that is too short is look-ahead; one that is too long only
 # delays a value.
+#
+# `lag_floor: true` (split lag rule, spec/decisions.md 2026-12-19): the lag was raised to the
+# 90th percentile of the first-release delays seen in ALFRED vintages (the largest member's, for
+# a panel; for model indices, periods after the first vintage only), and it also applies when
+# reading: rows already stored under the older, shorter lag count from no earlier than period
+# date + lag_days (`store.asof`), so the append-only store is not rewritten. Daily market series
+# keep their lag (public at the source's close).
 
 datasets:
   # --- FRED / ALFRED ---------------------------------------------------------------------------
@@ -35,52 +42,52 @@ datasets:
   - {source: fred, dataset: SAHMREALTIME, frequency: monthly, lag_days: 40, note: "computed from the employment report"}
   - {source: fred, dataset: IC4WSA, frequency: weekly, lag_days: 5, note: "week ending Saturday, released the next Thursday"}
   - {source: fred, dataset: CCSA, frequency: weekly, lag_days: 12, note: "week ending Saturday, released the Thursday after next"}
-  - {source: fred, dataset: NFCI, model_history: true, frequency: weekly, lag_days: 5, note: "week ending Friday, released the next Wednesday; re-estimated weekly (lookahead_risk)"}
+  - {source: fred, dataset: NFCI, model_history: true, frequency: weekly, lag_days: 6, lag_floor: true, note: "week ending Friday, released the next Wednesday; re-estimated weekly (lookahead_risk)"}
   - {source: fred, dataset: USREC, frequency: monthly, lag_days: 640, note: "NBER dates, announced 4-21 months late; labels only, never a feature"}
   # Discovery markets only (config/markets.yaml): held-out markets are never ingested before the
   # frozen test (spec/10 §10c.3). OECD MEI share-price index, monthly average, out with the MEI
   # release about six weeks after the month.
-  - {source: fred, dataset: SPASTT01AUM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Australia (discovery market)"}
-  - {source: fred, dataset: SPASTT01BEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Belgium (discovery market)"}
-  - {source: fred, dataset: SPASTT01DEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Germany (discovery market)"}
-  - {source: fred, dataset: SPASTT01ESM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Spain (discovery market)"}
-  - {source: fred, dataset: SPASTT01GBM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, United Kingdom (discovery market)"}
-  - {source: fred, dataset: SPASTT01JPM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Japan (discovery market)"}
-  - {source: fred, dataset: SPASTT01SEM661N, frequency: monthly, lag_days: 50, note: "OECD MEI share prices, Sweden (discovery market)"}
+  - {source: fred, dataset: SPASTT01AUM661N, frequency: monthly, lag_days: 70, lag_floor: true, note: "OECD MEI share prices, Australia (discovery market)"}
+  - {source: fred, dataset: SPASTT01BEM661N, frequency: monthly, lag_days: 72, lag_floor: true, note: "OECD MEI share prices, Belgium (discovery market)"}
+  - {source: fred, dataset: SPASTT01DEM661N, frequency: monthly, lag_days: 65, lag_floor: true, note: "OECD MEI share prices, Germany (discovery market)"}
+  - {source: fred, dataset: SPASTT01ESM661N, frequency: monthly, lag_days: 65, lag_floor: true, note: "OECD MEI share prices, Spain (discovery market)"}
+  - {source: fred, dataset: SPASTT01GBM661N, frequency: monthly, lag_days: 70, lag_floor: true, note: "OECD MEI share prices, United Kingdom (discovery market)"}
+  - {source: fred, dataset: SPASTT01JPM661N, frequency: monthly, lag_days: 70, lag_floor: true, note: "OECD MEI share prices, Japan (discovery market)"}
+  - {source: fred, dataset: SPASTT01SEM661N, frequency: monthly, lag_days: 70, lag_floor: true, note: "OECD MEI share prices, Sweden (discovery market)"}
   # Discovery markets' rates and inflation for the international versions of US indicators
   # (config/international.yaml; spec/10 §10c.3). OECD MEI, monthly; same 50-day lag as the share
   # prices. Australia's CPI is quarterly and Japan's 3-month rate starts in 2002: not used.
-  - {source: fred, dataset: IRLTLT01AUM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Australia (discovery market)"}
-  - {source: fred, dataset: IRLTLT01BEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Belgium (discovery market)"}
-  - {source: fred, dataset: IRLTLT01DEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Germany (discovery market)"}
-  - {source: fred, dataset: IRLTLT01ESM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Spain (discovery market)"}
-  - {source: fred, dataset: IRLTLT01GBM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, United Kingdom (discovery market)"}
-  - {source: fred, dataset: IRLTLT01JPM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Japan (discovery market)"}
-  - {source: fred, dataset: IRLTLT01SEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 10-year government bond yield, Sweden (discovery market)"}
-  - {source: fred, dataset: IR3TIB01AUM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Australia (discovery market)"}
-  - {source: fred, dataset: IR3TIB01BEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Belgium (discovery market)"}
-  - {source: fred, dataset: IR3TIB01DEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Germany (discovery market)"}
-  - {source: fred, dataset: IR3TIB01ESM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Spain (discovery market)"}
-  - {source: fred, dataset: IR3TIB01GBM156N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI 3-month interbank rate, United Kingdom (discovery market); no new value for 9 months by 2026-11-26 (OECD MEI)"}
-  - {source: fred, dataset: IR3TIB01SEM156N, frequency: monthly, lag_days: 50, note: "OECD MEI 3-month interbank rate, Sweden (discovery market)"}
-  - {source: fred, dataset: CPALTT01BEM659N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Belgium (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01BEM657N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Belgium (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01DEM659N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Germany (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01DEM657N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Germany (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01ESM659N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Spain (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01ESM657N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Spain (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01GBM659N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, United Kingdom (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01GBM657N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, United Kingdom (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01JPM659N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Japan (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01JPM657N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Japan (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01SEM659N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the same month a year earlier, Sweden (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
-  - {source: fred, dataset: CPALTT01SEM657N, frequency: monthly, releases: ended, lag_days: 50, note: "OECD MEI CPI, growth on the previous month, Sweden (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: IRLTLT01AUM156N, frequency: monthly, lag_days: 70, lag_floor: true, note: "OECD MEI 10-year government bond yield, Australia (discovery market)"}
+  - {source: fred, dataset: IRLTLT01BEM156N, frequency: monthly, lag_days: 70, lag_floor: true, note: "OECD MEI 10-year government bond yield, Belgium (discovery market)"}
+  - {source: fred, dataset: IRLTLT01DEM156N, frequency: monthly, lag_days: 71, lag_floor: true, note: "OECD MEI 10-year government bond yield, Germany (discovery market)"}
+  - {source: fred, dataset: IRLTLT01ESM156N, frequency: monthly, lag_days: 72, lag_floor: true, note: "OECD MEI 10-year government bond yield, Spain (discovery market)"}
+  - {source: fred, dataset: IRLTLT01GBM156N, frequency: monthly, lag_days: 73, lag_floor: true, note: "OECD MEI 10-year government bond yield, United Kingdom (discovery market)"}
+  - {source: fred, dataset: IRLTLT01JPM156N, frequency: monthly, lag_days: 92, lag_floor: true, note: "OECD MEI 10-year government bond yield, Japan (discovery market)"}
+  - {source: fred, dataset: IRLTLT01SEM156N, frequency: monthly, lag_days: 71, lag_floor: true, note: "OECD MEI 10-year government bond yield, Sweden (discovery market)"}
+  - {source: fred, dataset: IR3TIB01AUM156N, frequency: monthly, lag_days: 68, lag_floor: true, note: "OECD MEI 3-month interbank rate, Australia (discovery market)"}
+  - {source: fred, dataset: IR3TIB01BEM156N, frequency: monthly, lag_days: 64, lag_floor: true, note: "OECD MEI 3-month interbank rate, Belgium (discovery market)"}
+  - {source: fred, dataset: IR3TIB01DEM156N, frequency: monthly, lag_days: 65, lag_floor: true, note: "OECD MEI 3-month interbank rate, Germany (discovery market)"}
+  - {source: fred, dataset: IR3TIB01ESM156N, frequency: monthly, lag_days: 64, lag_floor: true, note: "OECD MEI 3-month interbank rate, Spain (discovery market)"}
+  - {source: fred, dataset: IR3TIB01GBM156N, frequency: monthly, releases: ended, lag_days: 72, lag_floor: true, note: "OECD MEI 3-month interbank rate, United Kingdom (discovery market); no new value for 9 months by 2026-11-26 (OECD MEI)"}
+  - {source: fred, dataset: IR3TIB01SEM156N, frequency: monthly, lag_days: 71, lag_floor: true, note: "OECD MEI 3-month interbank rate, Sweden (discovery market)"}
+  - {source: fred, dataset: CPALTT01BEM659N, frequency: monthly, releases: ended, lag_days: 71, lag_floor: true, note: "OECD MEI CPI, growth on the same month a year earlier, Belgium (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01BEM657N, frequency: monthly, releases: ended, lag_days: 71, lag_floor: true, note: "OECD MEI CPI, growth on the previous month, Belgium (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01DEM659N, frequency: monthly, releases: ended, lag_days: 92, lag_floor: true, note: "OECD MEI CPI, growth on the same month a year earlier, Germany (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01DEM657N, frequency: monthly, releases: ended, lag_days: 92, lag_floor: true, note: "OECD MEI CPI, growth on the previous month, Germany (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01ESM659N, frequency: monthly, releases: ended, lag_days: 82, lag_floor: true, note: "OECD MEI CPI, growth on the same month a year earlier, Spain (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01ESM657N, frequency: monthly, releases: ended, lag_days: 94, lag_floor: true, note: "OECD MEI CPI, growth on the previous month, Spain (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01GBM659N, frequency: monthly, releases: ended, lag_days: 93, lag_floor: true, note: "OECD MEI CPI, growth on the same month a year earlier, United Kingdom (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01GBM657N, frequency: monthly, releases: ended, lag_days: 94, lag_floor: true, note: "OECD MEI CPI, growth on the previous month, United Kingdom (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01JPM659N, frequency: monthly, releases: ended, lag_days: 94, lag_floor: true, note: "OECD MEI CPI, growth on the same month a year earlier, Japan (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01JPM657N, frequency: monthly, releases: ended, lag_days: 101, lag_floor: true, note: "OECD MEI CPI, growth on the previous month, Japan (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01SEM659N, frequency: monthly, releases: ended, lag_days: 93, lag_floor: true, note: "OECD MEI CPI, growth on the same month a year earlier, Sweden (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
+  - {source: fred, dataset: CPALTT01SEM657N, frequency: monthly, releases: ended, lag_days: 94, lag_floor: true, note: "OECD MEI CPI, growth on the previous month, Sweden (discovery market); OECD MEI series no longer updated on FRED (2026-11-26 health check: 1.5 to 4.5 years old)"}
 
   # --- Wave 1, batch 1 candidates (pre-registered 2026-11-22) ---------------------------------
   - {source: fred, dataset: UEMPLT5, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
   - {source: fred, dataset: LNS12032194, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
   - {source: fred, dataset: AWOTMAN, frequency: monthly, lag_days: 40, note: "BLS employment report, first Friday of the next month"}
-  - {source: fred, dataset: HTRUCKSSAAR, frequency: monthly, lag_days: 40, note: "BEA motor vehicle sales, early in the next month"}
+  - {source: fred, dataset: HTRUCKSSAAR, frequency: monthly, lag_days: 42, lag_floor: true, note: "BEA motor vehicle sales, early in the next month"}
   - {source: fred, dataset: A011RL1Q225SBEA, frequency: quarterly, lag_days: 125, note: "advance GDP about 30 days after the quarter ends; vintages only from 2014"}
   - {source: fred, dataset: DEXJPUS, frequency: daily, releases: weekly, lag_days: 10, note: "H.10 posts each week's daily rates the following Monday"}
   - {source: fred, dataset: CFNAIMA3, model_history: true, frequency: monthly, lag_days: 60, note: "Chicago Fed, about 3-4 weeks after the month ends; re-estimated (lookahead_risk)"}
@@ -90,8 +97,8 @@ datasets:
   - {source: fred, dataset: CPN3M, frequency: monthly, lag_days: 35, note: "90-day AA nonfinancial commercial paper, monthly average, from 1997"}
   - {source: fred, dataset: RECPROUSM156N, model_history: true, frequency: monthly, lag_days: 95, note: "Chauvet-Piger smoothed recession probability, posted after the month's four coincident series; re-estimated (lookahead_risk)"}
   - {source: fred, dataset: IURSA, frequency: weekly, lag_days: 12, note: "insured unemployment rate, week ending Saturday, released the Thursday after next"}
-  - {source: fred, dataset: BOGZ1FL664090005Q, frequency: quarterly, lag_days: 165, note: "Z.1 broker-dealer total financial assets, about 10 weeks after the quarter"}
-  - {source: fred, dataset: BOGZ1FL664190005Q, frequency: quarterly, lag_days: 165, note: "Z.1 broker-dealer total liabilities, about 10 weeks after the quarter"}
+  - {source: fred, dataset: BOGZ1FL664090005Q, frequency: quarterly, lag_days: 172, lag_floor: true, note: "Z.1 broker-dealer total financial assets, about 10 weeks after the quarter"}
+  - {source: fred, dataset: BOGZ1FL664190005Q, frequency: quarterly, lag_days: 172, lag_floor: true, note: "Z.1 broker-dealer total liabilities, about 10 weeks after the quarter"}
   - {source: fred, dataset: PNFI, frequency: quarterly, lag_days: 125, note: "BEA advance GDP release, about a month after the quarter"}
   - {source: fred, dataset: GDP, frequency: quarterly, lag_days: 125, note: "BEA advance GDP release, about a month after the quarter"}
   - {source: fred, dataset: TOTBKCR, frequency: weekly, lag_days: 10, note: "Fed H.8, week ending Wednesday, released the Friday after next"}
@@ -147,12 +154,12 @@ datasets:
 
   # --- Wave 1, batch 5 ------------------------------------------------------------------------
   - {source: fred, dataset: UNRATE, frequency: monthly, lag_days: 40, note: "BLS Employment Situation, first Friday of the next month"}
-  - {source: fred, dataset: JTSJOL, frequency: monthly, lag_days: 70, note: "BLS JOLTS job openings, about 5 weeks after the month ends"}
+  - {source: fred, dataset: JTSJOL, frequency: monthly, lag_days: 73, lag_floor: true, note: "BLS JOLTS job openings, about 5 weeks after the month ends"}
   - {source: fred, dataset: CLF16OV, frequency: monthly, lag_days: 40, note: "civilian labour force, Employment Situation"}
   - {source: fred, dataset: CEFDFSA066MSFRBPHI, frequency: monthly, lag_days: 25, note: "Philadelphia Fed manufacturing survey: future capital expenditures, third Thursday of the month"}
   - {source: fred, dataset: GAFDFSA066MSFRBPHI, frequency: monthly, lag_days: 25, note: "Philadelphia Fed manufacturing survey: future general activity, third Thursday of the month"}
   - {source: fred, dataset: IPG2211S, frequency: monthly, lag_days: 50, note: "Fed G.17: electric power generation, transmission and distribution, mid next month"}
-  - {source: fred, dataset: HNOREMQ027S, frequency: quarterly, lag_days: 165, note: "Z.1 household real estate at market value, about 10 weeks after the quarter"}
+  - {source: fred, dataset: HNOREMQ027S, frequency: quarterly, lag_days: 172, lag_floor: true, note: "Z.1 household real estate at market value, about 10 weeks after the quarter"}
   - {source: fred, dataset: DSPI, frequency: monthly, lag_days: 60, note: "BEA disposable personal income (SAAR), end of the next month"}
   - {source: philly_fed, dataset: anxious_index, frequency: quarterly, lag_days: 50, note: "SPF probability of a fall in real GDP next quarter; stored under the survey quarter, published mid second month"}
   - {source: goyal, dataset: ndrbl, frequency: monthly, releases: annual, lag_days: 40, note: "durables new orders/shipments (Jones-Tuzel), Census M3 about 5 weeks after the month; file updated yearly"}
@@ -165,11 +172,11 @@ datasets:
   - {source: fed_fci, dataset: fci_g_1yr, frequency: monthly, lag_days: 30, note: "Fed FCI-G, one-year lookback; dated month-end, posted the next month"}
 
   # --- Wave 1, batch 6 ------------------------------------------------------------------------
-  - {source: fred, dataset: STATE_PHCI, model_history: true, frequency: monthly, lag_days: 35, note: "Philadelphia Fed state coincident indexes (model-based, revised), 1979-; about 4 weeks after the month", members: [ALPHCI, AKPHCI, AZPHCI, ARPHCI, CAPHCI, COPHCI, CTPHCI, DEPHCI, FLPHCI, GAPHCI, HIPHCI, IDPHCI, ILPHCI, INPHCI, IAPHCI, KSPHCI, KYPHCI, LAPHCI, MEPHCI, MDPHCI, MAPHCI, MIPHCI, MNPHCI, MSPHCI, MOPHCI, MTPHCI, NEPHCI, NVPHCI, NHPHCI, NJPHCI, NMPHCI, NYPHCI, NCPHCI, NDPHCI, OHPHCI, OKPHCI, ORPHCI, PAPHCI, RIPHCI, SCPHCI, SDPHCI, TNPHCI, TXPHCI, UTPHCI, VTPHCI, VAPHCI, WAPHCI, WVPHCI, WIPHCI, WYPHCI]}
-  - {source: fred, dataset: STATE_UR, frequency: monthly, lag_days: 50, note: "BLS LAUS state unemployment rates, 1976-; about 2.5 weeks after the national release", members: [ALUR, AKUR, AZUR, ARUR, CAUR, COUR, CTUR, DEUR, FLUR, GAUR, HIUR, IDUR, ILUR, INUR, IAUR, KSUR, KYUR, LAUR, MEUR, MDUR, MAUR, MIUR, MNUR, MSUR, MOUR, MTUR, NEUR, NVUR, NHUR, NJUR, NMUR, NYUR, NCUR, NDUR, OHUR, OKUR, ORUR, PAUR, RIUR, SCUR, SDUR, TNUR, TXUR, UTUR, VTUR, VAUR, WAUR, WVUR, WIUR, WYUR]}
-  - {source: fred, dataset: OECD_SHARE_PRICES, frequency: monthly, lag_days: 45, note: "OECD MEI share price indexes (monthly averages) for 28 non-US markets, 1950s- for most", members: [SPASTT01AUM661N, SPASTT01ATM661N, SPASTT01BEM661N, SPASTT01CAM661N, SPASTT01DKM661N, SPASTT01FIM661N, SPASTT01FRM661N, SPASTT01DEM661N, SPASTT01GRM661N, SPASTT01IEM661N, SPASTT01ITM661N, SPASTT01JPM661N, SPASTT01KRM661N, SPASTT01LUM661N, SPASTT01NLM661N, SPASTT01NZM661N, SPASTT01NOM661N, SPASTT01PTM661N, SPASTT01ESM661N, SPASTT01SEM661N, SPASTT01CHM661N, SPASTT01GBM661N, SPASTT01ZAM661N, SPASTT01INM661N, SPASTT01MXM661N, SPASTT01BRM661N, SPASTT01ILM661N, SPASTT01TRM661N]}
+  - {source: fred, dataset: STATE_PHCI, model_history: true, frequency: monthly, lag_days: 75, lag_floor: true, note: "Philadelphia Fed state coincident indexes (model-based, revised), 1979-; about 4 weeks after the month", members: [ALPHCI, AKPHCI, AZPHCI, ARPHCI, CAPHCI, COPHCI, CTPHCI, DEPHCI, FLPHCI, GAPHCI, HIPHCI, IDPHCI, ILPHCI, INPHCI, IAPHCI, KSPHCI, KYPHCI, LAPHCI, MEPHCI, MDPHCI, MAPHCI, MIPHCI, MNPHCI, MSPHCI, MOPHCI, MTPHCI, NEPHCI, NVPHCI, NHPHCI, NJPHCI, NMPHCI, NYPHCI, NCPHCI, NDPHCI, OHPHCI, OKPHCI, ORPHCI, PAPHCI, RIPHCI, SCPHCI, SDPHCI, TNPHCI, TXPHCI, UTPHCI, VTPHCI, VAPHCI, WAPHCI, WVPHCI, WIPHCI, WYPHCI]}
+  - {source: fred, dataset: STATE_UR, frequency: monthly, lag_days: 67, lag_floor: true, note: "BLS LAUS state unemployment rates, 1976-; about 2.5 weeks after the national release", members: [ALUR, AKUR, AZUR, ARUR, CAUR, COUR, CTUR, DEUR, FLUR, GAUR, HIUR, IDUR, ILUR, INUR, IAUR, KSUR, KYUR, LAUR, MEUR, MDUR, MAUR, MIUR, MNUR, MSUR, MOUR, MTUR, NEUR, NVUR, NHUR, NJUR, NMUR, NYUR, NCUR, NDUR, OHUR, OKUR, ORUR, PAUR, RIUR, SCUR, SDUR, TNUR, TXUR, UTUR, VTUR, VAUR, WAUR, WVUR, WIUR, WYUR]}
+  - {source: fred, dataset: OECD_SHARE_PRICES, frequency: monthly, lag_days: 93, lag_floor: true, note: "OECD MEI share price indexes (monthly averages) for 28 non-US markets, 1950s- for most", members: [SPASTT01AUM661N, SPASTT01ATM661N, SPASTT01BEM661N, SPASTT01CAM661N, SPASTT01DKM661N, SPASTT01FIM661N, SPASTT01FRM661N, SPASTT01DEM661N, SPASTT01GRM661N, SPASTT01IEM661N, SPASTT01ITM661N, SPASTT01JPM661N, SPASTT01KRM661N, SPASTT01LUM661N, SPASTT01NLM661N, SPASTT01NZM661N, SPASTT01NOM661N, SPASTT01PTM661N, SPASTT01ESM661N, SPASTT01SEM661N, SPASTT01CHM661N, SPASTT01GBM661N, SPASTT01ZAM661N, SPASTT01INM661N, SPASTT01MXM661N, SPASTT01BRM661N, SPASTT01ILM661N, SPASTT01TRM661N]}
   - {source: fred, dataset: WPU081, frequency: monthly, lag_days: 45, note: "PPI lumber, mid next month"}
-  - {source: fred, dataset: IPN32221S, frequency: monthly, lag_days: 50, note: "Fed G.17: paperboard containers, mid next month"}
+  - {source: fred, dataset: IPN32221S, frequency: monthly, lag_days: 137, lag_floor: true, note: "Fed G.17: paperboard containers, mid next month"}
   - {source: frbsf, dataset: mps, frequency: monthly, releases: ended, lag_days: 5, note: "Bauer-Swanson monetary policy surprise summed by month, 1988-2023 (the authors' 2023 update; not maintained live)"}
   - {source: worldbank, dataset: gold, frequency: monthly, lag_days: 10, note: "Pink Sheet gold, monthly average $/oz, 1960-; posted early the next month"}
   - {source: eia, dataset: distillate_supplied, frequency: monthly, lag_days: 60, note: "EIA Petroleum Supply Monthly: distillate product supplied, 1945-; about 2 months after the month"}
@@ -196,7 +203,7 @@ datasets:
   - {source: fred, dataset: MORTGAGE30US, frequency: weekly, lag_days: 1, note: "Freddie Mac PMMS, released Thursday and dated that Thursday"}
   - {source: fred, dataset: HOUST, frequency: monthly, lag_days: 50, note: "Census new residential construction, about the 17th of the next month"}
   - {source: fred, dataset: MSACSR, frequency: monthly, lag_days: 60, note: "Census new residential sales, about the 25th of the next month"}
-  - {source: fred, dataset: BOGZ1FL075035503Q, frequency: quarterly, lag_days: 165, note: "Z.1 commercial real estate price index, about 10 weeks after the quarter; history revised (vintages from 2019)"}
+  - {source: fred, dataset: BOGZ1FL075035503Q, frequency: quarterly, lag_days: 173, lag_floor: true, note: "Z.1 commercial real estate price index, about 10 weeks after the quarter; history revised (vintages from 2019)"}
   - {source: worldbank, dataset: copper, frequency: monthly, lag_days: 10, note: "Pink Sheet copper, monthly average $/mt, 1960-; posted early the next month"}
   - {source: eia, dataset: crude_stocks, frequency: weekly, lag_days: 7, note: "EIA weekly US crude stocks excluding SPR (WCESTUS1), week ending Friday, out the next Wednesday; 1982-08-"}
 

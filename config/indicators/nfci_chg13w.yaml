@@ -8,7 +8,7 @@ source:
   series: NFCI
   frequency: weekly
   vintages: true
-  publication_lag_days: 5
+  publication_lag_days: 6
   history_start: '1971-01-08'
 transform:
   type: change

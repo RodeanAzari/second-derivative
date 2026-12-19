@@ -8,7 +8,7 @@ source:
   series: STATE_PHCI:*
   frequency: monthly
   vintages: true
-  publication_lag_days: 35
+  publication_lag_days: 75
   history_start: '1979-01-01'
 transform:
   type: custom
