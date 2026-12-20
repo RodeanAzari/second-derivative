@@ -295,6 +295,19 @@ class WalkForward:
     fits: Mapping[int, YearFit]
 
 
+def window_targets(
+    returns: pd.Series, sessions: pd.DatetimeIndex, cfg: VolatilityConfig
+) -> dict[int, pd.Series]:
+    """Return, per window, the realised close-to-close variance over the window after each
+    session (annualised; NaN where the window passes the last return)."""
+    c2c = _squared(returns)
+    return {
+        d: rv.window_variance(c2c, sessions, d, side="forward",
+                              trading_days_per_year=cfg.trading_days_per_year)
+        for d in cfg.windows_calendar_days
+    }  # fmt: skip
+
+
 def walk_forward(
     inputs: Inputs,
     cfg: VolatilityConfig,
@@ -308,12 +321,7 @@ def walk_forward(
     January 1 of Y: sessions whose target window ended before that day. Targets come from
     `inputs.returns`, which must end by `inputs.data_end`.
     """
-    year = cfg.trading_days_per_year
-    c2c = _squared(inputs.returns)
-    targets = {
-        d: rv.window_variance(c2c, sessions, d, side="forward", trading_days_per_year=year)
-        for d in cfg.windows_calendar_days
-    }
+    targets = window_targets(inputs.returns, sessions, cfg)
     panels = {d: features(inputs, sessions, d, cfg) for d in cfg.windows_calendar_days}
     log_target = {d: np.log(t) for d, t in targets.items()}
     done: dict[int, list[pd.DataFrame]] = {d: [] for d in cfg.windows_calendar_days}

@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from second_derivative.conventions.calendar import trading_days
+from second_derivative.errors import ValidationError
 from second_derivative.volatility import evaluate as ev
 from second_derivative.volatility import forecast as fc
 from second_derivative.volatility import gate as vg
@@ -256,3 +257,50 @@ def test_misses_are_ranked_by_absolute_error_and_events_split() -> None:
     table = vg.condition_table(frame, "vol_implied", ["vol_implied"], events)
     rows_by = dict(zip(table["condition"], table["rows"], strict=True))
     assert rows_by["with a scheduled event"] == int((events > 0).sum())
+
+
+# Holdout parameters (phase 4): the defaults above are the training gate; these move it.
+
+
+def test_benchmark_tests_can_ignore_a_rung_without_forecasts() -> None:
+    frame = _controlled(0.2)
+    frame["vol_har_iv_x:mean"] = np.nan  # no Correction Risk input after 1999
+    with pytest.raises(ValidationError, match="no rows"):
+        vg.benchmark_tests({30: frame}, {30: "vol_implied"})
+    models = ("vol_implied", "vol_ewma", "vol_garch")
+    dm = vg.benchmark_tests({30: frame}, {30: "vol_implied"}, models)
+    assert dm["against"].tolist() == ["vol_ewma", "vol_garch"]
+    full = _controlled(0.2)
+    expected = vg.benchmark_tests({30: full}, {30: "vol_implied"})
+    pd.testing.assert_frame_equal(dm, expected)  # same rows: only the NaN column differs
+
+
+def test_range_hits_and_coverage_count_from_the_given_start() -> None:
+    frame = _controlled(0.2)
+    start = pd.Timestamp("1996-01-01")
+    hits = vg.range_hits(frame, "vol_implied", 30, start)
+    assert hits.index.min() >= start
+    rows = frame.loc[frame.index >= start]
+    assert len(hits) == len(ev.non_overlapping(pd.DatetimeIndex(rows.index), 30))
+    cov = vg.coverage_tests({30: frame}, {30: "vol_implied"}, start)
+    assert set(cov["n"]) == {len(hits)}
+
+
+def test_grade_stability_uses_the_given_periods() -> None:
+    frame = _controlled(0.2)
+    frame["vol_har:mean"] = frame["vol_implied:mean"] * 1.5  # worse than implied everywhere
+    better = frame.index < pd.Timestamp("1993-01-01")
+    frame.loc[better, "vol_har:mean"] = frame.loc[better, "target"]
+    passing = pd.DataFrame({"window": [30, 30], "p": [0.5, 0.5]})
+    one = [(pd.Timestamp("1990-01-01"), pd.Timestamp("1993-01-01"))]
+    assert vg.grade(frame, "vol_har", 30, passing, one).s == 1.0
+    assert vg.grade(frame, "vol_har", 30, passing).s == 0.0
+
+
+def test_grading_dates_follow_the_given_window() -> None:
+    sessions = pd.DatetimeIndex(trading_days(date(2000, 1, 3), date(2027, 1, 8))).as_unit("s")
+    dates = vg.grading_dates(sessions, date(2027, 1, 8), pd.Timestamp("2000-01-01"))
+    assert (dates.day_of_week == 4).all()
+    assert dates.min() < pd.Timestamp("2000-01-14")
+    assert (dates + pd.Timedelta(days=93)).max() <= pd.Timestamp("2027-01-08")
+    assert (dates + pd.Timedelta(days=100)).max() > pd.Timestamp("2027-01-08")

@@ -8,8 +8,9 @@ Each component runs the studies of its phase gate on a `Window`: the dry run on 
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
+import duckdb
 import numpy as np
 import pandas as pd
 
@@ -19,12 +20,24 @@ from second_derivative.backtest import gate_report as gr
 from second_derivative.backtest import scores_report as sr
 from second_derivative.backtest.scorecards import score_labels
 from second_derivative.backtest.window import Window
+from second_derivative.conventions.calendar import trading_days, weekly_grid
+from second_derivative.errors import ValidationError
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.scores.config import CategoryTable, ScoresConfig
 from second_derivative.store.schema import connect
+from second_derivative.volatility import daily as vd
+from second_derivative.volatility import forecast as fc
+from second_derivative.volatility import gate as vg
+from second_derivative.volatility.config import VolatilityConfig
 
 GATE_SEED = 20261120  # the phase-1 gate's bootstrap seed (`cli.BASELINES_SEED`)
+# The volatility dry run uses the fit made on 1995-01-01 on 1995-1999: implied volatility
+# starts in 1990, so a 1975 fit has nothing to fit (spec/decisions.md 2026-12-20).
+VOL_DRY_RUN_REFIT_YEAR = 1995
+# Letters from the Accuracy Score alone (§10c.7 cut-offs); the event-count and Monte Carlo
+# conditions of A and B are defined for indicators only.
+LETTER_CUTS = ((70.0, "A"), (50.0, "B"), (25.0, "C"))
 
 
 @dataclass(frozen=True)
@@ -151,4 +164,136 @@ def market_scores_report(
                 *gr.gate_table(cards),
             ]
     lines += ["", "## Recession Risk, Bottoming and Rebound", "", *_forecast_rows(ms.scores)]
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class Volatility:
+    """The volatility component: the training-selected rung of each window, frozen at the fit
+    of `refit_year`, forecast every session from 1 January of that year to `end`, against the
+    step-7 benchmarks, its 80% range coverage, its grade and the level calculator."""
+
+    refit_year: int
+    end: date
+    published: dict[int, str]
+    targets: dict[int, int]  # sessions whose target window closed by `end`, per window
+    dm: pd.DataFrame
+    coverage: pd.DataFrame
+    grades: dict[int, vg.Grade]
+    cells: pd.DataFrame
+    calculator_dates: int
+
+
+def decades(first_year: int, end: date) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """Return [start, stop) periods of ten calendar years from `first_year`, the last cut at
+    the day after `end` (the stability periods S of the volatility grade, spec/20)."""
+    stop = pd.Timestamp(end) + pd.Timedelta(days=1)
+    out = []
+    for year in range(first_year, end.year + 1, 10):
+        out.append((pd.Timestamp(year, 1, 1), min(pd.Timestamp(year + 10, 1, 1), stop)))
+    return out
+
+
+def letter(accuracy: float) -> str:
+    """Return the grade letter of an Accuracy Score (0-100)."""
+    return next((g for cut, g in LETTER_CUTS if accuracy >= cut), "U")
+
+
+def volatility(
+    con: duckdb.DuckDBPyConnection,
+    cfg: VolatilityConfig,
+    wf: fc.WalkForward,
+    refit_year: int,
+    end: date,
+) -> Volatility:
+    """Return the volatility component. `wf` is the training walk-forward (its selection picks
+    each window's rung; its fit of `refit_year` is frozen). Weekly inputs come from the live
+    path (`fc.mood_only_weekly`: market mood, no Correction Risk or regime), as after 1999."""
+    if refit_year not in wf.fits:
+        raise ValidationError(f"the walk-forward has no fit made on {refit_year}-01-01")
+    fit = wf.fits[refit_year]
+    published = {d: c.published for d, c in vd.frozen_from(wf, cfg).chosen.items()}
+    start = pd.Timestamp(refit_year, 1, 1)
+    sessions = pd.DatetimeIndex(trading_days(start.date(), end)).as_unit("s")
+    weekly = fc.mood_only_weekly(con, weekly_grid(date(refit_year - 1, 1, 1), end))
+    inputs = fc.load_inputs(con, end, weekly, sessions)
+    forecasts = fc.predict(fit, inputs, sessions, cfg)
+    targets = fc.window_targets(inputs.returns, sessions, cfg)
+    for d, frame in forecasts.items():
+        frame["target"] = targets[d].reindex(sessions).to_numpy()
+    # Only the models the tests compare: other rungs may lack inputs after 1999.
+    models = tuple(sorted({*published.values(), *vg.BENCHMARKS, "vol_implied"}))
+    dm = vg.benchmark_tests(forecasts, published, models)
+    cov = vg.coverage_tests(forecasts, published, start)
+    periods = decades(refit_year, end)
+    grades = {
+        d: vg.grade(forecasts[d], published[d], d, cov, periods, start, models) for d in published
+    }
+    dates = vg.grading_dates(sessions, end, start)
+    garch = {y: fit.garch for y in sorted({d.year for d in dates})}
+    table = vg.calculator_table(dates, inputs, forecasts, published, garch, cfg)
+    return Volatility(
+        refit_year, end, published,
+        {d: int(f["target"].notna().sum()) for d, f in forecasts.items()},
+        dm, cov, grades, vg.score_cells(table), len(dates),
+    )  # fmt: skip
+
+
+def _frame_rows(frame: pd.DataFrame) -> list[str]:
+    def cell(v: object) -> str:
+        if isinstance(v, float):
+            return _p(v) if abs(v) < 1 else f"{v:.3f}"
+        return str(v)
+
+    cols = list(frame.columns)
+    rows = [f"| {' | '.join(cols)} |", f"|{'---|' * len(cols)}"]
+    rows += [f"| {' | '.join(cell(v) for v in r)} |" for r in frame.itertuples(index=False)]
+    return rows
+
+
+def volatility_report(v: Volatility, generated_at: datetime, snapshot: str, command: str) -> str:
+    """Return the volatility component's Markdown report."""
+    versions = ", ".join(f"{k} {v_}" for k, v_ in library_versions(("numpy", "pandas")).items())
+    grades = pd.DataFrame([
+        {"window": d, "outside 80% range": g.outside_share, "Cv": g.cv, "skill": g.skill,
+         "skill (10th pct)": g.skill_10, "Q": g.q, "S": g.s, "accuracy": g.accuracy,
+         "letter": letter(g.accuracy)}
+        for d, g in v.grades.items()
+    ])  # fmt: skip
+    lines = [
+        f"# Volatility forecasts, fit of {v.refit_year}-01-01, {v.refit_year} to {v.end}",
+        "",
+        f"Generated by `{command}`. Do not edit by hand.",
+        "",
+        f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`",
+        f"- Data snapshot (latest ingestion, UTC): {snapshot}",
+        f"- Libraries: {versions}",
+        "- Published rung per window (training selection): "
+        + ", ".join(f"{d} days `{m}`" for d, m in v.published.items()),
+        "- Sessions with a closed target window: "
+        + ", ".join(f"{d} days {n}" for d, n in v.targets.items()),
+        f"- Level calculator: {v.calculator_dates} Friday dates.",
+        "",
+        "Same tests as the phase-3d gate (`reports/volatility_gate.md`) on rows where the "
+        "published rung, `vol_ewma`, `vol_garch`, `vol_implied` and the target exist; weekly "
+        "inputs from the live path (no Correction Risk or regime after 1999, so "
+        "`vol_har_iv_x` has no forecast). Grade: S over decades; letter from the Accuracy "
+        "Score alone (A >= 70, B >= 50, C >= 25).",
+        "",
+        "## Published rung against the benchmarks (Diebold-Mariano on QLIKE)",
+        "",
+        *_frame_rows(v.dm),
+        "",
+        "## 80% range coverage (non-overlapping windows)",
+        "",
+        *_frame_rows(v.coverage),
+        "",
+        "## Grade",
+        "",
+        *_frame_rows(grades),
+        "",
+        "## Level calculator (Brier skill by level and window)",
+        "",
+        *_frame_rows(v.cells.reset_index()),
+    ]
     return "\n".join(lines) + "\n"

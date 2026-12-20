@@ -47,7 +47,7 @@ def test_the_dry_run_never_opens_the_holdout(
         "second_derivative.backtest.holdout.open_holdout", lambda *a, **k: pytest.fail("opened")
     )
     assert cli.main(["holdout-run", "--dry-run"]) == 0
-    assert seen == [("market_scores", DRY_RUN, "uv run sd holdout-run --dry-run")]
+    assert seen == [(c, DRY_RUN, "uv run sd holdout-run --dry-run") for c in cli.HOLDOUT_BUILT]
     assert (tmp_path / "holdout_dry" / "market_scores.md").read_text() == "# fake\n"
     assert "| market_scores |" in (tmp_path / "holdout_dry" / "run_times.md").read_text()
 
@@ -80,3 +80,25 @@ def test_market_scores_report_shows_the_window_and_its_sample() -> None:
     assert "## Bear Risk, dry run 1975-1999" in text
     assert "training 1970-1999" not in text
     assert "`nfci`" in text
+
+
+def test_decades_cover_the_window_without_overlap() -> None:
+    from datetime import date
+
+    d = hr.decades(2000, date(2027, 1, 8))
+    assert d == [
+        (pd.Timestamp("2000-01-01"), pd.Timestamp("2010-01-01")),
+        (pd.Timestamp("2010-01-01"), pd.Timestamp("2020-01-01")),
+        (pd.Timestamp("2020-01-01"), pd.Timestamp("2027-01-09")),
+    ]
+    assert hr.decades(1995, date(1999, 12, 31)) == [
+        (pd.Timestamp("1995-01-01"), pd.Timestamp("2000-01-01"))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("accuracy", "expected"),
+    [(70.0, "A"), (69.99, "B"), (50.0, "B"), (49.9, "C"), (25.0, "C"), (24.9, "U"), (0.0, "U")],
+)
+def test_letter_cut_offs(accuracy: float, expected: str) -> None:
+    assert hr.letter(accuracy) == expected

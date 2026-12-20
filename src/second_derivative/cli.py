@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 READINESS_REPORT = Path("reports/data_readiness.md")
 # Holdout components `sd holdout-run` can run so far (phase 4 build order, spec/decisions.md).
-HOLDOUT_BUILT = ("market_scores",)
+HOLDOUT_BUILT = ("market_scores", "volatility")
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
 EVENTS_V1_REPORT = Path("reports/events_v1.md")
@@ -1689,9 +1689,6 @@ def _volatility_gate(args: argparse.Namespace) -> int:
     from second_derivative.volatility import forecast as fc
     from second_derivative.volatility import gate as vg
     from second_derivative.volatility import gate_report as gr
-    from second_derivative.volatility import models as vm
-    from second_derivative.volatility import realised as rv
-    from second_derivative.volatility import touch as vt
 
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
@@ -1730,36 +1727,8 @@ def _volatility_gate(args: argparse.Namespace) -> int:
         )
     sessions = pd.DatetimeIndex(trading_days(date(1990, 1, 2), fc.TRAINING_END)).as_unit("s")
     dates = vg.grading_dates(sessions)
-    cond_var = {
-        y: vm.garch_conditional_variance(inputs.returns, wf.fits[y].garch)
-        for y in sorted({d.year for d in dates})
-    }
-    rows: list[dict[str, float | int | bool | pd.Timestamp]] = []
-    for stamp in dates:
-        day = stamp.date()
-        means = {
-            d: (
-                int(rv.window_sessions([day], d, side="forward")[0]),
-                float(
-                    wf.forecasts[d][f"{published[d]}:mean"].to_numpy()[
-                        wf.forecasts[d].index.get_loc(stamp)
-                    ]
-                ),
-            )
-            for d in cfg.windows_calendar_days
-        }
-        model = vt.model_surface(
-            inputs.returns, cond_var[day.year], means, day, cfg.trading_days_per_year,
-            np.random.default_rng([vg.SEED, day.toordinal()]),
-        )  # fmt: skip
-        implied = float(
-            inputs.implied["implied_pct"].to_numpy()[inputs.implied.index.get_loc(stamp)]
-        )
-        ewma = float(
-            wf.forecasts[30]["vol_ewma:mean"].to_numpy()[wf.forecasts[30].index.get_loc(stamp)]
-        )
-        rows += vg.calculator_rows(stamp, model, implied, ewma, inputs.returns)
-    table = pd.DataFrame(rows)
+    garch = {y: wf.fits[y].garch for y in sorted({d.year for d in dates})}
+    table = vg.calculator_table(dates, inputs, wf.forecasts, published, garch, cfg)
     text = gr.build_report(
         gr.GateInputs(
             published=published, dm=dm, coverage=cov, grades=grades,
@@ -2754,6 +2723,18 @@ def _holdout_component(component: str, window: "Window", workers: int, command: 
         cfg = load_scores(specs, table)
         ms = hr.market_scores(str(db), specs, table, cfg, window, workers)
         return hr.market_scores_report(ms, datetime.now(NEW_YORK), snap, command)
+    if component == "volatility":
+        from second_derivative.backtest.window import DRY_RUN
+        from second_derivative.volatility import forecast as fc
+
+        refit = hr.VOL_DRY_RUN_REFIT_YEAR if window == DRY_RUN else fc.FROZEN_REFIT_YEAR
+        con = connect(db)
+        try:
+            vcfg, wf, _, _, _, _ = _vol_setup(con)
+            v = hr.volatility(con, vcfg, wf, refit, window.grid_end)
+        finally:
+            con.close()
+        return hr.volatility_report(v, datetime.now(NEW_YORK), snap, command)
     raise ValueError(f"holdout component {component!r} is not built")
 
 
