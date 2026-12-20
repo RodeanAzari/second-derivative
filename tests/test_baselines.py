@@ -11,6 +11,7 @@ from scipy import stats
 
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest.baselines_report import build_report
+from second_derivative.backtest.window import DRY_RUN, TRAINING, Window
 from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
 from second_derivative.indicators.compute import history_as_of, weekly_values
@@ -227,7 +228,7 @@ def test_walk_forward_falls_back_to_the_base_rate_on_the_wrong_sign() -> None:
 # --- Study and report --------------------------------------------------------------------------
 
 
-def _synthetic_study() -> bl.Study:
+def _synthetic_study(window: Window = TRAINING) -> bl.Study:
     dates = pd.DatetimeIndex(bl.grid())
     n = len(dates)
     rng = np.random.default_rng(5)
@@ -260,7 +261,17 @@ def _synthetic_study() -> bl.Study:
         },
         index=dates,
     )  # fmt: skip
-    return bl.run_study(features, labels, np.random.default_rng(6), boot_reps=20)
+    return bl.run_study(features, labels, np.random.default_rng(6), boot_reps=20, window=window)
+
+
+def test_study_on_the_dry_run_window_scores_one_frozen_fit_on_its_own_sample() -> None:
+    study = _synthetic_study(DRY_RUN)
+    assert {c.sample for c in study.cards} == {"dry run 1975-1999"}
+    dates = pd.DatetimeIndex(bl.grid())
+    assert {c.weeks for c in study.cards} == {int((dates.year >= 1975).sum())}
+    assert {c.years_with_slope for c in study.cards} <= {"", "0/1", "1/1"}
+    fitted = [c for c in study.probs.columns if "_stated" not in c]  # stated: raw, not fitted
+    assert study.probs.loc[dates.year < 1975, fitted].isna().all().all()
 
 
 def test_study_scores_every_baseline_and_finds_the_known_signals() -> None:
