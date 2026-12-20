@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import duckdb
     import pandas as pd
 
+    from second_derivative.backtest.window import Window
     from second_derivative.positions.history import Holding
     from second_derivative.positions.model import MarginReading, Snapshot
     from second_derivative.positions.outlook import Exposure
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from second_derivative.volatility.config import VolatilityConfig
 
 READINESS_REPORT = Path("reports/data_readiness.md")
+# Holdout components `sd holdout-run` can run so far (phase 4 build order, spec/decisions.md).
+HOLDOUT_BUILT = ("market_scores",)
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
 EVENTS_V1_REPORT = Path("reports/events_v1.md")
@@ -262,6 +265,17 @@ def build_parser() -> argparse.ArgumentParser:
         "vol-daily", help="daily job: volatility reading, cached surfaces, live log (private)"
     )
     vol_daily.add_argument("--as-of", type=date.fromisoformat, help="default: today (New York)")
+    hrun = commands.add_parser(
+        "holdout-run",
+        help="phase 4: run holdout components (--dry-run: on 1975-1999 training data, scratch "
+        "output; without it: opens the holdout, only on the frozen-v1 commit)",
+    )
+    hrun.add_argument("--dry-run", action="store_true", help="training-data window, no opening")
+    hrun.add_argument(
+        "--component", action="append", choices=HOLDOUT_BUILT,
+        help="run only these (repeatable; default: every built component)",
+    )  # fmt: skip
+    hrun.add_argument("--workers", type=int, default=8)
     freeze = commands.add_parser(
         "freeze-check",
         help="phase 4: is the checkout ready for the frozen-v1 tag (caches, reports, tests)?",
@@ -2721,6 +2735,62 @@ def _portfolio_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _holdout_component(component: str, window: "Window", workers: int, command: str) -> str:
+    """Return the Markdown report of one holdout component on `window`."""
+    from second_derivative.backtest import holdout_run as hr
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    db = Settings().data_dir / "second_derivative.duckdb"
+    con = connect(db)
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    con.close()
+    snap = str(snapshot[0]) if snapshot else "-"
+    if component == "market_scores":
+        specs = load_indicators()
+        table = load_categories()
+        cfg = load_scores(specs, table)
+        ms = hr.market_scores(str(db), specs, table, cfg, window, workers)
+        return hr.market_scores_report(ms, datetime.now(NEW_YORK), snap, command)
+    raise ValueError(f"holdout component {component!r} is not built")
+
+
+def _holdout_run(args: argparse.Namespace) -> int:
+    """Run the chosen holdout components; the real run opens each through the guard first."""
+    import time
+
+    from second_derivative.backtest import holdout as ho
+    from second_derivative.backtest import window as wd
+    from second_derivative.errors import HoldoutError
+    from second_derivative.settings import Settings
+
+    now = datetime.now(NEW_YORK)
+    if args.dry_run:
+        window, out = wd.DRY_RUN, Settings().data_dir / "holdout_dry"
+        command = "uv run sd holdout-run --dry-run"
+    else:
+        window, out = wd.holdout(now.date()), Path("reports/holdout")
+        command = "uv run sd holdout-run"
+    times = []
+    for component in args.component or HOLDOUT_BUILT:
+        if not args.dry_run:
+            try:
+                ho.open_holdout(component, f"{window.name}: {', '.join(window.samples)}", now,
+                                Path.cwd(), ho.HOLDOUT_LOG)  # fmt: skip
+            except HoldoutError as e:
+                print(f"error: {e}")
+                return 1
+        start = time.monotonic()
+        text = _holdout_component(component, window, args.workers, command)
+        _write(out / f"{component}.md", text)
+        times.append(f"| {component} | {time.monotonic() - start:.0f} |")
+    lines = [f"# Run times, {window.name} window ({now:%Y-%m-%d %H:%M %Z})", "",
+             "| Component | Seconds |", "|---|---:|", *times]  # fmt: skip
+    return _write(out / "run_times.md", "\n".join(lines) + "\n")
+
+
 def _freeze_check(args: argparse.Namespace) -> int:
     """Print the training cut-offs in the code and every freeze check; 0 when all pass."""
     import subprocess
@@ -2830,6 +2900,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.portfolio_command == "replay":
             return _portfolio_replay(args)
         return _portfolio_history(args)
+    if args.command == "holdout-run":
+        return _holdout_run(args)
     if args.command == "freeze-check":
         return _freeze_check(args)
     if args.command == "m7-pooled":
