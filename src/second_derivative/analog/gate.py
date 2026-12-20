@@ -171,11 +171,13 @@ def gather_rows(
     grid: pd.DatetimeIndex,
     weeks: pd.DatetimeIndex,
     workers: int,
+    end: pd.Timestamp = TRAINING_END,
 ) -> tuple[pd.DataFrame, list[tuple[pd.Timestamp, str]]]:
     """Return the `week_rows` of every week (one frame, ordered by week) and the weeks skipped
-    with the reason, computed in `workers` processes. `closes` must end by `TRAINING_END`."""
-    if len(closes) and closes.index[-1] > TRAINING_END:
-        raise DataError("closes must end by the training end")
+    with the reason, computed in `workers` processes. `closes` must end by `end` (the training
+    end, or a holdout window's label date)."""
+    if len(closes) and closes.index[-1] > end:
+        raise DataError(f"closes must end by {end:%Y-%m-%d}")
     chunks = [list(weeks[i :: max(workers * 4, 1)]) for i in range(max(workers * 4, 1))]
     tasks = [(panel, closes, usrec, grid, c) for c in chunks if c]
     frames: list[pd.DataFrame] = []
@@ -381,6 +383,57 @@ def evaluate(
         out[f"base_q{round(qv * 100)}"] = base_q[:, k]
     out = out[ok]
     return _summarise(out, pd.DataFrame(choice_rows), rng)
+
+
+def forward_evaluate(
+    rows: pd.DataFrame,
+    outcomes: pd.Series,
+    folds: pd.Series,
+    base_outcomes: dict[str, tuple[np.ndarray, np.ndarray]],
+    rng: np.random.Generator,
+    blend: float,
+    min_similarity: float,
+) -> GateResult:
+    """Run the gate's tests forward at one fixed grid point (the holdout, spec/decisions.md
+    2026-12-20 part 5): each week's candidates are only the episodes known that week, so
+    nothing is purged and nothing is chosen. Arguments as in `evaluate`; `folds` only cluster
+    the tests."""
+    if (blend, min_similarity) not in GRID_POINTS:
+        raise DataError(f"({blend}, {min_similarity}) is not a grid point")
+    j = GRID_POINTS.index((blend, min_similarity))
+    weeks = pd.DatetimeIndex(outcomes.index)
+    data = _week_data(rows, weeks)
+    y = outcomes.to_numpy(dtype="float64")
+    n = len(weeks)
+    base_q = np.full((n, len(QUANTILES)), np.nan)
+    aq = np.full((n, len(QUANTILES)), np.nan)
+    fallback = np.zeros(n, dtype=bool)
+    for t in range(n):
+        bq, q, fb = _forecasts(data[t], [], base_outcomes)
+        base_q[t], aq[t], fallback[t] = bq, q[j], fb[j]
+    ok = np.isfinite(base_q).all(axis=1)
+    loss = np.full(n, np.nan)
+    base_loss = np.full(n, np.nan)
+    for t in np.flatnonzero(ok).tolist():
+        loss[t] = pinball(y[t], aq[t, _LOSS_COLS])
+        base_loss[t] = pinball(y[t], base_q[t, _LOSS_COLS])
+    out = pd.DataFrame(
+        {
+            "fold": folds.reindex(weeks).to_numpy(dtype=object), "outcome": y,
+            "loss_analog": loss, "loss_base": base_loss, "fallback": fallback,
+            "blend": blend, "min_similarity": min_similarity,
+        },
+        index=weeks,
+    )  # fmt: skip
+    for k, qv in enumerate(QUANTILES):
+        out[f"analog_q{round(qv * 100)}"] = aq[:, k]
+        out[f"base_q{round(qv * 100)}"] = base_q[:, k]
+    out = out[ok]
+    choices = pd.DataFrame(
+        [{"fold": "all", "weeks": len(out), "train_weeks": 0, "blend": blend,
+          "min_similarity": min_similarity, "train_loss": np.nan}]
+    )  # fmt: skip
+    return _summarise(out, choices, rng)
 
 
 def _summarise(out: pd.DataFrame, choices: pd.DataFrame, rng: np.random.Generator) -> GateResult:
