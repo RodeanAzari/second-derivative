@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores and volatility built)._
+_Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility, portfolio built)._
 
 ## Where we are
 
@@ -76,8 +76,9 @@ _Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores and volatil
    opened; held-out markets via the international indicator versions only; build order in
    `spec/decisions.md`). Built: `backtest/window.py` (PR #129, neutral: reports reproduce);
    `sd holdout-run [--dry-run] [--component]` with `market_scores` (PR #130; dry run 1291 s) and
-   `volatility` (PR #131; dry run 204 s, 1995 fit); designs pre-registered in `spec/decisions.md`
-   2026-12-20. **Next, in order:** `portfolio` and `analogs` components; scorecards on the holdout
+   `volatility` (PR #131; dry run 204 s, 1995 fit), `portfolio` (PR #133; dry run 85 s,
+   reproduces `phase3c_gate.csv` rows 1975-1999; conditioned variant not run); designs
+   pre-registered in `spec/decisions.md` 2026-12-20. **Next, in order:** `analogs` component; scorecards on the holdout
    (holdout Monte Carlo p, §10c.7); sectors; held-out markets (download through the guard); then
    the full dry run. Caches `sector_scores` and `analog_gate` are stale since PR #129 (rebuilt at
    the freeze; not used by the scheduled jobs). The `frozen-v1` tag and the opening need the
