@@ -1,7 +1,7 @@
 """`sd holdout-run` and the holdout components (phase 4 steps 2 and 4)."""
 
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -12,7 +12,8 @@ import pytest
 from second_derivative import cli
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import holdout_run as hr
-from second_derivative.backtest.window import DRY_RUN
+from second_derivative.backtest import portfolio_gate as pg
+from second_derivative.backtest.window import DRY_RUN, holdout
 
 
 def test_the_real_run_refuses_without_the_frozen_tag(
@@ -111,3 +112,49 @@ def test_tables_write_p_values_and_signed_numbers_apart() -> None:
     assert rows[0] == "| p | p_holm | bss | beats |"
     assert rows[2] == "| <0.001 | <0.001 | -0.050 | True |"
     assert rows[3] == "| 0.200 | 1.000 | 0.000 | False |"
+
+
+def test_portfolio_origins_are_the_windows_month_ends() -> None:
+    days = pd.bdate_range("1970-01-01", "2003-06-30")
+    dry = hr.portfolio_origins(days, DRY_RUN)
+    assert dry[0] == pd.Timestamp("1975-01-31")
+    assert dry[-1] == pd.Timestamp("1999-12-31")  # the label date, ending its month
+    hold = hr.portfolio_origins(days, holdout(date(2003, 3, 20)))
+    assert hold[0] == pd.Timestamp("2000-01-31")
+    assert hold[-1] == pd.Timestamp("2003-02-28")  # March is not over on the label date
+    assert len(hold) == 38
+
+
+def _portfolio_frame(hit_rate: float, seed: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    rows = []
+    for s in ("a", "idx"):
+        for h in pg.HORIZON_MONTHS:
+            for o in pd.date_range("2000-01-31", periods=120, freq="ME"):
+                y = rng.random()
+                q90 = y - 0.01 if rng.random() < hit_rate else y + 0.01
+                for v in (pg.ENGINE, pg.VOL):
+                    rows.append({"series": s, "variant": v, "origin": o, "horizon": h,
+                                 "realised": y, "q10": q90 - 0.3, "q50": q90 - 0.1,
+                                 "q90": q90, "q95": q90 + 0.05,
+                                 "pinball": pg.pinball(y, [q90 - 0.3, q90 - 0.1, q90])
+                                 + (0.001 * rng.random() if v == pg.VOL else 0.0)})  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize(("hit_rate", "verdict"), [(0.10, "met"), (0.35, "not met")])
+def test_portfolio_report_states_the_coverage_verdict(hit_rate: float, verdict: str) -> None:
+    frame = _portfolio_frame(hit_rate, 5)
+    w = holdout(date(2026, 12, 18))
+    p = hr.Portfolio(w, frame, {"a": "A", "idx": "Index"}, ("a",), ["idx 2000-01-31: skipped"],
+                     pg.verdict(frame, ["a"]))  # fmt: skip
+    when = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("America/New_York"))
+    text = hr.portfolio_report(p, when, "snap", "uv run sd holdout-run")
+    assert text.startswith("# Portfolio drawdown forecasts on the holdout window")
+    assert f"**Coverage rule: {verdict}.**" in text
+    assert "of 8 deciding tests do not reject" in text  # 1 portfolio x 4 horizons x 2 tests
+    assert "- `idx`: Index (reported, not deciding)" in text
+    assert "idx 2000-01-31: skipped" in text
+    assert "with every return known on 2026-12-18" in text
+    if verdict == "not met":
+        assert "a 1m Kupiec (Holm p" in text
