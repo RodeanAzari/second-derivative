@@ -433,13 +433,15 @@ def _pct(v: float) -> str:
     return f"{v:.1%}"
 
 
-def _rejected(tests: pd.DataFrame) -> str:
+def rejected(tests: pd.DataFrame) -> str:
+    """Return the rejected tests of a `holm_table`, one per clause, or "none"."""
     t = tests[tests["rejects"]]
     rows = zip(t["series"], t["horizon"], t["test"], t["p_holm"].to_numpy("float64"), strict=True)
     return "; ".join(f"{s} {h} {name} (Holm p {_p(float(p))})" for s, h, name, p in rows) or "none"
 
 
-def _cell_table(cs: Sequence[Cell], names: Mapping[str, str]) -> list[str]:
+def cell_table(cs: Sequence[Cell], names: Mapping[str, str]) -> list[str]:
+    """Return the Markdown coverage table of `cs`, series in the order of `names`."""
     lines = [
         "| Series | Horizon | Origins | First - last | Hits > 90th | Rate (95% interval) "
         "| Kupiec p | Christoffersen p | Cond. coverage p | Hits > 95th | Kupiec p (95th) "
@@ -474,7 +476,7 @@ def build_report(
     )
     eng_cells = cells(frame, ENGINE)
     vol_cells = {(c.series, c.horizon): c for c in cells(frame, VOL)}
-    fail_text = _rejected(v.engine_tests)
+    fail_text = rejected(v.engine_tests)
     lines = [
         "# Phase-3c-i gate report (phase 3c-i step 5)",
         "",
@@ -539,7 +541,7 @@ def build_report(
         "",
         "## Unconditioned engine: coverage by portfolio and horizon",
         "",
-        *_cell_table(eng_cells, names),
+        *cell_table(eng_cells, names),
         "",
         "## Deciding tests, Holm-adjusted",
         "",
@@ -577,10 +579,10 @@ def build_report(
             "",
             "## Conditioned variant (from 1970)",
             "",
-            *_cell_table(cells(frame, COND), names),
+            *cell_table(cells(frame, COND), names),
             "",
             "Deciding coverage tests, Holm-adjusted across its own "
-            f"{len(v.cond_tests)}: rejected " + _rejected(v.cond_tests) + ".",
+            f"{len(v.cond_tests)}: rejected " + rejected(v.cond_tests) + ".",
             "",
             "| Portfolio | Conditioned minus unconditioned, x100 | p (conditioned lower) "
             "| Origins | Wins |",
