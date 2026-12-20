@@ -1,0 +1,82 @@
+"""`sd holdout-run` and the holdout components (phase 4 steps 2 and 4)."""
+
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from second_derivative import cli
+from second_derivative.backtest import baselines as bl
+from second_derivative.backtest import holdout_run as hr
+from second_derivative.backtest.window import DRY_RUN
+
+
+def test_the_real_run_refuses_without_the_frozen_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.txt").write_text("a\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603
+    subprocess.run([*git, "add", "-A"], check=True)  # noqa: S603
+    subprocess.run([*git, "commit", "-q", "-m", "x", "--no-gpg-sign"], check=True)  # noqa: S603
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(cli, "_holdout_component", lambda *a: pytest.fail("computed"))
+    assert cli.main(["holdout-run"]) == 1
+    assert "no tag frozen-v1" in capsys.readouterr().out
+    assert not (repo / "reports").exists()
+
+
+def test_the_dry_run_never_opens_the_holdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    seen = []
+
+    def fake(component: str, window: object, workers: int, command: str) -> str:
+        seen.append((component, window, command))
+        return "# fake\n"
+
+    monkeypatch.setattr(cli, "_holdout_component", fake)
+    monkeypatch.setattr(
+        "second_derivative.backtest.holdout.open_holdout", lambda *a, **k: pytest.fail("opened")
+    )
+    assert cli.main(["holdout-run", "--dry-run"]) == 0
+    assert seen == [("market_scores", DRY_RUN, "uv run sd holdout-run --dry-run")]
+    assert (tmp_path / "holdout_dry" / "market_scores.md").read_text() == "# fake\n"
+    assert "| market_scores |" in (tmp_path / "holdout_dry" / "run_times.md").read_text()
+
+
+def test_market_scores_report_shows_the_window_and_its_sample() -> None:
+    dates = pd.DatetimeIndex(bl.grid(DRY_RUN))
+    rng = np.random.default_rng(1)
+    risk = rng.normal(size=len(dates))
+    labels = pd.DataFrame({
+        "correction_risk": (risk + rng.normal(size=len(dates)) > 0.8).astype(float),
+        "bear_risk": (risk + rng.normal(size=len(dates)) > 1.6).astype(float),
+        "recession_risk": (rng.normal(size=len(dates)) > 1.2).astype(float),
+    }, index=dates)  # fmt: skip
+    vol = 1 / (1 + np.exp(-risk))
+    features = pd.DataFrame({
+        "vol_touch_prob": vol, "vol_touch_prob_20": vol / 3, "spx_drawdown": -0.05 * vol,
+        "spx_trend": rng.normal(size=len(dates)), "baa_spread_level": 1 + risk,
+        "curve_10y3m": rng.normal(size=len(dates)),
+    }, index=dates)  # fmt: skip
+    study = bl.run_study(features, labels, rng, boot_reps=10, window=DRY_RUN)
+    ms = hr.MarketScores(DRY_RUN, study, ["nfci"], [], pd.DataFrame())
+    when = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("America/New_York"))
+    text = hr.market_scores_report(ms, when, "snap", "uv run sd holdout-run --dry-run")
+    assert text.startswith("# Market scores on the dry run window")
+    assert (
+        "labels as known on 1999-12-31; one frozen fit on the weeks whose label closed "
+        "before 1975." in text
+    )
+    assert "## Correction Risk, dry run 1975-1999" in text
+    assert "## Bear Risk, dry run 1975-1999" in text
+    assert "training 1970-1999" not in text
+    assert "`nfci`" in text

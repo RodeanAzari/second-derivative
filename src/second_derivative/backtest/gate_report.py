@@ -80,7 +80,9 @@ def passes(card: Card) -> bool:
     return card.dm_p_vs_base < GATE_P and vol_ok
 
 
-def _table(cards: list[Card]) -> list[str]:
+def gate_table(cards: list[Card]) -> list[str]:
+    """Return the Markdown table of one target and sample: every forecast's card and, for the
+    composites, the gate verdict."""
     rows = [
         "| Forecast | AUC (95% CI) | Log loss | BSS | DM p vs base rate | DM p vs volatility "
         "| Fits using the feature | Gate |",
@@ -144,7 +146,7 @@ def build_report(study: Study, dropped: list[str], generated_at: datetime, snaps
     for t in GATE_TARGETS:
         for s in SAMPLES:
             cards = [c for c in study.cards if c.target == t and c.sample == s]
-            lines += ["", f"## {names[t]}, {s}", "", *_table(cards)]
+            lines += ["", f"## {names[t]}, {s}", "", *gate_table(cards)]
     lines += [
         "",
         "## Limits",

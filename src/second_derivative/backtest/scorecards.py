@@ -31,6 +31,7 @@ from second_derivative.backtest.labels import (
     market_label,
     rebound_label,
 )
+from second_derivative.backtest.window import TRAINING, Window
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.store.asof import asof
@@ -73,15 +74,26 @@ class Common:
     us_crs_monthly: pd.Series  # Correction Risk label on those dates
 
 
+def score_labels(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> pd.DataFrame:
+    """Return the labels of all five scores on the window's grid, from prices and NBER dates
+    as known on its label date (NaN where a label is open or, for Bottoming and Rebound,
+    outside a drawdown episode that has recovered by then)."""
+    idx = pd.DatetimeIndex(bl.grid(window))
+    labels = bl.weekly_labels(con, window)
+    spx = asof(con, "yahoo:^GSPC:close", window.label_as_of)["value"]
+    spx.index = pd.DatetimeIndex(spx.index)
+    labels["bottoming"] = bottoming_label(spx).reindex(idx).to_numpy()
+    labels["rebound"] = rebound_label(spx).reindex(idx).to_numpy()
+    return labels
+
+
 def common_inputs(con: duckdb.DuckDBPyConnection) -> Common:
     """Return the shared inputs (labels as known on `LABEL_AS_OF`)."""
     grid = bl.grid()
     idx = pd.DatetimeIndex(grid)
-    labels = bl.weekly_labels(con)
+    labels = score_labels(con)
     spx = asof(con, "yahoo:^GSPC:close", LABEL_AS_OF)["value"]
     spx.index = pd.DatetimeIndex(spx.index)
-    labels["bottoming"] = bottoming_label(spx).reindex(idx).to_numpy()
-    labels["rebound"] = rebound_label(spx).reindex(idx).to_numpy()
     high = spx.rolling("365D").max()
     near = (spx / high - 1.0 >= NEAR_HIGH).reindex(idx).to_numpy()
     usrec = asof(con, "fred:USREC", LABEL_AS_OF)["value"]
