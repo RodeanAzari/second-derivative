@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-20 (phase 4 step 1 built; step 2 next)._
+_Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores and volatility built)._
 
 ## Where we are
 
@@ -56,53 +56,32 @@ _Last updated: 2026-12-20 (phase 4 step 1 built; step 2 next)._
    while the market is open never pairs). Steps 7-9 (options, bonds and futures, crypto)
    moved to extensions (owner, 2026-12-17: only stocks held). Step 10 (the 3c-ii gate report)
    needs the reads.
-8. **Phase 3d (volatility outlook, spec/20):** plan approved 2026-12-17 (`docs/buildplan.md`
-   §13 "Phase 3d work breakdown", 7 steps). Step 1 built 2026-12-17 (`sd vol-data`: VXO
-   and the CPI, jobs-report and FOMC calendar, owner's rule; ingested into the market store).
-   Open item: upcoming CPI and jobs-report dates for live readings (FRED lists past dates
-   only). Step 2 built 2026-12-18 (`volatility/realised.py`, `config/volatility.yaml`):
-   target and trailing realised variance on NYSE windows, Parkinson and Garman-Klass inputs.
-   Finding: the S&P 500 high and low are not the index's own range before 1982-04-21, so
-   range inputs start then (`spec/decisions.md` 2026-12-18). Step 3 built 2026-12-18
-   (`volatility/models.py`; forms pre-registered in `spec/decisions.md` 2026-12-18, no fit on
-   real data yet). Step 4 built 2026-12-18 (`volatility/forecast.py`, `evaluate.py`,
-   `sd vol-walkforward`, `sd vol --as-of`; `reports/volatility_walkforward.md`; design fixed
-   in `spec/decisions.md` first). **Result: `vol_implied` is published at 9, 30 and 93 days**
-   (no rung beat it at p < 0.10; closest: `vol_har_iv_mood` at 9 days, p 0.105; `vol_har` at
-   93 days, +9.6% QLIKE skill, p 0.13). Not shown to the owner yet. Consequence for the step-7
-   gate (published model beats `vol_ewma` and `vol_garch`, DM p < 0.10, every window):
-   `vol_implied` beat `vol_garch` at 9 days only (p 0.08; 0.12 at 30, 0.63 at 93), so the gate
-   is likely not met. Live CRS and regime stop in 1999 (score cache), so `vol_har_iv_x` has no
-   live reading; `sd vol` reruns the walk-forward (~3 min, holds the store). Live log not built
-   (step 6). Step 5 built reduced 2026-12-18 (owner): matching Cboe index next to the forecast
-   and range, difference in points, price sentence; no percentile, words or "gap before".
-   First live read (2026-12-17): 30-day forecast 15.8% (median) against VIX 23.8 and realised
-   26-29%: the 1990s-fitted `vol_implied` sits low in a volatile market. Show the owner.
-   Step 6 built 2026-12-18: level calculator (`volatility/touch.py`, `sd vol --level --by`),
-   live log (`livelog.py`, `data/live/live_log.jsonl`, hash-chained) and `sd vol-daily`, run by
-   `ops/run-job.sh daily` after ingestion (first real entry expected at the 2026-12-18 18:30
-   run; check `data/logs/vol-daily.log`). Step 7: **gate not met** 2026-12-18
-   (`reports/volatility_gate.md`): `vol_implied` (published at every window) fails to beat
-   `vol_garch` at 30 days (p 0.12) and both benchmarks at 93 days; the 93-day 80% range is
-   missed in 52% of 31 windows (Kupiec rejects after Holm); grades C (9 days), U, U. The
-   calculator beats implied lognormal chances below the market (Brier skill +0.05 to +0.21)
-   but not `vol_ewma`'s at 93 days, and zero drift underpredicts upside touches in the 1990s.
-   Owner chose (2026-12-18): keep it private and labelled; 93-day range withheld
-   (`range_shown_calendar_days`). Phase 3d closed.
-
+8. **Phase 3d (volatility outlook, spec/20):** closed 2026-12-18, **gate not met**
+   (`reports/volatility_gate.md`; walk-forward in `reports/volatility_walkforward.md`):
+   `vol_implied` published at 9, 30 and 93 days fails to beat `vol_garch` at 30 days and both
+   benchmarks at 93; the 93-day range misses 52% of windows; grades C, U, U. Owner: kept private
+   and labelled, 93-day range withheld. Built: `sd vol-data`, `sd vol-walkforward`, `sd vol
+   --as-of [--level --by]`, live log (`data/live/live_log.jsonl`) and `sd vol-daily` in the daily
+   job. Open: upcoming CPI and jobs-report dates for live readings. First live read (2026-12-17):
+   30-day forecast 15.8% against VIX 23.8 (the 1990s fit sits low); not shown to the owner yet.
 9. **Phase 4 (freeze and holdout):** plan approved 2026-12-19 (`docs/buildplan.md` §13 "Phase 4
    work breakdown"; step-0 decisions in `spec/decisions.md` 2026-12-19). **Step 0(a) done
    2026-12-20** (lag floor, PRs #124-126; no verdict or grade changed). **Open, for the owner:**
    `global_equity_breadth`, `state_diffusion`, `state_labor_stress` are "not tested" (pre-2000
    panel revisions force the live path, which does not read panels; none is in a score): fix
-   before the freeze, or freeze them as not tested. **Step 1 built 2026-12-20** (`backtest/holdout.py`, `sd freeze-check`; design in
-   `spec/decisions.md` 2026-12-20): the guard logs an opening before computing and refuses off the
-   tag, on a tree changed outside `reports/`, or on a second opening. `sd freeze-check` is strict:
-   every report must be generated at HEAD's code, so all reports are regenerated after the last
-   code change, right before the tag (scorecards v2 alone ~15.6 h). It fails now on purpose (stale
-   reports, `vol` cache). **Next: step 2** (dry run of the holdout pipeline on 1975-1999; needs
-   `sd holdout-run` built with a training window). The `frozen-v1` tag and the holdout opening
-   need the owner's separate yes. Trigger-tag review (step 0(c)) is the owner's.
+   before the freeze, or freeze them as not tested. **Step 1 built 2026-12-20** (`backtest/holdout.py`, `sd freeze-check`, PR #128):
+   the guard logs an opening before computing; `sd freeze-check` is strict (every report generated
+   at HEAD's code, so all reports are regenerated after the last code change, right before the
+   tag; scorecards v2 alone ~15.6 h). **Step 2 in progress** (owner 2026-12-20: outcome tables not
+   opened; held-out markets via the international indicator versions only; build order in
+   `spec/decisions.md`). Built: `backtest/window.py` (PR #129, neutral: reports reproduce);
+   `sd holdout-run [--dry-run] [--component]` with `market_scores` (PR #130; dry run 1291 s) and
+   `volatility` (PR #131; dry run 204 s, 1995 fit); designs pre-registered in `spec/decisions.md`
+   2026-12-20. **Next, in order:** `portfolio` and `analogs` components; scorecards on the holdout
+   (holdout Monte Carlo p, §10c.7); sectors; held-out markets (download through the guard); then
+   the full dry run. Caches `sector_scores` and `analog_gate` are stale since PR #129 (rebuilt at
+   the freeze; not used by the scheduled jobs). The `frozen-v1` tag and the opening need the
+   owner's separate yes. Trigger-tag review (step 0(c)) is the owner's.
 10. **Daily job:** 2026-12-18 daily run was red (eia.gov HTTP 403 on the two EIA datasets; the
    URL answered 200 an hour later); check the next runs. The live log has its first entry
    (2026-12-18, includes the 93-day range, written before it was withheld).
@@ -117,6 +96,9 @@ _Last updated: 2026-12-20 (phase 4 step 1 built; step 2 next)._
   a spike; `policy` on 1987; `rate_shock` on the 1981-11 leg is backdrop; `spx-leg-1957-07-15`
   cites a MOAF Asian-flu page for Sputnik; the 1957 TIME source does not mention stocks; 2002
   accounting scandals fit no tag.
+- **Volatility holdout letter:** A >= 70, B >= 50, C >= 25 from the Accuracy Score alone
+  (pre-registered 2026-12-20; A/B extra conditions exist only for indicators). Amend before the
+  freeze if wanted.
 - **Freeze: six old reports** fail `sd freeze-check` (code changed since they were made):
   `baselines_v1`, `events_v1`, `m7_v1`, `m7_pooled_v1`, `sectors_v1`, `sector_scorecards_v1`
   (batch 1; decision (b) covered only v2). Rerun each or exempt it in `holdout.NOT_CHECKED`.
