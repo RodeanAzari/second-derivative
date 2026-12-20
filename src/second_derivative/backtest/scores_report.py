@@ -25,12 +25,13 @@ import pandas as pd
 
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest.composite_report import Run
+from second_derivative.backtest.window import TRAINING as TRAINING_WINDOW
+from second_derivative.backtest.window import Window, splits
 from second_derivative.conventions.freshness import NOT_PUBLISHED_BELOW
 from second_derivative.indicators.schema import IndicatorSpec, Score
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.scores.composite import build
 from second_derivative.scores.config import CategoryTable, ScoresConfig
-from second_derivative.validation.cv import purged_walk_forward
 from second_derivative.validation.mapping import fit_logit
 from second_derivative.validation.metrics import auc, brier, log_loss
 
@@ -44,7 +45,6 @@ SIMPLE: dict[str, tuple[str, str, int]] = {
     "bottoming": ("spx_drawdown", "S&P 500 drawdown from its 52-week high", -1),
     "rebound": ("spx_trend", "S&P 500 against its 200-day average", 1),
 }
-TRAINING = "training 1970-1999"
 
 
 @dataclass(frozen=True)
@@ -70,15 +70,18 @@ class Forecast:
         return self.dm_p_vs_base < GATE_P and self.dm_p_vs_simple < GATE_P
 
 
-def walk_forward(x: np.ndarray, y: np.ndarray, dates: pd.DatetimeIndex) -> np.ndarray:
-    """Return the walk-forward probability of every week from 1970 (NaN where x or y is
-    missing, before 1970, and in years whose training weeks hold only one class)."""
+def walk_forward(
+    x: np.ndarray, y: np.ndarray, dates: pd.DatetimeIndex, window: Window = TRAINING_WINDOW
+) -> np.ndarray:
+    """Return the out-of-sample probability of every week from the window's first scored year
+    (1970 in training; NaN where x or y is missing, before that year, and in fits whose
+    training weeks hold only one class). Refitted each January, or one frozen fit."""
     ok = ~np.isnan(x) & ~np.isnan(y)
     rows = np.flatnonzero(ok)
     prob = np.full(len(x), np.nan)
     if len(rows) == 0:
         return prob
-    for s in purged_walk_forward(dates[rows], bl.FIRST_TEST_YEAR, bl.HORIZON_MONTHS):
+    for s in splits(dates[rows], window, bl.HORIZON_MONTHS):
         train, test = rows[s.train], rows[s.test]
         if y[train].min() == y[train].max():
             continue
@@ -93,15 +96,16 @@ def score_forecast(
     y: np.ndarray,
     dates: pd.DatetimeIndex,
     is_simple: bool = False,
+    window: Window = TRAINING_WINDOW,
 ) -> Forecast | None:
-    """Return the training-sample (1970-1999) record of the logit on `x` against the base
-    rate and the simple baseline, all three fitted and scored on the weeks where `x` exists;
-    None when no week can be scored."""
+    """Return the record on the window's first sample (training 1970-1999 by default) of the
+    logit on `x` against the base rate and the simple baseline, all three fitted and scored on
+    the weeks where `x` exists; None when no week can be scored."""
     yy = np.where(np.isnan(x), np.nan, y)
-    p = walk_forward(x, yy, dates)
-    base = walk_forward(np.zeros(len(x)), yy, dates)
-    simple = walk_forward(simple_x, yy, dates)
-    lo, hi = (pd.Timestamp(v) for v in bl.SAMPLES[TRAINING])
+    p = walk_forward(x, yy, dates, window)
+    base = walk_forward(np.zeros(len(x)), yy, dates, window)
+    simple = walk_forward(simple_x, yy, dates, window)
+    lo, hi = (pd.Timestamp(v) for v in next(iter(window.samples.values())))
     in_s = np.asarray((dates >= lo) & (dates <= hi))
     ok = in_s & ~np.isnan(p) & ~np.isnan(base) & ~np.isnan(simple) & ~np.isnan(yy)
     if not ok.any() or yy[ok].min() == yy[ok].max():
@@ -163,6 +167,7 @@ def study(
     weights: Mapping[str, float],
     features: pd.DataFrame,
     labels: pd.DataFrame,
+    window: Window = TRAINING_WINDOW,
 ) -> ScoreResult:
     """Return the walk-forward record of `score`: its simple baseline, its percentile
     composite and (if it has graded members) its grade-weighted version."""
@@ -176,7 +181,7 @@ def study(
     cover = graded_coverage(r, graded, weights) if graded else 0.0
     out = []
     for name, x in xs.items():
-        f = score_forecast(name, x, simple_x, y, dates, is_simple=name == "simple")
+        f = score_forecast(name, x, simple_x, y, dates, name == "simple", window)
         if f is not None:
             out.append(f)
     return ScoreResult(score, r, tuple(graded), tuple(out), cover)

@@ -36,13 +36,13 @@ from second_derivative.backtest.labels import (
     drawdown_label,
     recession_label,
 )
+from second_derivative.backtest.window import TRAINING, Window, splits
 from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
 from second_derivative.indicators.compute import weekly_values
 from second_derivative.indicators.schema import Custom, IndicatorSpec, Level
 from second_derivative.store.asof import asof
 from second_derivative.validation import bootstrap as bs
-from second_derivative.validation.cv import purged_walk_forward
 from second_derivative.validation.mapping import fit_logit
 from second_derivative.validation.metrics import (
     auc,
@@ -57,21 +57,17 @@ from second_derivative.validation.tests import diebold_mariano
 Target = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
 Form = Literal["constant", "level", "logit_prob", "flag_below"]
 
-FIT_START = date(1950, 1, 1)
-FIRST_TEST_YEAR = 1970
-TRAINING_END = date(1999, 12, 31)
-# Labels may use later data (spec/10 "Labels"): prices and NBER dates as known on this date
-# settle every 12-month window that starts by 1999-12-31 (NBER dated the 2001 peak in
-# November 2001; `recession_label` treats the last 21 months before this date as undated).
-LABEL_AS_OF = date(2003, 1, 31)
+# The training window's values (`window.TRAINING`), for the reports and callers that name them.
+FIT_START = TRAINING.fit_start
+FIRST_TEST_YEAR = TRAINING.first_test_year
+TRAINING_END = TRAINING.grid_end
+# Labels may use later data (spec/10 "Labels"); `recession_label` treats the last 21 months
+# before the label date as undated.
+LABEL_AS_OF = TRAINING.label_as_of
 NBER_DATING_LAG_MONTHS = 21
 HORIZON_MONTHS = 12
 HORIZON_WEEKS = 52
-SAMPLES: dict[str, tuple[str, str]] = {
-    "training 1970-1999": ("1970-01-01", "1999-12-31"),
-    "discovery 1970-1989": ("1970-01-01", "1989-12-31"),
-    "replication 1990-1999": ("1990-01-01", "1999-12-31"),
-}
+SAMPLES: dict[str, tuple[str, str]] = dict(TRAINING.samples)
 BOOT_REPS = 1000
 EPS = 1e-6
 
@@ -143,27 +139,31 @@ def feature_specs(specs: Mapping[str, IndicatorSpec]) -> dict[str, IndicatorSpec
     return out
 
 
-def grid() -> list[date]:
-    """Return the weekly grid of the fits and the scored weeks, 1950 to 1999."""
-    return weekly_grid(FIT_START, TRAINING_END)
+def grid(window: Window = TRAINING) -> list[date]:
+    """Return the weekly grid of the fits and the scored weeks (1950 to 1999 in training)."""
+    return weekly_grid(window.fit_start, window.grid_end)
 
 
 def weekly_features(
-    con: duckdb.DuckDBPyConnection, specs: Mapping[str, IndicatorSpec]
+    con: duckdb.DuckDBPyConnection,
+    specs: Mapping[str, IndicatorSpec],
+    window: Window = TRAINING,
 ) -> pd.DataFrame:
     """Return every baseline feature as known on each grid week (one column per feature)."""
-    g = grid()
+    g = grid(window)
     return pd.DataFrame({k: weekly_values(con, s, g) for k, s in feature_specs(specs).items()})
 
 
-def weekly_labels(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
-    """Return the 12-month labels of the three targets on the grid, from data as known on
-    `LABEL_AS_OF` (labels may look ahead; features never do)."""
-    spx = asof(con, "yahoo:^GSPC:close", LABEL_AS_OF)["value"]
-    ndx = asof(con, "yahoo:^IXIC:close", LABEL_AS_OF)["value"]
-    usrec = asof(con, "fred:USREC", LABEL_AS_OF)["value"]
-    g = pd.DatetimeIndex(grid())
-    dated = pd.Timestamp(LABEL_AS_OF) - pd.DateOffset(months=NBER_DATING_LAG_MONTHS)
+def weekly_labels(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> pd.DataFrame:
+    """Return the 12-month labels of the three targets on the grid, from data as known on the
+    window's label date (labels may look ahead in training; features never do). NaN where the
+    window is still open on that date."""
+    as_of = window.label_as_of
+    spx = asof(con, "yahoo:^GSPC:close", as_of)["value"]
+    ndx = asof(con, "yahoo:^IXIC:close", as_of)["value"]
+    usrec = asof(con, "fred:USREC", as_of)["value"]
+    g = pd.DatetimeIndex(grid(window))
+    dated = pd.Timestamp(as_of) - pd.DateOffset(months=NBER_DATING_LAG_MONTHS)
     out = pd.DataFrame(
         {
             "correction_risk": drawdown_label(spx, ndx, CORRECTION, HORIZON_MONTHS),
@@ -207,21 +207,24 @@ class WalkForward:
     years_with_slope: int  # fits whose slope was positive (the rest fell back to the base rate)
 
 
-def walk_forward(x: np.ndarray, y: np.ndarray, dates: pd.DatetimeIndex) -> WalkForward:
-    """Return the walk-forward probability of every week from `FIRST_TEST_YEAR` (NaN before
-    it and where the feature or label is missing): each year is predicted by a fit on the
-    earlier weeks whose label window closed more than the embargo before 1 January."""
+def walk_forward(
+    x: np.ndarray, y: np.ndarray, dates: pd.DatetimeIndex, window: Window = TRAINING
+) -> WalkForward:
+    """Return the out-of-sample probability of every week from the window's first scored year
+    (NaN before it and where the feature or label is missing): in training each year is
+    predicted by a fit on the earlier weeks whose label window closed more than the embargo
+    before 1 January; in a frozen window one such fit predicts every scored week."""
     ok = ~np.isnan(x) & ~np.isnan(y)
     rows = np.flatnonzero(ok)
     prob = np.full(len(x), np.nan)
-    splits = purged_walk_forward(dates[rows], FIRST_TEST_YEAR, HORIZON_MONTHS)
+    fits = splits(dates[rows], window, HORIZON_MONTHS)
     used = 0
-    for s in splits:
+    for s in fits:
         train, test = rows[s.train], rows[s.test]
         fit = fit_logit(x[train], y[train])
         used += fit.slope > 0
         prob[test] = fit.predict(x[test])
-    return WalkForward(prob, len(splits), int(used))
+    return WalkForward(prob, len(fits), int(used))
 
 
 @dataclass(frozen=True)
@@ -327,6 +330,7 @@ def run_study(
     boot_reps: int = BOOT_REPS,
     baselines: Sequence[Baseline] = BASELINES,
     targets: Sequence[Target] = TARGETS,
+    window: Window = TRAINING,
 ) -> Study:
     """Return every baseline's walk-forward probabilities and scorecards on each sample
     (`baselines` may add forecasts scored the same way, such as a composite score; `targets`
@@ -344,7 +348,7 @@ def run_study(
             key = b.features[target]
             raw = features[key] if key else None
             x = model_input(b, raw, n)
-            wf = walk_forward(x, y, dates)
+            wf = walk_forward(x, y, dates, window)
             probs[f"{b.id}:{target}"] = wf.prob
             if b.form != "constant":
                 slope_years[f"{b.id}:{target}"] = f"{wf.years_with_slope}/{wf.years}"
@@ -357,7 +361,7 @@ def run_study(
     for target in targets:
         cols = [c for c in p.columns if c.endswith(f":{target}")]
         y_all = labels[target].to_numpy(dtype="float64")
-        for sample, (a, b_end) in SAMPLES.items():
+        for sample, (a, b_end) in window.samples.items():
             in_s = (dates >= pd.Timestamp(a)) & (dates <= pd.Timestamp(b_end))
             ok = in_s & ~np.isnan(y_all)
             for c in cols:
