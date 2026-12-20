@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-19 (phase 3d closed; phase-4 plan approved, step 0 next)._
+_Last updated: 2026-12-20 (phase 4 step 0(a) built, reports regenerated; steps 1-2 next)._
 
 ## Where we are
 
@@ -91,15 +91,18 @@ _Last updated: 2026-12-19 (phase 3d closed; phase-4 plan approved, step 0 next).
    (`range_shown_calendar_days`). Phase 3d closed.
 
 9. **Phase 4 (freeze and holdout):** plan approved 2026-12-19 (`docs/buildplan.md` §13 "Phase 4
-   work breakdown"; step-0 decisions in `spec/decisions.md` 2026-12-19). **Next: step 0(a), the
-   split lag rule**: for every non-daily series with periods from 2000 on dated by lag (no
-   ALFRED vintage; ~50 series, listed by a query on `observations` where `vintage` is null),
-   raise its lag in `config/publication_lags.yaml` to the 90th percentile of its observed
-   first-release delay (`ingest/health.py`) where longer; daily market series unchanged. That
-   file is a score-cache input: rebuild with `sd readouts` from a clean worktree, away from
-   18:30 weekdays and Saturday 10:00, then regenerate the affected reports. Then steps 1-2
-   (holdout guard, `sd freeze-check`, dry run on 1975-1999). The `frozen-v1` tag and the
-   holdout opening need the owner's separate yes. Trigger-tag review (step 0(c)) is the owner's.
+   work breakdown"; step-0 decisions in `spec/decisions.md` 2026-12-19). **Step 0(a) done
+   2026-12-20:** split lag rule built as a read-time floor (`lag_floor: true` in
+   `config/publication_lags.yaml`, `store.asof`; 43 datasets, 168 series; PR #124). Sector weights
+   fix for French's daily file running ahead of the monthly files (PR #125). All affected
+   reports regenerated (PR #126): no gate verdict or market grade changed. Pooled M7 not rerun
+   (inputs cannot change); sector scorecards v2 not rerun (decision (b)). **Open, for the owner:**
+   `global_equity_breadth`, `state_diffusion`, `state_labor_stress` are "not tested": these
+   panels have pre-2000 revisions, which force the live path, and that path does not read panels
+   (not caused by the floor; none is in a score). Fix before the freeze, or freeze them as not
+   tested. **Next: steps 1-2** (holdout guard, `sd freeze-check`, dry run on 1975-1999). The
+   `frozen-v1` tag and the holdout opening need the owner's separate yes. Trigger-tag review
+   (step 0(c)) is the owner's.
 10. **Daily job:** 2026-12-18 daily run was red (eia.gov HTTP 403 on the two EIA datasets; the
    URL answered 200 an hour later); check the next runs. The live log has its first entry
    (2026-12-18, includes the 93-day range, written before it was withheld).
