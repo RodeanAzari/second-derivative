@@ -262,6 +262,13 @@ def build_parser() -> argparse.ArgumentParser:
         "vol-daily", help="daily job: volatility reading, cached surfaces, live log (private)"
     )
     vol_daily.add_argument("--as-of", type=date.fromisoformat, help="default: today (New York)")
+    freeze = commands.add_parser(
+        "freeze-check",
+        help="phase 4: is the checkout ready for the frozen-v1 tag (caches, reports, tests)?",
+    )
+    freeze.add_argument(
+        "--skip-tests", action="store_true", help="skip the full test suite (the check then fails)"
+    )
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -2714,6 +2721,57 @@ def _portfolio_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _freeze_check(args: argparse.Namespace) -> int:
+    """Print the training cut-offs in the code and every freeze check; 0 when all pass."""
+    import subprocess
+    import sys
+
+    from second_derivative.analog import library as lib
+    from second_derivative.backtest import holdout as ho
+    from second_derivative.provenance import matching_cache
+    from second_derivative.settings import Settings
+    from second_derivative.volatility.daily import VOL_CACHE_INPUTS
+
+    repo = Path.cwd()
+    settings = Settings()
+    derived = settings.data_dir / "derived"
+    cutoffs = ho.cutoff_literals(repo / "src")
+    print(f"Date literals 1999-2003 in src/ ({len(cutoffs)}; the holdout run moves these):")
+    for path, number, line in cutoffs:
+        print(f"  {Path(path).relative_to(repo)}:{number}: {line}")
+    checks = [ho.tree_check(repo), *ho.report_checks(repo, repo / "reports")]
+    checks += ho.cache_checks({
+        "scores": matching_cache(derived / "scores", lib.SCORE_CACHE_INPUTS),
+        "sector_scores": matching_cache(
+            derived / "sector_scores", (*lib.SCORE_CACHE_INPUTS, *SECTOR_SCORE_CACHE_INPUTS)
+        ),
+        "analog_gate": matching_cache(
+            derived / "analog_gate", (*lib.SCORE_CACHE_INPUTS, *ANALOG_ROWS_INPUTS)
+        ),
+        "vol": matching_cache(derived / "vol", VOL_CACHE_INPUTS),
+    })  # fmt: skip
+    if args.skip_tests:
+        checks.append(ho.Check("tests", False, "not run (--skip-tests)"))
+    else:
+        log = settings.data_dir / "logs" / "freeze-check-pytest.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("w", encoding="utf-8") as out:
+            # The suite of this checkout, run by this interpreter; no user input in the command.
+            done = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q"], cwd=repo, stdout=out, stderr=out,
+                check=False,
+            )  # fmt: skip
+        tail = log.read_text(encoding="utf-8").strip().splitlines()[-1:] or ["no output"]
+        checks.append(ho.Check("tests", done.returncode == 0, f"{tail[0]} (log: {log})"))
+    print()
+    for c in checks:
+        print(f"{'PASS' if c.ok else 'FAIL'}  {c.name}: {c.detail}")
+    ok = ho.all_passed(checks)
+    failed = sum(not c.ok for c in checks)
+    print(f"\nfreeze check: {'passed' if ok else f'{failed} of {len(checks)} checks failed'}")
+    return 0 if ok else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code (2 = usage shown, no command given)."""
     parser = build_parser()
@@ -2772,6 +2830,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.portfolio_command == "replay":
             return _portfolio_replay(args)
         return _portfolio_history(args)
+    if args.command == "freeze-check":
+        return _freeze_check(args)
     if args.command == "m7-pooled":
         return _m7_pooled(args)
     if args.command == "m7":
