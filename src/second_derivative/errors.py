@@ -19,3 +19,7 @@ class LicenceError(SecondDerivativeError):
 
 class ValidationError(SecondDerivativeError):
     """A validation test, scorecard or gate could not be computed as specified."""
+
+
+class HoldoutError(SecondDerivativeError):
+    """The holdout guard refused an opening (CLAUDE.md 2 rule 3)."""
