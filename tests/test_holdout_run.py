@@ -102,3 +102,12 @@ def test_decades_cover_the_window_without_overlap() -> None:
 )
 def test_letter_cut_offs(accuracy: float, expected: str) -> None:
     assert hr.letter(accuracy) == expected
+
+
+def test_tables_write_p_values_and_signed_numbers_apart() -> None:
+    frame = pd.DataFrame({"p": [0.0004, 0.2], "p_holm": [0.0008, 1.0], "bss": [-0.05, 0.0002],
+                          "beats": [True, False]})  # fmt: skip
+    rows = hr._frame_rows(frame)
+    assert rows[0] == "| p | p_holm | bss | beats |"
+    assert rows[2] == "| <0.001 | <0.001 | -0.050 | True |"
+    assert rows[3] == "| 0.200 | 1.000 | 0.000 | False |"

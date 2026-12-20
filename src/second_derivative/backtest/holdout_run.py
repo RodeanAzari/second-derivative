@@ -240,14 +240,20 @@ def volatility(
 
 
 def _frame_rows(frame: pd.DataFrame) -> list[str]:
-    def cell(v: object) -> str:
+    """Return a DataFrame as a Markdown table: p values (columns `p`, `p_*`) as `_p` writes
+    them, other floats with three decimals and their sign."""
+
+    def cell(col: str, v: object) -> str:
         if isinstance(v, float):
-            return _p(v) if abs(v) < 1 else f"{v:.3f}"
+            return _p(v) if col == "p" or col.startswith("p_") else f"{v:.3f}"
         return str(v)
 
-    cols = list(frame.columns)
+    cols = [str(c) for c in frame.columns]
     rows = [f"| {' | '.join(cols)} |", f"|{'---|' * len(cols)}"]
-    rows += [f"| {' | '.join(cell(v) for v in r)} |" for r in frame.itertuples(index=False)]
+    rows += [
+        f"| {' | '.join(cell(c, v) for c, v in zip(cols, r, strict=True))} |"
+        for r in frame.itertuples(index=False)
+    ]
     return rows
 
 
