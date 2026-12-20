@@ -15,7 +15,10 @@ from second_derivative.validation.coverage import coverage
 from second_derivative.validation.tests import holm
 from second_derivative.volatility import evaluate as ev
 from second_derivative.volatility import forecast as fc
+from second_derivative.volatility import models as vm
+from second_derivative.volatility import realised as rv
 from second_derivative.volatility import touch as vt
+from second_derivative.volatility.config import VolatilityConfig
 
 GATE_ALPHA = 0.05
 BENCHMARKS = ("vol_ewma", "vol_garch")
@@ -33,17 +36,20 @@ GRID_CALENDAR_DAYS = (9, 30, 93)
 PROB_CLIP = 1e-4
 
 
-def _common(frame: pd.DataFrame) -> pd.DataFrame:
-    return fc.common_rows(frame, (*fc.LADDER, *fc.BRANCHES))
+def _common(frame: pd.DataFrame, models: Sequence[str] | None = None) -> pd.DataFrame:
+    return fc.common_rows(frame, (*fc.LADDER, *fc.BRANCHES) if models is None else models)
 
 
 def benchmark_tests(
-    forecasts: Mapping[int, pd.DataFrame], published: Mapping[int, str]
+    forecasts: Mapping[int, pd.DataFrame],
+    published: Mapping[int, str],
+    models: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Return the gate's Diebold-Mariano tests: the published rung against each benchmark."""
+    """Return the gate's Diebold-Mariano tests: the published rung against each benchmark, on
+    the rows where every model of `models` (default: the whole ladder) and the target exist."""
     rows = []
     for days, frame in forecasts.items():
-        common = _common(frame)
+        common = _common(frame, models)
         for bench in BENCHMARKS:
             c = fc.compare(common, published[days], bench, fc.DM_HORIZON_SESSIONS[days])
             rows.append(
@@ -60,23 +66,27 @@ def benchmark_tests(
     return pd.DataFrame(rows)
 
 
-def range_hits(frame: pd.DataFrame, model: str, days: int) -> pd.Series:
+def range_hits(
+    frame: pd.DataFrame, model: str, days: int, start: pd.Timestamp = RANGE_START
+) -> pd.Series:
     """Return 1 where the realised variance fell outside the model's 80% range, on
-    non-overlapping windows from 1992."""
+    non-overlapping windows from `start` (1992 in training)."""
     cols = [f"{model}:low", f"{model}:high", "target"]
-    rows = frame.loc[frame.index >= RANGE_START, cols].dropna()
+    rows = frame.loc[frame.index >= start, cols].dropna()
     rows = rows.loc[ev.non_overlapping(pd.DatetimeIndex(rows.index), days)]
     outside = (rows["target"] < rows[f"{model}:low"]) | (rows["target"] > rows[f"{model}:high"])
     return outside.astype("int64")
 
 
 def coverage_tests(
-    forecasts: Mapping[int, pd.DataFrame], published: Mapping[int, str]
+    forecasts: Mapping[int, pd.DataFrame],
+    published: Mapping[int, str],
+    start: pd.Timestamp = RANGE_START,
 ) -> pd.DataFrame:
     """Return Kupiec and Christoffersen for each window, Holm-adjusted across all of them."""
     rows = []
     for days, frame in forecasts.items():
-        hits = range_hits(frame, published[days], days)
+        hits = range_hits(frame, published[days], days, start)
         cov = coverage(hits.to_numpy(), RANGE_OUTSIDE)
         share = cov.hits / cov.n
         rows += [
@@ -109,15 +119,25 @@ def _skill(target: np.ndarray, model: np.ndarray, implied: np.ndarray) -> float:
     return ev.qlike_skill(ev.qlike(target, model), ev.qlike(target, implied))
 
 
-def grade(frame: pd.DataFrame, published: str, days: int, cov: pd.DataFrame) -> Grade:
-    """Return the training grade (C or U; A and B need the holdout, §10c.7)."""
-    hits = range_hits(frame, published, days)
+def grade(
+    frame: pd.DataFrame,
+    published: str,
+    days: int,
+    cov: pd.DataFrame,
+    periods: Sequence[tuple[pd.Timestamp, pd.Timestamp]] = HALVES,
+    start: pd.Timestamp = RANGE_START,
+    models: Sequence[str] | None = None,
+) -> Grade:
+    """Return the training grade (C or U; A and B need the holdout, §10c.7). S is the share of
+    `periods` (the two halves of the 1990s in training) where the skill is positive; the range
+    hits count from `start`; skill rows need every model of `models` (default: the ladder)."""
+    hits = range_hits(frame, published, days, start)
     share = float(hits.mean())
     raw = cov.loc[cov["window"] == days, "p"]
     cv = float(np.clip(1.0 - abs(share - RANGE_OUTSIDE) / CV_TOLERANCE, 0.0, 1.0))
     if (raw <= GATE_ALPHA).any():
         cv = min(cv, 0.5)
-    common = _common(frame)
+    common = _common(frame, models)
     target = common["target"].to_numpy()
     model = common[f"{published}:mean"].to_numpy()
     implied = common["vol_implied:mean"].to_numpy()
@@ -133,7 +153,7 @@ def grade(frame: pd.DataFrame, published: str, days: int, cov: pd.DataFrame) -> 
     skill_10 = pessimistic(draws)
     q = float(np.clip(skill_10 / Q_FULL_SKILL, 0.0, 1.0))
     positive = []
-    for lo, hi in HALVES:
+    for lo, hi in periods:
         part = common.loc[(common.index >= lo) & (common.index < hi)]
         positive.append(
             _skill(
@@ -205,11 +225,57 @@ def largest_misses(
 # ---- level calculator ----------------------------------------------------------------------
 
 
-def grading_dates(sessions: pd.DatetimeIndex) -> pd.DatetimeIndex:
-    """Return the Friday sessions 1990-1999 whose 93-day window ends by 1999-12-31."""
-    end = pd.Timestamp(fc.TRAINING_END) - pd.Timedelta(days=max(GRID_CALENDAR_DAYS))
-    keep = (sessions >= fc.SELECTION_START) & (sessions <= end) & (sessions.day_of_week == 4)
+def grading_dates(
+    sessions: pd.DatetimeIndex,
+    end: date = fc.TRAINING_END,
+    start: pd.Timestamp = fc.SELECTION_START,
+) -> pd.DatetimeIndex:
+    """Return the Friday sessions from `start` whose 93-day window ends by `end` (1990-1999 and
+    1999-12-31 in training)."""
+    last = pd.Timestamp(end) - pd.Timedelta(days=max(GRID_CALENDAR_DAYS))
+    keep = (sessions >= start) & (sessions <= last) & (sessions.day_of_week == 4)
     return sessions[keep]
+
+
+def calculator_table(
+    dates: pd.DatetimeIndex,
+    inputs: fc.Inputs,
+    forecasts: Mapping[int, pd.DataFrame],
+    published: Mapping[int, str],
+    garch_by_year: Mapping[int, vm.GarchFit],
+    cfg: VolatilityConfig,
+) -> pd.DataFrame:
+    """Return the level calculator's graded rows (`calculator_rows`) on each of `dates`: the
+    model surface from the published rung's mean forecasts and the GARCH fit of the date's
+    year, the implied lognormal and EWMA chances beside it."""
+    cond_var = {
+        y: vm.garch_conditional_variance(inputs.returns, garch_by_year[y])
+        for y in sorted({d.year for d in dates})
+    }
+    rows: list[dict[str, float | int | bool | pd.Timestamp]] = []
+    for stamp in dates:
+        day = stamp.date()
+        means = {
+            d: (
+                int(rv.window_sessions([day], d, side="forward")[0]),
+                float(
+                    forecasts[d][f"{published[d]}:mean"].to_numpy()[
+                        forecasts[d].index.get_loc(stamp)
+                    ]
+                ),
+            )
+            for d in cfg.windows_calendar_days
+        }
+        model = vt.model_surface(
+            inputs.returns, cond_var[day.year], means, day, cfg.trading_days_per_year,
+            np.random.default_rng([SEED, day.toordinal()]),
+        )  # fmt: skip
+        implied = float(
+            inputs.implied["implied_pct"].to_numpy()[inputs.implied.index.get_loc(stamp)]
+        )
+        ewma = float(forecasts[30]["vol_ewma:mean"].to_numpy()[forecasts[30].index.get_loc(stamp)])
+        rows += calculator_rows(stamp, model, implied, ewma, inputs.returns)
+    return pd.DataFrame(rows)
 
 
 def touch_outcome(returns: pd.Series, as_of: pd.Timestamp, level_pct: float, until: date) -> bool:
