@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from second_derivative import cli
+from second_derivative.analog import gate as gt
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import holdout_run as hr
 from second_derivative.backtest import portfolio_gate as pg
@@ -158,3 +159,24 @@ def test_portfolio_report_states_the_coverage_verdict(hit_rate: float, verdict: 
     assert "with every return known on 2026-12-18" in text
     if verdict == "not met":
         assert "a 1m Kupiec (Holm p" in text
+
+
+def test_analogs_report_states_both_parts_and_the_setting() -> None:
+    weeks = pd.date_range("2000-01-07", periods=60, freq="W-FRI")
+    frame = pd.DataFrame({"fold": ["f1"] * 30 + ["f2"] * 30, "fallback": [True] * 6 + [False] * 54},
+                         index=weeks)  # fmt: skip
+    res = gt.GateResult(
+        weeks=frame, choices=pd.DataFrame(), coverage80=0.78, coverage80_interval=(0.70, 0.86),
+        coverage50=0.48, base_coverage80=0.80, loss_analog=0.021, loss_base=0.019,
+        dm_mean=0.002, dm_stat=1.1, dm_p=0.86, coverage_pass=True, skill_pass=False,
+    )  # fmt: skip
+    a = hr.Analogs(holdout(date(2026, 12, 18)), res, 64, [(weeks[0], "no candidate episode")],
+                   0.12, 0.5, 25.0)  # fmt: skip
+    when = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("America/New_York"))
+    text = hr.analogs_report(a, when, "snap", "uv run sd holdout-run")
+    assert text.startswith("# Analog forecasts on the holdout window")
+    assert "**Coverage: met.** The 80% range held 78.0%" in text
+    assert "**Skill: not met.**" in text
+    assert "blend 0.5, minimum similarity 25 (the engine as shown)" in text
+    assert "Test weeks: 60 of 64 (1 skipped), 2 folds; 10.0% fell back" in text
+    assert "- no candidate episode: 1" in text

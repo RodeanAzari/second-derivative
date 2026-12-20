@@ -6,19 +6,26 @@ Each component runs the studies of its phase gate on a `Window`: the dry run on 
 """
 
 import math
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 
 import duckdb
 import numpy as np
 import pandas as pd
 
+from second_derivative.analog import forecast as af
+from second_derivative.analog import gate as gt
+from second_derivative.analog import library as lib
+from second_derivative.analog.events import declines_from_highs
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import composite_report as cr
 from second_derivative.backtest import gate_report as gr
 from second_derivative.backtest import portfolio_gate as pg
 from second_derivative.backtest import scores_report as sr
+from second_derivative.backtest.events_v1_report import grid_of
 from second_derivative.backtest.scorecards import score_labels
 from second_derivative.backtest.window import Window
 from second_derivative.conventions.calendar import trading_days, weekly_grid
@@ -29,6 +36,7 @@ from second_derivative.portfolio import model as pm
 from second_derivative.portfolio import returns as pr
 from second_derivative.portfolio.config import ModelPortfolios
 from second_derivative.provenance import git_hash, library_versions
+from second_derivative.scores import readout as ro
 from second_derivative.scores.config import CategoryTable, ScoresConfig
 from second_derivative.store.asof import asof
 from second_derivative.store.schema import connect
@@ -439,5 +447,122 @@ def portfolio_report(p: Portfolio, generated_at: datetime, snapshot: str, comman
               for k, n in p.names.items()]  # fmt: skip
     if p.notes:
         lines += ["", "## Skipped", ""] + [f"- {n}" for n in p.notes]
+    lines += ["", "Information only. Not investment advice."]
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class Analogs:
+    """The analog component on one window: the phase-3 gate's tests run forward at the shown
+    engine's setting."""
+
+    window: Window
+    result: gt.GateResult
+    candidate_weeks: int  # weeks from the first scored year with a settled outcome
+    skipped: list[tuple[pd.Timestamp, str]]
+    censored_share: float  # share of candidate rows whose 12-month outcome is cut
+    blend: float
+    min_similarity: float
+
+
+def score_panel(
+    db: str,
+    specs: Mapping[str, IndicatorSpec],
+    table: CategoryTable,
+    cfg: ScoresConfig,
+    window: Window,
+    workers: int,
+) -> pd.DataFrame:
+    """Return the analog engine's weekly score panel on `window`'s grid, built as `sd readouts`
+    builds the score cache (`library.read_score_cache`), each value as known that week."""
+    with tempfile.TemporaryDirectory() as tmp:
+        # `library.SCORES`, typed for `composite_report.run`.
+        for score in ("correction_risk", "recession_risk", "bottoming", "rebound"):
+            r = cr.run(db, specs, cfg, table, bl.grid(window), workers, score)
+            ro.save_outputs(r, Path(tmp) / f"{score}.parquet")
+        return lib.read_score_cache(Path(tmp))
+
+
+def analogs(
+    con: duckdb.DuckDBPyConnection,
+    panel: pd.DataFrame,
+    window: Window,
+    workers: int,
+    blend: float = af.DEFAULT_BLEND,
+    min_similarity: float = af.DEFAULT_MIN_SIMILARITY,
+) -> Analogs:
+    """Return the analog component on `window` (spec/decisions.md 2026-12-20, part 5): S&P 500
+    closes and the NBER flag as known on the label date, candidates as known each test week."""
+    end = pd.Timestamp(window.label_as_of)
+    spx = asof(con, pr.SP500, window.label_as_of)["value"]
+    usrec = asof(con, "fred:USREC", window.label_as_of)["value"]
+    spx.index = pd.DatetimeIndex(spx.index).as_unit("s")
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    grid = grid_of(spx)
+    settled = gt.gate_weeks(grid, end)
+    candidates = settled[settled >= pd.Timestamp(window.first_test_year, 1, 1)]
+    weeks = candidates[candidates.isin(panel.index)]
+    rows, skipped = gt.gather_rows(panel, spx, usrec, grid, weeks, workers, end)
+    for col in ("as_of", "week", "peak", "trough", "recovery", "window_start", "window_end"):
+        rows[col] = pd.to_datetime(rows[col]).dt.as_unit("s")
+    test = pd.DatetimeIndex(rows["as_of"].unique()).sort_values().as_unit("s")
+    outcomes = pd.Series(gt.further_declines(spx, grid, test), index=test)
+    folds = pd.Series(gt.assign_folds(test, declines_from_highs(spx, lib.MIN_DEPTH)), index=test)
+    base = gt.base_rate_outcomes(rows, spx, grid)
+    result = gt.forward_evaluate(
+        rows, outcomes, folds, base, np.random.default_rng(gt.SEED), blend, min_similarity
+    )
+    skipped += [
+        (pd.Timestamp(w), "no score history yet") for w in candidates[~candidates.isin(panel.index)]
+    ]
+    return Analogs(
+        window, result, len(candidates), sorted(skipped), float(rows["censored"].mean()),
+        blend, min_similarity,
+    )  # fmt: skip
+
+
+def analogs_report(a: Analogs, generated_at: datetime, snapshot: str, command: str) -> str:
+    """Return the analog component's Markdown report: coverage and skill against the base-rate
+    analog forecast, with the gate's pass rules."""
+    w, r = a.window, a.result
+    versions = ", ".join(f"{k} {x}" for k, x in library_versions(("numpy", "pandas")).items())
+    lo, hi = r.coverage80_interval
+    folds = r.weeks["fold"].nunique()
+    fell_back = float(r.weeks["fallback"].mean())
+    lines = [
+        f"# Analog forecasts on the {w.name} window",
+        "",
+        f"Generated by `{command}`. Do not edit by hand.",
+        "",
+        f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`",
+        f"- Data snapshot (latest ingestion, UTC): {snapshot}",
+        f"- Libraries: {versions}",
+        f"- Window: weeks from {w.first_test_year} whose 52-week outcome is settled by "
+        f"{w.label_as_of}; candidates as known each week; blend {a.blend:g}, minimum "
+        f"similarity {a.min_similarity:g} (the engine as shown).",
+        f"- Test weeks: {len(r.weeks)} of {a.candidate_weeks} ({len(a.skipped)} skipped), "
+        f"{folds} folds; {fell_back:.1%} fell back to the base rate (fewer than "
+        f"{af.MIN_MATCHES} matches); {a.censored_share:.1%} of candidate rows have a cut "
+        "12-month outcome.",
+        "",
+        "Same target, benchmark and tests as the phase-3 gate (`reports/phase3_gate.md`), run "
+        "forward (no leave-one-out, no grid choice).",
+        "",
+        "## Result",
+        "",
+        f"- **Coverage: {'met' if r.coverage_pass else 'not met'}.** The 80% range held "
+        f"{r.coverage80:.1%} of outcomes (95% interval {lo:.1%} - {hi:.1%}; rule: "
+        f"{gt.COVERAGE_BAND[0]:.0%}-{gt.COVERAGE_BAND[1]:.0%} with the interval containing "
+        f"{gt.NOMINAL_COVERAGE:.0%}). The 50% range held {r.coverage50:.1%}; the base rate's "
+        f"80% range held {r.base_coverage80:.1%}.",
+        f"- **Skill: {'met' if r.skill_pass else 'not met'}.** Mean pinball loss x100: analog "
+        f"{r.loss_analog * 100:.3f}, base rate {r.loss_base * 100:.3f}; fold-clustered DM "
+        f"mean difference {r.dm_mean * 100:+.3f}, t {r.dm_stat:.2f}, one-sided p "
+        f"{_p(r.dm_p)} (rule: lower loss and p < {gt.DM_LEVEL:.2f}).",
+    ]
+    if a.skipped:
+        reasons = pd.Series([s for _, s in a.skipped]).value_counts()
+        lines += ["", "## Skipped weeks", ""]
+        lines += [f"- {reason}: {n}" for reason, n in reasons.items()]
     lines += ["", "Information only. Not investment advice."]
     return "\n".join(lines) + "\n"

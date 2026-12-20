@@ -14,6 +14,7 @@ from second_derivative.analog.gate import (
     base_quantiles,
     clustered_dm,
     evaluate,
+    forward_evaluate,
     further_declines,
     gate_weeks,
     pinball,
@@ -248,3 +249,42 @@ def test_matches_that_know_the_outcome_beat_the_base_rate() -> None:
     assert res.coverage80 == pytest.approx(1.0)
     assert not res.coverage_pass  # 100% is outside 70-90%
     assert not res.passed
+
+
+# ---- the forward run (phase 4 holdout)
+
+
+def test_forward_run_uses_every_known_episode_and_the_fixed_setting() -> None:
+    rows, outcomes, folds, base = synthetic(5)
+    fwd = forward_evaluate(rows, outcomes, folds, base, np.random.default_rng(0), 0.5, 25.0)
+    assert set(fwd.weeks["blend"]) == {0.5}
+    assert set(fwd.weeks["min_similarity"]) == {25.0}
+    # With no purge every week keeps its candidates, so it falls back less than leave-one-out.
+    loo = evaluate(rows, outcomes, folds, base, np.random.default_rng(0))
+    assert len(fwd.weeks) == len(outcomes)
+    assert fwd.weeks["fallback"].mean() < loo.weeks["fallback"].mean()
+
+
+def test_forward_forecasts_never_depend_on_other_weeks_outcomes() -> None:
+    rows, outcomes, folds, base = synthetic(6)
+    a = forward_evaluate(rows, outcomes, folds, base, np.random.default_rng(0), 0.25, 50.0)
+    late = outcomes.copy()
+    late.iloc[len(late) // 2 :] = 0.29  # a different future: nothing is chosen on it
+    b = forward_evaluate(rows, late, folds, base, np.random.default_rng(0), 0.25, 50.0)
+    cols = [c for c in a.weeks.columns if c.startswith(("analog_q", "base_q"))]
+    pd.testing.assert_frame_equal(a.weeks[cols], b.weeks[cols])
+
+
+def test_forward_run_refuses_a_setting_off_the_grid() -> None:
+    rows, outcomes, folds, base = synthetic(7)
+    with pytest.raises(DataError, match="not a grid point"):
+        forward_evaluate(rows, outcomes, folds, base, np.random.default_rng(0), 0.3, 25.0)
+
+
+def test_forward_forecasts_are_the_requested_settings() -> None:
+    rows, outcomes, folds, base = synthetic(8)
+    rng = np.random.default_rng
+    a = forward_evaluate(rows, outcomes, folds, base, rng(0), 0.0, 0.0)
+    b = forward_evaluate(rows, outcomes, folds, base, rng(0), 1.0, 75.0)
+    assert not np.allclose(a.weeks["analog_q50"], b.weeks["analog_q50"])
+    assert b.weeks["fallback"].mean() > a.weeks["fallback"].mean()  # 75 leaves fewer matches
