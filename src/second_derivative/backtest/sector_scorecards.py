@@ -310,7 +310,7 @@ def template(score: str, inputs: Mapping[str, SectorInputs], dates: pd.DatetimeI
     )  # fmt: skip
 
 
-def run_all(
+def panel_jobs(
     panels: Mapping[tuple[str, str], pn.Panel | str],
     specs: Mapping[str, IndicatorSpec],
     inputs: Mapping[str, SectorInputs],
@@ -318,12 +318,10 @@ def run_all(
     settings: sc.Settings,
     surrogates_by_tier: Mapping[str, int],
     seed: int,
-    workers: int,
-    checkpoint: Path | None = None,
     control_scores: Sequence[str] = CONTROL_SCORES,
-) -> list[sc.Card]:
-    """Return one card per (indicator, score) in `panels` and per control (on
-    `control_scores`). Seeds come from one
+) -> tuple[list[sc.Card], list[PanelJob]]:
+    """Return the cards that cannot be run (with why) and one job per (indicator, score) in
+    `panels` with a panel and per control (on `control_scores`). Seeds come from one
     SeedSequence over the sorted tests (and their own stream for the controls), so results do
     not depend on `workers`; each test uses its tier's frozen surrogate count (tier N uses tier
     A's)."""
@@ -352,5 +350,70 @@ def run_all(
     for (name, kind, score, p), sd in zip(made, c_seeds, strict=True):
         card = sc.Card(name, score, "N", True, "leading", False, control=kind)
         jobs.append(PanelJob(card, p, own, int(sd)))
+    return cards, jobs
+
+
+def run_all(
+    panels: Mapping[tuple[str, str], pn.Panel | str],
+    specs: Mapping[str, IndicatorSpec],
+    inputs: Mapping[str, SectorInputs],
+    dates: pd.DatetimeIndex,
+    settings: sc.Settings,
+    surrogates_by_tier: Mapping[str, int],
+    seed: int,
+    workers: int,
+    checkpoint: Path | None = None,
+    control_scores: Sequence[str] = CONTROL_SCORES,
+) -> list[sc.Card]:
+    """Return one card per (indicator, score) in `panels` and per control (`panel_jobs`)."""
+    cards, jobs = panel_jobs(panels, specs, inputs, dates, settings, surrogates_by_tier, seed,
+                             control_scores)  # fmt: skip
     cards.extend(scs.run_jobs(jobs, workers, checkpoint, runner=run_one))
     return sorted(cards, key=lambda c: (c.control, c.indicator, c.score))
+
+
+# ---- the holdout (spec/decisions.md 2026-12-21, part 7b)
+
+
+@dataclass(frozen=True)
+class HoldoutPanelJob:
+    """One sector holdout test: its card, panel, Monte Carlo settings and seed."""
+
+    card: sc.HoldoutCard
+    panel: pn.Panel
+    settings: sc.Settings
+    seed: int
+
+
+def _holdout_card(c: sc.Card, passed: bool) -> sc.HoldoutCard:
+    return sc.HoldoutCard(c.indicator, c.score, c.tier, c.timing, c.lookahead_risk, passed,
+                          passed, control=c.control)  # fmt: skip
+
+
+def holdout_jobs(
+    idle: Sequence[sc.Card], jobs: Sequence[PanelJob], hurdles: Mapping[tuple[str, str], bool]
+) -> tuple[list[HoldoutPanelJob], list[sc.HoldoutCard]]:
+    """Return `panel_jobs`' jobs and idle cards as holdout ones: a test is measured in full
+    when it passed its tier hurdle in training (`hurdles`), same panel, settings and seed."""
+    out = [
+        HoldoutPanelJob(_holdout_card(j.card, hurdles.get((j.card.indicator, j.card.score),
+                                                          False)), j.panel, j.settings, j.seed)
+        for j in jobs
+    ]  # fmt: skip
+    rest = []
+    for c in idle:
+        h = _holdout_card(c, hurdles.get((c.indicator, c.score), False))
+        h.status = c.status
+        rest.append(h)
+    return out, rest
+
+
+def run_holdout_job(job: HoldoutPanelJob, first_test_year: int) -> sc.HoldoutCard:
+    """Run one sector holdout test; a `DataError` becomes that card's status."""
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    rng = np.random.default_rng(job.seed)
+    try:
+        return pn.holdout_panel_card(job.card, job.panel, job.settings, rng, first_test_year)
+    except DataError as exc:
+        job.card.status = f"could not be scored: {exc}"
+        return job.card

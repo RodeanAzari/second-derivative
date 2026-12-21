@@ -2753,19 +2753,28 @@ def _holdout_component(component: str, window: "Window", workers: int, command: 
         cards = hr.scorecards(str(db), specs, window, workers, hurdles)
         return hr.scorecards_report(cards, datetime.now(NEW_YORK), snap, command)
     if component == "sectors":
+        # One opening (the guard's `sectors`): the gate study (part 7a), then the sector
+        # scorecards (part 7b), in one report.
         import os
 
+        from second_derivative.backtest.scorecards import training_hurdles
         from second_derivative.indicators.registry import SECTOR
         from second_derivative.sectors.registry import load_sectors, load_thresholds
 
         for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
             os.environ.setdefault(var, "1")
         specs = load_indicators()
+        sector_specs = load_indicators(scopes=SECTOR)
+        sector_list, thresholds = load_sectors(), load_thresholds()
         table = load_categories()
-        s = hr.sectors(str(db), specs, load_indicators(scopes=SECTOR), table,
-                       load_scores(specs, table), load_sectors(), load_thresholds(), window,
-                       workers)  # fmt: skip
-        return hr.sectors_report(s, datetime.now(NEW_YORK), snap, command)
+        s = hr.sectors(str(db), specs, sector_specs, table, load_scores(specs, table),
+                       sector_list, thresholds, window, workers)  # fmt: skip
+        gate = hr.sectors_report(s, datetime.now(NEW_YORK), snap, command)
+        hurdles = {k: v for p in hr.SECTOR_TRAINING_CARDS for k, v in training_hurdles(p).items()}
+        cards = hr.sector_scorecards(str(db), sector_specs, sector_list, thresholds, window,
+                                     workers, hurdles)  # fmt: skip
+        return gate + "\n" + hr.sector_scorecards_report(cards, datetime.now(NEW_YORK), snap,
+                                                         command)  # fmt: skip
     raise ValueError(f"holdout component {component!r} is not built")
 
 
