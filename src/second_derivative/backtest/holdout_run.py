@@ -8,8 +8,10 @@ Each component runs the studies of its phase gate on a `Window`: the dry run on 
 import math
 import tempfile
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 
 import duckdb
@@ -24,7 +26,9 @@ from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import composite_report as cr
 from second_derivative.backtest import gate_report as gr
 from second_derivative.backtest import portfolio_gate as pg
+from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest import scores_report as sr
+from second_derivative.backtest.controls import drawdown_from_high
 from second_derivative.backtest.events_v1_report import grid_of
 from second_derivative.backtest.scorecards import score_labels
 from second_derivative.backtest.window import Window
@@ -40,12 +44,19 @@ from second_derivative.scores import readout as ro
 from second_derivative.scores.config import CategoryTable, ScoresConfig
 from second_derivative.store.asof import asof
 from second_derivative.store.schema import connect
+from second_derivative.validation import scorecard as sc
+from second_derivative.validation.international import load_international
+from second_derivative.validation.markets import load_markets
 from second_derivative.volatility import daily as vd
 from second_derivative.volatility import forecast as fc
 from second_derivative.volatility import gate as vg
 from second_derivative.volatility.config import VolatilityConfig
 
 GATE_SEED = 20261120  # the phase-1 gate's bootstrap seed (`cli.BASELINES_SEED`)
+SCORECARD_SEED = 20261121  # the training scorecards' seed (`sd scorecards --seed`)
+TRAINING_CARDS = Path("reports/scorecards_v2.csv")  # the training hurdle of each test
+# Every pre-registered indicator, as `sd scorecards` selects them.
+SCORECARD_STATUSES = ("mvp", "paid", "phase2", "control")
 # The volatility dry run uses the fit made on 1995-01-01 on 1995-1999: implied volatility
 # starts in 1990, so a 1975 fit has nothing to fit (spec/decisions.md 2026-12-20).
 VOL_DRY_RUN_REFIT_YEAR = 1995
@@ -564,5 +575,147 @@ def analogs_report(a: Analogs, generated_at: datetime, snapshot: str, command: s
         reasons = pd.Series([s for _, s in a.skipped]).value_counts()
         lines += ["", "## Skipped weeks", ""]
         lines += [f"- {reason}: {n}" for reason, n in reasons.items()]
+    lines += ["", "Information only. Not investment advice."]
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class Scorecards:
+    """The scorecard component on one window: one row per indicator (or control) x score, from
+    `scorecard.finish_holdout`."""
+
+    window: Window
+    frame: pd.DataFrame
+    surrogates_by_tier: dict[str, int]
+    boot_reps: int
+
+
+def scorecards(
+    db: str,
+    specs: Mapping[str, IndicatorSpec],
+    window: Window,
+    workers: int,
+    hurdles: Mapping[tuple[str, str], bool],
+    seed: int = SCORECARD_SEED,
+) -> Scorecards:
+    """Return the scorecard component on `window` (spec/decisions.md 2026-12-20, part 6):
+    features as known each week on the window's grid, labels as known on its label date, the
+    full card for the tests that passed their training hurdle, the descriptive part for the
+    rest. `specs`: the pre-registered indicators that can be tested."""
+    con = connect(db)
+    try:
+        first = pd.Timestamp(window.first_test_year - 2, 1, 1)
+        common = scs.common_inputs(con, window, first, pd.Timestamp(window.label_as_of))
+        spx = asof(con, pr.SP500, window.label_as_of)["value"]
+    finally:
+        con.close()
+    testable = [s for s in specs.values() if scs.not_tested(s) is None]
+    prepared: dict[str, scs.Prepared | str] = {
+        k: r for k, s in specs.items() if (r := scs.not_tested(s)) is not None
+    }
+    prepared |= scs.prepare_all(
+        db, common, testable, load_international(), load_markets(), workers, with_pool=False
+    )
+    settings, by_tier = scs.frozen_settings()
+    drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
+    controls = scs.control_jobs(prepared, common, drawdown, settings, seed, by_tier)
+    jobs, idle = scs.holdout_jobs(prepared, specs, common, settings, seed, by_tier, controls,
+                                  hurdles)  # fmt: skip
+    run = partial(scs.run_holdout_job, first_test_year=window.first_test_year)
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        cards = list(pool.map(run, jobs, chunksize=1))
+    frame = sc.finish_holdout([*cards, *idle])
+    frame = frame.sort_values(["control", "score", "indicator"], kind="stable")
+    return Scorecards(window, frame.reset_index(drop=True), by_tier, settings.boot_reps)
+
+
+def _num(v: object, fmt: str = ".3f") -> str:
+    x = float(v)  # type: ignore[arg-type]  # a frame cell
+    return "-" if math.isnan(x) else format(x, fmt)
+
+
+def _num_p(v: object) -> str:
+    return _p(float(v))  # type: ignore[arg-type]  # a frame cell
+
+
+def scorecards_report(sc_: Scorecards, generated_at: datetime, snapshot: str, command: str) -> str:
+    """Return the scorecard component's Markdown report: the full cards with their grades, the
+    controls' check, and the descriptive part of every other test."""
+    w, f = sc_.window, sc_.frame
+    versions = ", ".join(f"{k} {x}" for k, x in library_versions(("numpy", "pandas")).items())
+    tiers = ", ".join(f"{k} {v}" for k, v in sorted(sc_.surrogates_by_tier.items()))
+    tested = f[f["status"] == "tested"]
+    full = tested[tested["full"].astype(bool)]
+    real_full = full[full["control"] == ""]
+    pos = full[full["control"] == "positive"]
+    neg = tested[tested["control"] == "negative"]
+    neg_share = float((neg["p"] < 0.05).mean()) if len(neg) else math.nan
+    graded = ", ".join(
+        f"`{i}` ({s}) {g}"
+        for i, s, g in zip(real_full["indicator"], real_full["score"], real_full["grade"],
+                           strict=True)
+    ) or "none"  # fmt: skip
+    lines = [
+        f"# Indicator scorecards on the {w.name} window",
+        "",
+        f"Generated by `{command}`. Do not edit by hand.",
+        "",
+        f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`",
+        f"- Data snapshot (latest ingestion, UTC): {snapshot}",
+        f"- Libraries: {versions}",
+        f"- Window: weeks from {w.first_test_year} with feature and label known (labels as "
+        f"known on {w.label_as_of}); frozen Firth fit on the weeks from {sc.FIT_FROM} whose "
+        f"label closed before {w.first_test_year}.",
+        f"- Monte Carlo: IAAFT surrogates per tier ({tiers}; tier N uses A's), {sc_.boot_reps} "
+        "block and episode bootstrap draws; seed "
+        f"{SCORECARD_SEED}; training hurdles from `{TRAINING_CARDS}`.",
+        "",
+        "Design: `spec/decisions.md` 2026-12-20, part 6. Full card (Accuracy Score, noise "
+        "line, LOEO, grade with the holdout Monte Carlo p) for the tests that passed their "
+        "tier hurdle in training; every other test is capped at 20 by §10c.7 gate 2 and shows "
+        "the descriptive part only.",
+        "",
+        "## Result",
+        "",
+        f"- Full cards: {len(real_full)} indicators, grades {graded}.",
+        f"- Positive controls (must earn a grade): {int((pos['grade'] != 'U').sum())} of "
+        f"{len(pos)} graded.",
+        f"- Negative controls: {_num(neg_share, '.1%')} with holdout p < 0.05 "
+        f"({len(neg)} tested; about 5% expected).",
+        "",
+        "## Full cards",
+        "",
+        "| Indicator | Score | Events | AUC (interval) | p | AUC10 | BSS10 | J10 | S | R "
+        "| Noise line | LOEO | Accuracy | Grade | Gates |",
+        "|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|",
+    ]
+    for r in full.itertuples(index=False):
+        lo = "rests on one episode" if r.rests_on_one_episode else ("survives" if r.loeo_run
+                                                                     else "not run")  # fmt: skip
+        lines.append(
+            f"| `{r.indicator}` | {r.score} | {r.n_events} | {_num(r.auc)} ({_num(r.auc_lo)} - "
+            f"{_num(r.auc_hi)}) | {_num_p(r.p)} | {_num(r.auc10)} | {_num(r.bss10, '+.3f')} "
+            f"| {_num(r.j10, '+.3f')} | {_num(r.stability, '.2f')} | {_num(r.replication, '.0f')} "
+            f"| {_num(r.noise_line, '.1f')} | {lo} | {_num(r.accuracy, '.1f')} | {r.grade} "
+            f"| {r.gates} |"
+        )
+    lines += [
+        "",
+        "## Descriptive part (capped by training)",
+        "",
+        "| Indicator | Score | Events | AUC (interval) | p | BSS | Hit rate | False alarms |",
+        "|---|---|---:|---|---:|---:|---:|---:|",
+    ]
+    for r in tested[~tested["full"].astype(bool)].itertuples(index=False):
+        lines.append(
+            f"| `{r.indicator}` | {r.score} | {r.n_events} | {_num(r.auc)} ({_num(r.auc_lo)} - "
+            f"{_num(r.auc_hi)}) | {_num_p(r.p)} | {_num(r.bss, '+.3f')} "
+            f"| {_num(r.hit_rate, '.2f')} | {_num(r.false_alarm, '.2f')} |"
+        )
+    idle = f[f["status"] != "tested"]
+    if len(idle):
+        lines += ["", "## Not scored", ""]
+        rows = zip(idle["indicator"], idle["score"], idle["status"], strict=True)
+        lines += [f"- `{i}` ({s}): {st}" for i, s, st in rows]
     lines += ["", "Information only. Not investment advice."]
     return "\n".join(lines) + "\n"
