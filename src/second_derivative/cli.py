@@ -31,7 +31,9 @@ if TYPE_CHECKING:
 
 READINESS_REPORT = Path("reports/data_readiness.md")
 # Holdout components `sd holdout-run` can run so far (phase 4 build order, spec/decisions.md).
-HOLDOUT_BUILT = ("market_scores", "volatility", "portfolio", "analogs", "scorecards")
+HOLDOUT_BUILT = (
+    "market_scores", "volatility", "portfolio", "analogs", "scorecards", "sectors",
+)  # fmt: skip
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
 EVENTS_V1_REPORT = Path("reports/events_v1.md")
@@ -1520,26 +1522,11 @@ def _phase3b_gate() -> int:
         run = ss.load(path, d, c.id, score)
         again = ss.run(d, run.pct, cfg.min_rank_weeks, c.id, score)
         pd.testing.assert_series_equal(again.published, run.published, check_freq=False)
-        drop = [k for k in own if sector_specs[k].lookahead_risk]
+        clean, drop = sg.without_lookahead(c, score, cfg, sector_specs, cats, priors, run,
+                                           clean_market)  # fmt: skip
         la_sector += drop
-        d2 = ss.design(c, score, cfg, sector_specs, cats, priors, [k for k in own if k not in drop])
-        x = run.pct.copy()
-        for col in [k for k in x.columns if k.startswith("market:")]:
-            x[col] = clean_market[col].reindex(x.index)
-        clean = ss.run(d2, x, cfg.min_rank_weeks, c.id, score)
-        lv = levels[c.id]
-        lv.index = pd.DatetimeIndex(lv.index)
-        mk = market_level.copy()
-        mk.index = pd.DatetimeIndex(mk.index)
-        feats = pd.DataFrame(
-            {
-                sg.SCORE: run.published.reindex(dates),
-                sg.NO_LA: clean.published.reindex(dates),
-                sg.MA200: sg.ma200_distance(lv, dates),
-                sg.BETA: market_score / 100.0 * sg.rolling_beta(lv, mk, dates),
-            },
-            index=dates,
-        )
+        feats = sg.gate_features(run.published, clean.published, levels[c.id], market_level,
+                                 market_score, dates)  # fmt: skip
         y = pd.Series(inputs[c.id].labels[score], index=sector_dates).reindex(dates)
         _, out = sg.study(c.id, y, feats, rng)
         results += out
@@ -2765,6 +2752,20 @@ def _holdout_component(component: str, window: "Window", workers: int, command: 
         hurdles = training_hurdles(hr.TRAINING_CARDS)
         cards = hr.scorecards(str(db), specs, window, workers, hurdles)
         return hr.scorecards_report(cards, datetime.now(NEW_YORK), snap, command)
+    if component == "sectors":
+        import os
+
+        from second_derivative.indicators.registry import SECTOR
+        from second_derivative.sectors.registry import load_sectors, load_thresholds
+
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            os.environ.setdefault(var, "1")
+        specs = load_indicators()
+        table = load_categories()
+        s = hr.sectors(str(db), specs, load_indicators(scopes=SECTOR), table,
+                       load_scores(specs, table), load_sectors(), load_thresholds(), window,
+                       workers)  # fmt: skip
+        return hr.sectors_report(s, datetime.now(NEW_YORK), snap, command)
     raise ValueError(f"holdout component {component!r} is not built")
 
 

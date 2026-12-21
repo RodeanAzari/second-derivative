@@ -65,9 +65,9 @@ CONTROL_STREAM = 7  # SeedSequence entropy word for the sector controls
 WINDOW_BEFORE_WEEKS = 104
 
 
-def grid() -> list[date]:
-    """Return the weekly grid of the sector tests, 1926-07 to 1999."""
-    return weekly_grid(GRID_START, TRAINING_END)
+def grid(end: date = TRAINING_END) -> list[date]:
+    """Return the weekly grid of the sector tests, 1926-07 to `end` (1999 in training)."""
+    return weekly_grid(GRID_START, end)
 
 
 @dataclass(frozen=True)
@@ -81,17 +81,21 @@ class SectorInputs:
     drawdown: np.ndarray
 
 
-def _cut(series: pd.Series) -> pd.Series:
-    s = series.loc[: pd.Timestamp(TRAINING_END)]
+def _cut(series: pd.Series, end: date = TRAINING_END) -> pd.Series:
+    s = series.loc[: pd.Timestamp(end)]
     s.index = pd.DatetimeIndex(s.index)
     return s
 
 
 def sector_inputs(
-    level: pd.Series, market: pd.Series, threshold: float, dates: pd.DatetimeIndex
+    level: pd.Series,
+    market: pd.Series,
+    threshold: float,
+    dates: pd.DatetimeIndex,
+    end: date = TRAINING_END,
 ) -> SectorInputs:
     """Return a sector's inputs on `dates` from its total-return index and the market's (both
-    cut at 1999 here).
+    cut at `end`: 1999 in training, the window's label date in the holdout).
 
     Labels (phase 3b step 1): Correction Risk = a fall of T_s within 12 months; Relative Risk =
     trailing the market's total return by 10+ points over 12 months; Bottoming and Rebound =
@@ -101,8 +105,8 @@ def sector_inputs(
     for a 10% threshold, scaled); every week for the others (Bottoming and Rebound condition on
     the episode already; Relative Risk has no "already under way" state of its own). Episode
     windows: each decline of T_s
-    from a high, recovered by 1999, from 104 weeks before its peak to its recovery."""
-    lv, mk = _cut(level), _cut(market)
+    from a high, recovered by `end`, from 104 weeks before its peak to its recovery."""
+    lv, mk = _cut(level, end), _cut(market, end)
     labels = {
         "sector_correction_risk": drop_label(lv, threshold, 12),
         "sector_relative_risk": relative_label(lv, mk, 12),
@@ -130,11 +134,14 @@ def load_sector_inputs(
     sectors: Sequence[SectorConfig],
     thresholds: Mapping[str, float],
     dates: pd.DatetimeIndex,
+    end: date = TRAINING_END,
 ) -> dict[str, SectorInputs]:
-    """Return each sector's inputs from the data known on `LABEL_DATE`."""
+    """Return each sector's inputs from the data known on `LABEL_DATE`, cut at `end`."""
     market = si.market_level(con, LABEL_DATE)
     return {
-        c.id: sector_inputs(si.sector_level(con, c, LABEL_DATE), market, thresholds[c.id], dates)
+        c.id: sector_inputs(
+            si.sector_level(con, c, LABEL_DATE), market, thresholds[c.id], dates, end
+        )
         for c in sectors
     }
 

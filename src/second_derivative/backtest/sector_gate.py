@@ -26,11 +26,14 @@ import numpy as np
 import pandas as pd
 
 from second_derivative.backtest import baselines as bl
+from second_derivative.backtest.window import TRAINING, Window, splits
 from second_derivative.errors import DataError
+from second_derivative.indicators.schema import IndicatorSpec, SectorScore
 from second_derivative.indicators.transforms import above_ma
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.scores.composite import Member, build
-from second_derivative.validation.cv import purged_walk_forward
+from second_derivative.sectors import scores as ss
+from second_derivative.sectors.registry import SectorConfig
 from second_derivative.validation.mapping import fit_logit
 
 GATE_P = 0.10
@@ -99,22 +102,75 @@ def market_categories(
     return comp.categories.rename(columns=lambda c: f"market:{c}")
 
 
+def without_lookahead(
+    sector: SectorConfig,
+    score: SectorScore,
+    cfg: ss.SectorScoresConfig,
+    specs: Mapping[str, IndicatorSpec],
+    cats: Sequence[str],
+    priors: Mapping[str, float],
+    run: ss.SectorRun,
+    clean_market: pd.DataFrame,
+) -> tuple[ss.SectorRun, list[str]]:
+    """Return the sector score rebuilt without its look-ahead-risk members (§5): its own
+    members with `lookahead_risk` dropped, its market categories replaced by `clean_market`'s
+    (`market_categories` without the market's look-ahead-risk members); and the dropped ids."""
+    own = [k for k in run.pct.columns if not k.startswith("market:")]
+    drop = [k for k in own if specs[k].lookahead_risk]
+    d = ss.design(sector, score, cfg, specs, cats, priors, [k for k in own if k not in drop])
+    x = run.pct.copy()
+    for col in [k for k in x.columns if k.startswith("market:")]:
+        x[col] = clean_market[col].reindex(x.index)
+    return ss.run(d, x, cfg.min_rank_weeks, sector.id, score), drop
+
+
+def gate_features(
+    published: pd.Series,
+    clean: pd.Series,
+    level: pd.Series,
+    market_level: pd.Series,
+    market_score: pd.Series,
+    dates: pd.DatetimeIndex,
+) -> pd.DataFrame:
+    """Return the gate's four forecast inputs on `dates`: the published sector score, the score
+    without look-ahead-risk members, the 200-day distance and market Correction Risk / 100 x
+    the sector's beta (`market_score` on `dates`, 0-100; the levels are total-return indexes)."""
+    lv = level.copy()
+    lv.index = pd.DatetimeIndex(lv.index)
+    mk = market_level.copy()
+    mk.index = pd.DatetimeIndex(mk.index)
+    return pd.DataFrame(
+        {
+            SCORE: published.reindex(dates),
+            NO_LA: clean.reindex(dates),
+            MA200: ma200_distance(lv, dates),
+            BETA: market_score / 100.0 * rolling_beta(lv, mk, dates),
+        },
+        index=dates,
+    )
+
+
 def walk_forward(
-    x: np.ndarray, y: np.ndarray, dates: pd.DatetimeIndex
+    x: np.ndarray, y: np.ndarray, dates: pd.DatetimeIndex, window: Window = TRAINING
 ) -> tuple[np.ndarray, list[int]]:
     """Return `baselines.walk_forward`'s probabilities and the years whose fit failed (one
     class in the training weeks, or separated classes with no finite slope): those years get
-    no probability, so their weeks are not scored, instead of stopping the run."""
+    no probability, so their weeks are not scored, instead of stopping the run. Fits by the
+    window's rule; a frozen window's failed or missing fit (no week before the scored ones) is
+    reported as its first scored year."""
     ok = ~np.isnan(x) & ~np.isnan(y)
     rows = np.flatnonzero(ok)
     prob = np.full(len(x), np.nan)
     failed: list[int] = []
-    for s in purged_walk_forward(dates[rows], bl.FIRST_TEST_YEAR, bl.HORIZON_MONTHS):
+    fits = splits(dates[rows], window, bl.HORIZON_MONTHS)
+    if window.frozen_fit and not fits:
+        failed.append(window.first_test_year)  # no week to fit on before the scored weeks
+    for s in fits:
         train, test = rows[s.train], rows[s.test]
         try:
             fit = fit_logit(x[train], y[train])
         except DataError:
-            failed.append(int(s.name))
+            failed.append(window.first_test_year if window.frozen_fit else int(s.name))
             continue
         prob[test] = fit.predict(x[test])
     return prob, failed
@@ -151,13 +207,15 @@ def study(
     features: pd.DataFrame,
     rng: np.random.Generator,
     boot_reps: int = bl.BOOT_REPS,
+    window: Window = TRAINING,
 ) -> tuple[pd.DataFrame, list[SectorResult]]:
     """Return one sector's walk-forward probabilities (one column per forecast) and its gate
     results per sample. `labels`: the sector's Correction Risk label on the weekly grid;
     `features`: columns `sector_score`, `sector_score_no_lookahead`, `ma200_rule`,
     `market_beta` on the same grid. Each forecast is fitted on its own available weeks; a week
     is scored only where every forecast has a probability (a missing feature, or a score that
-    starts too late for any fit before that year, drops it)."""
+    starts too late for any fit before that year, drops it). Fits and samples are the
+    window's."""
     dates = pd.DatetimeIndex(labels.index)
     y = labels.to_numpy(dtype="float64")
     probs: dict[str, np.ndarray] = {}
@@ -165,18 +223,20 @@ def study(
     for f in FORECASTS:
         key = f.features[TARGET]
         x = bl.model_input(f, features[key] if key else None, len(dates))
-        probs[f.id], years = walk_forward(x, y, dates)
+        probs[f.id], years = walk_forward(x, y, dates, window)
         if years:
             failed[f.id] = years
     p = pd.DataFrame(probs, index=dates)
     missing = p.isna().any(axis=1).to_numpy()
     out = []
-    for sample, (a, b) in bl.SAMPLES.items():
+    for sample, (a, b) in window.samples.items():
         in_s = np.asarray((dates >= pd.Timestamp(a)) & (dates <= pd.Timestamp(b)))
         closed = in_s & ~np.isnan(y)
         ok = closed & ~missing
         if not ok.any():
-            raise DataError(f"{sector}: no scored week in {sample}")
+            why = "; ".join(f"{NAMES[k]} has no fit in {', '.join(map(str, ys))}"
+                            for k, ys in failed.items())  # fmt: skip
+            raise DataError(f"{sector}: no scored week in {sample}" + (f" ({why})" if why else ""))
         yy = y[ok]
         prob = {k: p[k].to_numpy()[ok] for k in p.columns}
         cards = {

@@ -28,13 +28,16 @@ from second_derivative.backtest import gate_report as gr
 from second_derivative.backtest import portfolio_gate as pg
 from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest import scores_report as sr
+from second_derivative.backtest import sector_gate as sg
+from second_derivative.backtest import sector_scorecards as sec
+from second_derivative.backtest import sector_scores_report as ssr
 from second_derivative.backtest.controls import drawdown_from_high
 from second_derivative.backtest.events_v1_report import grid_of
 from second_derivative.backtest.scorecards import score_labels
 from second_derivative.backtest.window import Window
 from second_derivative.conventions.calendar import trading_days, weekly_grid
 from second_derivative.errors import DataError, ValidationError
-from second_derivative.indicators.schema import IndicatorSpec
+from second_derivative.indicators.schema import IndicatorSpec, SectorScore
 from second_derivative.portfolio import engine as en
 from second_derivative.portfolio import model as pm
 from second_derivative.portfolio import returns as pr
@@ -42,6 +45,9 @@ from second_derivative.portfolio.config import ModelPortfolios
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.scores import readout as ro
 from second_derivative.scores.config import CategoryTable, ScoresConfig
+from second_derivative.sectors import inputs as si
+from second_derivative.sectors import scores as ss
+from second_derivative.sectors.registry import SectorConfig
 from second_derivative.store.asof import asof
 from second_derivative.store.schema import connect
 from second_derivative.validation import scorecard as sc
@@ -718,4 +724,156 @@ def scorecards_report(sc_: Scorecards, generated_at: datetime, snapshot: str, co
         rows = zip(idle["indicator"], idle["score"], idle["status"], strict=True)
         lines += [f"- `{i}` ({s}): {st}" for i, s, st in rows]
     lines += ["", "Information only. Not investment advice."]
+    return "\n".join(lines) + "\n"
+
+
+# ---- sectors (spec/decisions.md 2026-12-21, part 7a)
+
+
+@dataclass(frozen=True)
+class Sectors:
+    """The sector component on one window: the phase-3b gate study per tested sector."""
+
+    window: Window
+    results: list[sg.SectorResult]
+    names: dict[str, str]  # tested sector id -> name, in test order
+    unscored: dict[str, str]  # sector id -> why it has no scored week
+    lookahead: list[str]  # look-ahead-risk members left out of the second score
+
+
+def sectors(
+    db: str,
+    specs: Mapping[str, IndicatorSpec],
+    sector_specs: Mapping[str, IndicatorSpec],
+    table: CategoryTable,
+    cfg: ScoresConfig,
+    sector_list: Sequence[SectorConfig],
+    thresholds: Mapping[str, float],
+    window: Window,
+    workers: int,
+    boot_reps: int = bl.BOOT_REPS,
+) -> Sectors:
+    """Return the sector component on `window`: market Correction Risk on the window's grid,
+    each tested sector's Correction Risk rebuilt from its members' features as known each week
+    of the sector grid, labels from the sector data of `sector_scorecards.LABEL_DATE` cut at
+    the window's label date, and the phase-3b gate study with the window's fits."""
+    score: SectorScore = "sector_correction_risk"
+    source = ss.MARKET_SOURCE[score]
+    dates = pd.DatetimeIndex(bl.grid(window)).as_unit("s")
+    sector_grid = sec.grid(window.grid_end)
+    sector_dates = pd.DatetimeIndex(sector_grid).as_unit("s")
+    r = cr.run(db, specs, cfg, table, bl.grid(window), workers)
+    with tempfile.TemporaryDirectory() as tmp:
+        ro.save_outputs(r, Path(tmp) / f"{source}.parquet")
+        market = lib.read_score_cache(Path(tmp), (source,))
+    pct = r.pct.astype("float64")
+    pct.index = pd.DatetimeIndex(pct.index).as_unit("s")
+    weights = table.weights(source)
+    la_market = [m.id for m in r.members if specs[m.id].lookahead_risk]
+    clean_market = sg.market_categories(pct, r.members, weights, la_market)
+    cats = [c.removeprefix("market:") for c in ss.market_inputs(market, source).columns]
+    scfg = ss.load_config(sector_specs)
+    tested = sec.testable(sector_list)
+    need = {i: sector_specs[i] for i in scfg.members[score]}
+    feats = sec.features(db, need, sector_list, sector_grid, workers)
+    con = connect(db)
+    try:
+        inputs = sec.load_sector_inputs(con, tested, thresholds, sector_dates, window.label_as_of)
+        market_level = si.market_level(con, sec.LABEL_DATE)
+        levels = {c.id: si.sector_level(con, c, sec.LABEL_DATE) for c in tested}
+    finally:
+        con.close()
+    market_score = market[source].reindex(dates)
+    rng = np.random.default_rng(GATE_SEED)
+    results: list[sg.SectorResult] = []
+    unscored: dict[str, str] = {}
+    la_sector: set[str] = set()
+    for c in tested:
+        d, x = ssr.inputs(c, score, scfg, sector_specs, market, table, feats, sector_dates)
+        run = ss.run(d, x, scfg.min_rank_weeks, c.id, score)
+        clean, drop = sg.without_lookahead(c, score, scfg, sector_specs, cats, weights, run,
+                                           clean_market)  # fmt: skip
+        la_sector |= set(drop)
+        f = sg.gate_features(run.published, clean.published, levels[c.id], market_level,
+                             market_score, dates)  # fmt: skip
+        y = pd.Series(inputs[c.id].labels[score], index=sector_dates).reindex(dates)
+        try:
+            _, out = sg.study(c.id, y, f, rng, boot_reps, window)
+        except DataError as exc:
+            unscored[c.id] = str(exc)
+            continue
+        results += out
+    return Sectors(window, results, {c.id: c.name for c in tested}, unscored,
+                   sorted({*la_market, *la_sector}))  # fmt: skip
+
+
+def sectors_report(s: Sectors, generated_at: datetime, snapshot: str, command: str) -> str:
+    """Return the sector component's Markdown report: the phase-3b gate rule on the window
+    (a sector with no scored week counts as not passing)."""
+    w = s.window
+    versions = ", ".join(f"{k} {x}" for k, x in library_versions(("numpy", "pandas")).items())
+    sample = next(iter(w.samples))
+    main = [r for r in s.results if r.sample == sample]
+    n = len(s.names)
+    need = n // 2 + 1
+    passed = [r for r in main if r.passes()]
+    two = [r for r in main if r.passes((sg.BASE, sg.MA200))]
+    no_la = [r for r in main if r.passes(no_la=True)]
+    fit = "one frozen fit" if w.frozen_fit else "fits refitted each January"
+    lines = [
+        f"# Sector Correction Risk on the {w.name} window",
+        "",
+        f"Generated by `{command}`. Do not edit by hand.",
+        "",
+        f"- Generated: {generated_at:%Y-%m-%d %H:%M %Z}; code `{git_hash()}`",
+        f"- Data snapshot (latest ingestion, UTC): {snapshot}",
+        f"- Libraries: {versions}",
+        f"- Window: weeks from {w.first_test_year} with a closed label ({sample}); {fit} on "
+        f"the weeks from {w.fit_start.year} whose label closed before {w.first_test_year}; "
+        f"sector data as known on {sec.LABEL_DATE}, labels cut at {w.label_as_of}.",
+        "- Ken French industry data, internal research only (owner, 2026-12-01).",
+        "",
+        "Design: `spec/decisions.md` 2026-12-21, part 7a (the phase-3b gate study of "
+        "`reports/phase3b_gate.md` with only the window moved).",
+        "",
+        "## Result",
+        "",
+        f"- **Gate: {'met' if len(passed) >= need else 'not met'}.** Sector Correction Risk "
+        f"beats the sector base rate, the sector 200-day rule and market Correction Risk x "
+        f"sector beta (log loss, one-sided DM p < {sg.GATE_P:.2f}) in **{len(passed)} of "
+        f"{n}** tested sectors; the gate needs more than half ({need}).",
+        f"- Against the base rate and the 200-day rule only: {len(two)} of {n}.",
+        f"- Without the look-ahead-risk members: {len(no_la)} of {n}.",
+        "- Sectors that pass: " + (", ".join(s.names[r.sector] for r in passed) or "none") + ".",
+        "",
+        "## Each sector",
+        "",
+        "| Sector | Weeks (not scored) | Spells | Base rate | Score | Score w/o LA | Base "
+        "| 200-day | Market x beta | p vs base | p vs 200-day | p vs market x beta "
+        "| AUC score | Pass | Pass w/o LA |",
+        "|---|" + "---|" * 14,
+    ]
+    for r in main:
+        ll = r.log_loss
+        lines.append(
+            f"| {s.names[r.sector]} | {r.weeks} ({r.dropped}) | {r.spells} | "
+            f"{r.base_rate:.2f} | {ll[sg.SCORE]:.3f} | {ll[sg.NO_LA]:.3f} | {ll[sg.BASE]:.3f} | "
+            f"{ll[sg.MA200]:.3f} | {ll[sg.BETA]:.3f} | {_p(r.p_vs[sg.BASE])} | "
+            f"{_p(r.p_vs[sg.MA200])} | {_p(r.p_vs[sg.BETA])} | {r.auc[sg.SCORE]:.2f} | "
+            f"{'yes' if r.passes() else 'no'} | {'yes' if r.passes(no_la=True) else 'no'} |"
+        )
+    fails = [(r.sector, k) for r in main for k in r.failed]
+    lines += ["", "## Not scored", ""]
+    lines += [f"- {s.names[k]}: {why}" for k, why in s.unscored.items()]
+    lines += [f"- {s.names[k]}: {sg.NAMES[f]} has no fit" for k, f in fails]
+    if not s.unscored and not fails:
+        lines.append("- none")
+    lines += [
+        "",
+        "Look-ahead-risk members left out of the second score: "
+        + (", ".join(f"`{i}`" for i in s.lookahead) or "none")
+        + ".",
+        "",
+        "Information only. Not investment advice.",
+    ]
     return "\n".join(lines) + "\n"
