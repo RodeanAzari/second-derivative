@@ -4,7 +4,7 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility, portfolio, analogs built)._
+_Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility, portfolio, analogs, scorecards built)._
 
 ## Where we are
 
@@ -79,10 +79,11 @@ _Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility
    `volatility` (PR #131; dry run 204 s, 1995 fit), `portfolio` (PR #133; dry run 85 s,
    reproduces `phase3c_gate.csv` rows 1975-1999; conditioned variant not run), `analogs` (PR
    #135; dry run 22 min, mostly the score panel, which it computes since the cache ends 1999;
-   forward at blend 0.5 / min similarity 25, no leave-one-out); designs pre-registered in
-   `spec/decisions.md` 2026-12-20. **Next, in order:** scorecards on the holdout
-   (holdout Monte Carlo p, §10c.7); sectors; held-out markets (download through the guard); then
-   the full dry run. Caches `sector_scores` and `analog_gate` are stale since PR #129 (rebuilt at
+   forward at blend 0.5 / min similarity 25, no leave-one-out), `scorecards` (PR #137; dry run
+   147 min at 14 workers; full cards for the 3 hurdle passers plus positive controls, the rest
+   descriptive and capped by training; K from one frozen Firth fit from 1970); designs
+   pre-registered in `spec/decisions.md` 2026-12-20. **Next, in order:** sectors; held-out
+   markets (download through the guard); then the full dry run. Caches `sector_scores` and `analog_gate` are stale since PR #129 (rebuilt at
    the freeze; not used by the scheduled jobs). The `frozen-v1` tag and the opening need the
    owner's separate yes. Trigger-tag review (step 0(c)) is the owner's.
 10. **Daily job:** 2026-12-18 daily run was red (eia.gov HTTP 403 on the two EIA datasets; the
