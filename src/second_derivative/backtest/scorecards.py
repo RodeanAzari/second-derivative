@@ -87,16 +87,23 @@ def score_labels(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> p
     return labels
 
 
-def common_inputs(con: duckdb.DuckDBPyConnection) -> Common:
-    """Return the shared inputs (labels as known on `LABEL_AS_OF`)."""
-    grid = bl.grid()
+def common_inputs(
+    con: duckdb.DuckDBPyConnection,
+    window: Window = TRAINING,
+    window_first: pd.Timestamp = WINDOW_FIRST,
+    window_last: pd.Timestamp = WINDOW_LAST,
+) -> Common:
+    """Return the shared inputs on `window`'s grid (labels as known on its label date); LOEO
+    windows of the S&P 500 declines of 10%+ peaking from `window_first` to `window_last` that
+    have recovered by then."""
+    grid = bl.grid(window)
     idx = pd.DatetimeIndex(grid)
-    labels = score_labels(con)
-    spx = asof(con, "yahoo:^GSPC:close", LABEL_AS_OF)["value"]
+    labels = score_labels(con, window)
+    spx = asof(con, "yahoo:^GSPC:close", window.label_as_of)["value"]
     spx.index = pd.DatetimeIndex(spx.index)
     high = spx.rolling("365D").max()
     near = (spx / high - 1.0 >= NEAR_HIGH).reindex(idx).to_numpy()
-    usrec = asof(con, "fred:USREC", LABEL_AS_OF)["value"]
+    usrec = asof(con, "fred:USREC", window.label_as_of)["value"]
     usrec.index = pd.DatetimeIndex(usrec.index)
     month = idx.to_period("M").to_timestamp()
     rec = usrec.reindex(month).fillna(0.0).to_numpy() == 1.0
@@ -109,7 +116,7 @@ def common_inputs(con: duckdb.DuckDBPyConnection) -> Common:
     windows = tuple(
         sc.Window(f"{d.peak:%Y-%m}", d.peak - pd.Timedelta(weeks=104), d.recovery)
         for d in declines_from_highs(spx, min_depth=0.10)
-        if d.recovery is not None and WINDOW_FIRST <= d.peak <= WINDOW_LAST
+        if d.recovery is not None and window_first <= d.peak <= window_last
     )  # fmt: skip
     ends = [
         d
@@ -202,8 +209,10 @@ def prepare(
     spec: IndicatorSpec,
     intl: IntlConfig,
     markets: MarketsConfig,
+    with_pool: bool = True,
 ) -> Prepared:
-    """Return an indicator's US samples (one per score fed) and its pool, if any."""
+    """Return an indicator's US samples (one per score fed) and, with `with_pool`, its pool, if
+    any (the holdout scores the US samples only; held-out markets are their own component)."""
     f = weekly_feature(con, spec, common.grid)
     samples: dict[str, sc.UsSample] = {}
     for score, sign in spec.feeds.items():
@@ -221,18 +230,18 @@ def prepare(
             event_starts=common.recession_starts if coincident else None,
         )
     pool = None
-    if spec.id in intl.indicators and "correction_risk" in spec.feeds:
+    if with_pool and spec.id in intl.indicators and "correction_risk" in spec.feeds:
         pool = build_pool(con, common, spec, f.pct, intl, markets)
     return Prepared(spec, samples, pool, f.path)
 
 
 def _prepare_one(
-    args: tuple[str, IndicatorSpec, Common, IntlConfig, MarketsConfig],
+    args: tuple[str, IndicatorSpec, Common, IntlConfig, MarketsConfig, bool],
 ) -> Prepared | str:
-    db, spec, common, intl, markets = args
+    db, spec, common, intl, markets, with_pool = args
     con = duckdb.connect(db, read_only=True)
     try:
-        return prepare(con, common, spec, intl, markets)
+        return prepare(con, common, spec, intl, markets, with_pool)
     except DataError as exc:
         return f"no usable data before 2000 ({exc})"
     finally:
@@ -246,10 +255,12 @@ def prepare_all(
     intl: IntlConfig,
     markets: MarketsConfig,
     workers: int,
+    with_pool: bool = True,
 ) -> dict[str, Prepared | str]:
     """Return each indicator's inputs, or why it could not be built (in parallel)."""
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        out = pool.map(_prepare_one, [(db, s, common, intl, markets) for s in specs])
+        args = [(db, s, common, intl, markets, with_pool) for s in specs]
+        out = pool.map(_prepare_one, args)
         return {s.id: r for s, r in zip(specs, out, strict=True)}
 
 
@@ -441,3 +452,75 @@ def run_all(
             cards.append(card)
     cards.extend(run_jobs(jobs, workers, checkpoint))
     return sorted(cards, key=lambda c: (c.control, c.indicator, c.score))
+
+
+@dataclass(frozen=True)
+class HoldoutJob:
+    """One holdout test: its card, sample, LOEO windows, Monte Carlo settings and seed."""
+
+    card: sc.HoldoutCard
+    sample: sc.UsSample
+    windows: tuple[sc.Window, ...]
+    settings: sc.Settings
+    seed: int
+
+
+def training_hurdles(path: Path) -> dict[tuple[str, str], bool]:
+    """Return {(indicator, score): passed its tier hurdle} for every tested training card in
+    the scorecards CSV (`reports/scorecards_v2.csv`)."""
+    frame = pd.read_csv(path)
+    tested = frame[frame["status"] == "tested"]
+    return {
+        (str(i), str(s)): bool(h)
+        for i, s, h in zip(tested["indicator"], tested["score"], tested["hurdle"], strict=True)
+    }
+
+
+def holdout_jobs(
+    prepared: Mapping[str, Prepared | str],
+    specs: Mapping[str, IndicatorSpec],
+    common: Common,
+    settings: sc.Settings,
+    seed: int,
+    surrogates_by_tier: Mapping[str, int],
+    controls: Sequence[Job],
+    hurdles: Mapping[tuple[str, str], bool],
+) -> tuple[list[HoldoutJob], list[sc.HoldoutCard]]:
+    """Return the holdout jobs (indicators x scores fed, seeded as in `run_all`, then the
+    controls with their own seeds) and the cards that cannot be run (with why). A test is
+    measured in full when it passed its tier hurdle in training (`hurdles`)."""
+    tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
+    seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
+    jobs: list[HoldoutJob] = []
+    idle: list[sc.HoldoutCard] = []
+    for (ind, score), sd in zip(tests, seeds, strict=True):
+        spec, p = specs[ind], prepared[ind]
+        passed = hurdles.get((ind, score), False)
+        card = sc.HoldoutCard(ind, score, spec.tier, spec.timing, spec.lookahead_risk, passed,
+                              passed, control="negative" if spec.tier == "N" else "")  # fmt: skip
+        if not isinstance(p, Prepared):
+            card.status = p
+            idle.append(card)
+            continue
+        own = _own_settings(settings, spec.tier, ind, surrogates_by_tier)
+        jobs.append(HoldoutJob(card, p.samples[score], common.windows, own, int(sd)))
+    for j in controls:
+        c = j.card
+        passed = hurdles.get((c.indicator, c.score), False)
+        card = sc.HoldoutCard(c.indicator, c.score, c.tier, c.timing, c.lookahead_risk, passed,
+                              passed, control=c.control)  # fmt: skip
+        jobs.append(HoldoutJob(card, j.sample, common.windows, j.settings, j.seed))
+    return jobs, idle
+
+
+def run_holdout_job(job: HoldoutJob, first_test_year: int) -> sc.HoldoutCard:
+    """Run one holdout test; a `DataError` (the sample cannot support it) becomes its status."""
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    rng = np.random.default_rng(job.seed)
+    card = replace(job.card)
+    try:
+        return sc.holdout_card(card, job.sample, job.windows, job.settings, rng, first_test_year)
+    except DataError as exc:
+        fresh = replace(job.card)  # nothing half-measured is kept
+        fresh.status = f"could not be scored: {exc}"
+        return fresh

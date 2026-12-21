@@ -180,3 +180,33 @@ def test_analogs_report_states_both_parts_and_the_setting() -> None:
     assert "blend 0.5, minimum similarity 25 (the engine as shown)" in text
     assert "Test weeks: 60 of 64 (1 skipped), 2 folds; 10.0% fell back" in text
     assert "- no candidate episode: 1" in text
+
+
+def test_scorecards_report_lists_full_cards_controls_and_capped_tests() -> None:
+    from second_derivative.validation import scorecard as sc
+
+    def card(ind: str, full: bool, control: str = "", **kw: object) -> sc.HoldoutCard:
+        base: dict[str, object] = {
+            "indicator": ind, "score": "rebound", "tier": "C", "timing": "leading",
+            "lookahead_risk": False, "hurdle_passed": full, "full": full, "control": control,
+            "n_events": 9, "auc": 0.7, "auc_lo": 0.6, "auc_hi": 0.8, "p": 0.004, "auc10": 0.65,
+            "bss10": 0.05, "j10": 0.2, "stability": 1.0, "replication": 1.0, "noise_line": 20.0,
+            "loeo_run": True,
+        }  # fmt: skip
+        base.update(kw)
+        return sc.HoldoutCard(**base)  # type: ignore[arg-type]  # test helper
+
+    frame = sc.finish_holdout([
+        card("coppock_curve", True), card("placebo_random_walk_01", False, "negative", p=0.3),
+        card("control_noisy_outcome", True, "positive"), card("dgs10_level", False),
+        card("aaii", False, status="AAII survey not ingested"),
+    ])  # fmt: skip
+    cards = hr.Scorecards(holdout(date(2026, 12, 18)), frame, {"A": 10000, "C": 50000}, 2000)
+    when = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("America/New_York"))
+    text = hr.scorecards_report(cards, when, "snap", "uv run sd holdout-run")
+    assert text.startswith("# Indicator scorecards on the holdout window")
+    assert "Full cards: 1 indicators, grades `coppock_curve` (rebound) " in text
+    assert "Positive controls (must earn a grade): 1 of 1 graded." in text
+    assert "Negative controls: 0.0% with holdout p < 0.05 (1 tested" in text
+    assert "| `dgs10_level` | rebound | 9 |" in text  # descriptive, capped by training
+    assert "- `aaii` (rebound): AAII survey not ingested" in text

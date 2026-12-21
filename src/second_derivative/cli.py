@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 READINESS_REPORT = Path("reports/data_readiness.md")
 # Holdout components `sd holdout-run` can run so far (phase 4 build order, spec/decisions.md).
-HOLDOUT_BUILT = ("market_scores", "volatility", "portfolio", "analogs")
+HOLDOUT_BUILT = ("market_scores", "volatility", "portfolio", "analogs", "scorecards")
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
 EVENTS_V1_REPORT = Path("reports/events_v1.md")
@@ -2754,6 +2754,17 @@ def _holdout_component(component: str, window: "Window", workers: int, command: 
         finally:
             con.close()
         return hr.analogs_report(a, datetime.now(NEW_YORK), snap, command)
+    if component == "scorecards":
+        import os
+
+        from second_derivative.backtest.scorecards import training_hurdles
+
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            os.environ.setdefault(var, "1")
+        specs = {k: s for k, s in load_indicators().items() if s.status in hr.SCORECARD_STATUSES}
+        hurdles = training_hurdles(hr.TRAINING_CARDS)
+        cards = hr.scorecards(str(db), specs, window, workers, hurdles)
+        return hr.scorecards_report(cards, datetime.now(NEW_YORK), snap, command)
     raise ValueError(f"holdout component {component!r} is not built")
 
 

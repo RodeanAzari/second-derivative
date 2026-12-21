@@ -18,16 +18,17 @@ Benjamini-Hochberg, the hurdle and the grade are applied across all tests afterw
 """
 
 import contextlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from second_derivative.backtest.window import frozen_split
 from second_derivative.errors import DataError
 from second_derivative.validation import bootstrap as bs
-from second_derivative.validation.cv import cpcv
+from second_derivative.validation.cv import Split, cpcv
 from second_derivative.validation.mapping import out_of_fold
 from second_derivative.validation.metrics import auc, log_loss
 from second_derivative.validation.montecarlo import matched_alarm_test, rotation_test
@@ -274,11 +275,13 @@ def skill(
     horizon_months: int,
     boot_reps: int,
     rng: np.random.Generator,
+    splits: list[Split] | None = None,
 ) -> Skill:
     """Return the skill parts from CPCV out-of-fold Firth probabilities (§10c.3) on the rows
-    given (all with x and y known). A part whose bootstrap is undefined on every draw (e.g. no
-    event on early-warning weeks) counts as 0."""
-    oof = out_of_fold(x, y, cpcv(dates, horizon_months), firth=True)
+    given (all with x and y known), or from `splits` when given (the holdout's one frozen fit:
+    the parts are then measured on its test rows only). A part whose bootstrap is undefined on
+    every draw (e.g. no event on early-warning weeks) counts as 0."""
+    oof = out_of_fold(x, y, cpcv(dates, horizon_months) if splits is None else splits, firth=True)
     r = oof.rows
     min_block = horizon_months * 52 / 12
     try:
@@ -310,10 +313,12 @@ def skill(
     )
 
 
-def decade_aucs(s: UsSample, rows: Bools) -> dict[str, float]:
-    """Return the AUC in each decade 1950-1999 with at least one event and both classes."""
+def decade_aucs(s: UsSample, rows: Bools, first: int = 1950, last: int = 1999) -> dict[str, float]:
+    """Return the AUC in each calendar decade from `first`'s to `last` (years outside
+    `first`-`last` left out) with at least one event and both classes."""
     out: dict[str, float] = {}
-    for start in range(1950, 2000, 10):
+    rows = rows & _years(s.dates, first, last)
+    for start in range(first - first % 10, last + 1, 10):
         m = rows & (s.dates.year >= start) & (s.dates.year < start + 10)
         m &= ~np.isnan(s.x) & ~np.isnan(s.y)
         yy = s.y[m]
@@ -414,27 +419,33 @@ def _replication_share(rep: dict[str, tuple[float, float]]) -> tuple[float, floa
     return float(np.mean(ok)), (min(same_sign) if same_sign else 1.0)
 
 
-def noise_line(
-    s: UsSample, train: Bools, pool: Pool | None, settings: Settings, rng: np.random.Generator
-) -> float:
-    """Return the 95th percentile of the raw Accuracy Score of IAAFT surrogates of the
-    indicator (same persistence, same labels) run through the same score (§10c.7 gate 3)."""
+def _noise_draws(s: UsSample, settings: Settings, rng: np.random.Generator) -> Iterator[UsSample]:
+    """Yield `settings.noise_reps` copies of `s` whose feature is an IAAFT surrogate of x (same
+    values and persistence, missing weeks kept) with a flag cut at the quantile that keeps the
+    real flag's time in alarm. All surrogates are drawn from `rng` before the first copy."""
     xs_full, _ = _run(s.x, s.y, np.ones(len(s.x), dtype=bool))
     first = int(np.flatnonzero(~np.isnan(s.x))[0])
     sur = _surrogates(xs_full, settings.noise_reps, rng, settings.iaaft_iter)
-    # Surrogates keep x's values, so a cut at the same quantile keeps the real flag's time in
-    # alarm.
     known = ~np.isnan(s.x)
     alarm = float(np.mean(s.flag[known] == 1))
     cut = float(np.quantile(s.x[known], 1.0 - alarm)) if alarm > 0 else np.inf
-    scores = []
     for k in range(settings.noise_reps):
         xk = s.x.copy()
         xk[first : first + len(xs_full)] = sur[k]
         xk[~known] = np.nan
         fk = np.where(known, (xk >= cut).astype("float64"), np.nan)
-        sk_s = UsSample(s.dates, xk, s.y, s.calm, fk, s.horizon_months, s.timing,
-                        s.in_event, s.event_starts)  # fmt: skip
+        yield UsSample(s.dates, xk, s.y, s.calm, fk, s.horizon_months, s.timing,
+                       s.in_event, s.event_starts)  # fmt: skip
+
+
+def noise_line(
+    s: UsSample, train: Bools, pool: Pool | None, settings: Settings, rng: np.random.Generator
+) -> float:
+    """Return the 95th percentile of the raw Accuracy Score of IAAFT surrogates of the
+    indicator (same persistence, same labels) run through the same score (§10c.7 gate 3)."""
+    scores = []
+    for sk_s in _noise_draws(s, settings, rng):
+        xk = sk_s.x
         rows = train & ~np.isnan(xk) & ~np.isnan(s.y)
         try:
             sk = skill(xk[rows], s.y[rows], s.calm[rows], sk_s.flag[rows], s.dates[rows],
@@ -606,3 +617,178 @@ def finish(cards: Sequence[Card]) -> pd.DataFrame:
 
 
 WEIGHT_USE = {"A": "normal weight", "B": "normal weight", "C": "half weight", "U": "weight 0"}
+
+
+# --- The holdout (phase 4; spec/decisions.md 2026-12-20, part 6) ------------------------------
+
+FIT_FROM = 1970  # the holdout's frozen fit uses the training weeks from this year
+
+
+@dataclass
+class HoldoutCard:
+    """One indicator x score on a holdout window. `full`: the test passed its tier hurdle in
+    training, so the whole card is measured (noise line, LOEO); otherwise only the descriptive
+    part. `p` is the holdout Monte Carlo p (M3)."""
+
+    indicator: str
+    score: str
+    tier: str
+    timing: str
+    lookahead_risk: bool
+    hurdle_passed: bool  # in training
+    full: bool
+    control: str = ""
+    status: str = "tested"
+    n_events: int = 0
+    base_rate_train: float = float("nan")
+    auc: float = float("nan")
+    auc_lo: float = float("nan")
+    auc_hi: float = float("nan")
+    p: float = float("nan")
+    auc10: float = float("nan")
+    bss10: float = float("nan")
+    j10: float = float("nan")
+    bss: float = float("nan")
+    hit_rate: float = float("nan")
+    false_alarm: float = float("nan")
+    detect_delay_weeks: float = float("nan")
+    false_detection: float = float("nan")
+    decade_aucs: dict[str, float] = field(default_factory=dict)
+    stability: float = float("nan")
+    replication: float = 0.0
+    loeo_run: bool = False
+    rests_on_one_episode: bool = False
+    loeo_worst: str = ""
+    loeo_worst_p: float = float("nan")
+    noise_line: float = float("nan")
+
+
+def _holdout_rows(s: UsSample, first_test_year: int) -> tuple[Bools, Bools]:
+    """Return (rows of the frozen fit and the holdout, holdout rows), all with x and y known."""
+    has = ~np.isnan(s.x) & ~np.isnan(s.y)
+    hold = has & np.asarray(s.dates.year >= first_test_year, dtype=bool)
+    return has & np.asarray(s.dates.year >= FIT_FROM, dtype=bool), hold
+
+
+def _holdout_skill(
+    s: UsSample, x: Floats, flag: Floats, first_test_year: int, boot_reps: int,
+    rng: np.random.Generator,
+) -> Skill:  # fmt: skip
+    """Return the skill parts on the holdout rows from one frozen Firth fit (`frozen_split`)."""
+    rows, _ = _holdout_rows(
+        UsSample(s.dates, x, s.y, s.calm, flag, s.horizon_months), first_test_year
+    )
+    d = s.dates[rows]
+    splits = frozen_split(d, first_test_year, s.horizon_months)
+    if not splits:
+        raise DataError("no frozen fit: one side of the split is empty")
+    return skill(x[rows], s.y[rows], s.calm[rows], flag[rows], d, s.horizon_months, boot_reps,
+                 rng, splits)  # fmt: skip
+
+
+def _holdout_replication(auc_: float, p: float) -> float:
+    """Return R from the US holdout alone: 1 when its AUC is above 0.5 with p < 0.05."""
+    return 1.0 if auc_ > 0.5 and p < REPLICATION_P else 0.0
+
+
+def holdout_noise_line(
+    s: UsSample, first_test_year: int, last_year: int, settings: Settings,
+    rng: np.random.Generator,
+) -> float:  # fmt: skip
+    """Return the 95th percentile of the raw holdout Accuracy Score of IAAFT surrogates of the
+    indicator run through the holdout score (§10c.7 gate 3)."""
+    scores = []
+    for sk_s in _noise_draws(s, settings, rng):
+        try:
+            sk = _holdout_skill(s, sk_s.x, sk_s.flag, first_test_year, settings.boot_reps, rng)
+        except DataError:
+            continue
+        _, hold = _holdout_rows(sk_s, first_test_year)
+        aucs = list(decade_aucs(sk_s, hold, first_test_year, last_year).values())
+        xs, ys = _run(sk_s.x, sk_s.y, hold)
+        try:
+            a, p = _m3(xs, ys, settings.noise_rep_surrogates, rng, settings.iaaft_iter)
+        except DataError:
+            continue
+        w = None
+        if s.timing == "coincident":
+            w = detection_quality(*detection(sk_s, hold))
+        scores.append(raw_score(sk, _stability(aucs), _holdout_replication(a, p), w))
+    if not scores:
+        raise DataError("no noise draw could be scored")
+    return float(np.percentile(scores, 95))
+
+
+def holdout_card(
+    card: HoldoutCard,
+    s: UsSample,
+    windows: Sequence[Window],
+    settings: Settings,
+    rng: np.random.Generator,
+    first_test_year: int,
+) -> HoldoutCard:
+    """Measure one test on the holdout weeks (from 1 January of `first_test_year`): the
+    descriptive part always, the noise line and LOEO only when `card.full`."""
+    fit_rows, hold = _holdout_rows(s, first_test_year)
+    card.n_events = _spells(s.y[hold]) if hold.any() else 0
+    if card.n_events < MIN_EVENTS:
+        card.status = "not enough events in the holdout"
+        return card
+    last_year = int(s.dates[hold].year.max())
+    split = frozen_split(s.dates[fit_rows], first_test_year, s.horizon_months)
+    if not split:
+        raise DataError("no frozen fit: one side of the split is empty")
+    card.base_rate_train = float(np.mean(s.y[fit_rows][split[0].train]))
+    card.auc, card.p = m3_on(s, hold, settings, rng)
+    sk = _holdout_skill(s, s.x, s.flag, first_test_year, settings.boot_reps, rng)
+    card.auc10, card.bss10, card.j10 = sk.auc10, sk.bss10, sk.j10
+    card.auc_lo, card.auc_hi = sk.auc_ci
+    card.bss, card.hit_rate, card.false_alarm = sk.bss, sk.hit, sk.false_alarm
+    if s.timing == "coincident":
+        card.detect_delay_weeks, card.false_detection = detection(s, hold)
+    card.decade_aucs = decade_aucs(s, hold, first_test_year, last_year)
+    card.stability = _stability(list(card.decade_aucs.values()))
+    card.replication = _holdout_replication(card.auc, card.p)
+    if not card.full:
+        return card
+    if card.p < LOEO_CHECK_BELOW:
+        card.loeo_run = True
+
+        def test(keep: Bools) -> float:
+            return m3_on(s, hold & keep, settings, rng)[1]
+
+        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
+            test, s.dates, windows, hold
+        )
+    card.noise_line = holdout_noise_line(s, first_test_year, last_year, settings, rng)
+    return card
+
+
+def finish_holdout(cards: Sequence[HoldoutCard]) -> pd.DataFrame:
+    """Return one row per holdout test with its Accuracy Score, gates and grade (§10c.7): the
+    training hurdle, the holdout Monte Carlo p as `confirm_p`, `lookahead_risk` capped at B.
+    Descriptive-only tests get no score and grade U ("capped by training")."""
+    out = []
+    for c in cards:
+        rec: dict[str, object] = asdict(c)
+        if c.status != "tested" or not c.full:
+            why = "capped by training" if c.status == "tested" else c.status
+            rec.update(accuracy=np.nan, raw=np.nan, grade="U", gates=why)
+            out.append(rec)
+            continue
+        res = accuracy_score(
+            ScoreInputs(
+                auc10=c.auc10, bss10=c.bss10, j10=c.j10, stability=c.stability,
+                replication=c.replication, n_events=c.n_events, hurdle_passed=c.hurdle_passed,
+                noise_line=c.noise_line, rests_on_one_episode=c.rests_on_one_episode,
+                confirm_p=c.p, timing=c.timing,  # type: ignore[arg-type]  # leading|coincident
+                median_delay_weeks=c.detect_delay_weeks, false_detection_rate=c.false_detection,
+            )
+        )  # fmt: skip
+        grade, gates = res.grade, list(res.gates)
+        if c.lookahead_risk and grade == "A":
+            grade = "B"
+            gates.append("look-ahead risk: capped at B")
+        rec.update(accuracy=res.score, raw=res.raw, grade=grade, gates="; ".join(gates))
+        out.append(rec)
+    return pd.DataFrame(out)
