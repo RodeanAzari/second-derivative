@@ -26,8 +26,10 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- Branch: `main`. The docs restructure is on `docs/project-architecture`.
-- Last passing checks: full `uv run pytest` on `2e792f2`: 1414 passed (17 min); ruff, format, mypy clean.
+- Branch: `docs/project-architecture` (docs restructure and enforcement), not pushed or merged; no
+  `src/` or `config/` change against `main` at `2e792f2`.
+- Last passing checks: full pytest on `2dbc542`: 1414 passed; ruff, format, mypy clean. Only docs
+  changed after that commit.
 - In flight: nothing running.
 - Daily job: red on 2026-12-18 and 2026-12-21 (EIA, below). The live log's first entry is 2026-12-18; it
   includes the 93-day range, written before that was withheld.
@@ -44,6 +46,8 @@ margin reads and the gate report are left.
    sector v2 rerun, trigger tags).
 
 **Then:**
+- If `docs/project-architecture` is not merged yet, that comes first (the hooks work only once it
+  is on `main`).
 3. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
    10:00. After it, the freeze steps of the phase file.
 4. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the

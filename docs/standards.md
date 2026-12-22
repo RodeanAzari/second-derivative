@@ -9,7 +9,7 @@ These are part of "done". A step that works but breaks one of them is not finish
 ### 15.1 Environment and commands
 - Python 3.12 (3.11 minimum), managed with `uv`; `uv.lock` is committed. Nothing is installed globally.
 - One command each, also wired into `make` and CI: `uv sync` (install), `uv run pytest` (tests), `uv run ruff check .` and `uv run ruff format --check .` (lint, format), `uv run mypy src` (types), `uv run sd <command>` (the project CLI: `ingest`, `score --as-of`, `vol --as-of`, `backtest`, `report`, `serve`).
-- `pre-commit` runs ruff, format, mypy and the secret scan before every commit.
+- `pre-commit` runs ruff, format, mypy, the docs limits (`scripts/check-docs.sh`) and the secret scan before every commit.
 - Configuration comes from environment variables read through one `pydantic-settings` class; `.env.example` lists every variable with a comment and no real values. YAML config is validated by pydantic models on load: a bad file stops the run with the file, field and reason.
 
 ### 15.2 Code
