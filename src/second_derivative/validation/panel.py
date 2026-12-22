@@ -22,13 +22,14 @@ market is in the market pool (`validation.scorecard`). What is measured, in the 
   score).
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from second_derivative.backtest.window import frozen_split
 from second_derivative.errors import DataError
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.metrics import auc
@@ -143,21 +144,36 @@ def _wmean(values: Sequence[float], weights: Sequence[float]) -> float:
     return float(np.sum(v[ok] * w[ok]) / np.sum(w[ok])) if ok.any() else float("nan")
 
 
-def skill(p: Panel, boot_reps: int, rng: np.random.Generator) -> sc.Skill:
-    """Return the event-weighted mean of the sectors' training skill (module docstring)."""
-    train = _years(p.dates, *TRAINING)
+def skill(
+    p: Panel, boot_reps: int, rng: np.random.Generator, first_test_year: int | None = None
+) -> sc.Skill:
+    """Return the event-weighted mean of the sectors' skill (module docstring): out-of-fold
+    CPCV on 1970-1999 (training), or with `first_test_year` each sector's frozen fit on its
+    weeks from `scorecard.FIT_FROM` predicting its weeks from that year (holdout; weight = the
+    sector's holdout spells, a sector with no fit or one class there left out)."""
     has = _has(p)
+    if first_test_year is None:
+        rows, scored = _years(p.dates, *TRAINING), _years(p.dates, *TRAINING)
+    else:
+        rows = np.asarray(p.dates.year >= sc.FIT_FROM, dtype=bool)
+        scored = np.asarray(p.dates.year >= first_test_year, dtype=bool)
     parts: list[sc.Skill] = []
     weights: list[float] = []
     for j in range(len(p.codes)):
-        r = train & has[:, j]
+        r = rows & has[:, j]
         y = p.y[r, j]
-        n = _spells(y)
-        if n < 1 or not sc._both(y):
+        y_scored = p.y[scored & has[:, j], j]
+        n = _spells(y_scored)
+        if n < 1 or not sc._both(y_scored):
             continue
+        splits = None
+        if first_test_year is not None:
+            splits = frozen_split(p.dates[r], first_test_year, p.horizon_months)
+            if not splits:
+                continue
         try:
             sk = sc.skill(p.x[r, j], y, p.calm[r, j], p.flag[r, j], p.dates[r],
-                          p.horizon_months, boot_reps, rng)  # fmt: skip
+                          p.horizon_months, boot_reps, rng, splits)  # fmt: skip
         except DataError:
             continue
         parts.append(sk)
@@ -175,12 +191,14 @@ def skill(p: Panel, boot_reps: int, rng: np.random.Generator) -> sc.Skill:
                     hit=m("hit"), false_alarm=m("false_alarm"))  # fmt: skip
 
 
-def decade_aucs(p: Panel) -> dict[str, float]:
-    """Return the pooled AUC of each decade with an event in some sector."""
+def decade_aucs(p: Panel, first: int = DECADES[0], last: int = DECADES[-1] + 9) -> dict[str, float]:
+    """Return the pooled AUC of each calendar decade, cut to the years `first` to `last`, with
+    an event in some sector."""
     out: dict[str, float] = {}
-    for start in DECADES:
-        masks = _rows(p, start, start + 9)
-        if spells(p, _years(p.dates, start, start + 9)) < 1:
+    for start in range(first // 10 * 10, last + 1, 10):
+        lo, hi = max(start, first), min(start + 9, last)
+        masks = _rows(p, lo, hi)
+        if spells(p, _years(p.dates, lo, hi)) < 1:
             continue
         try:
             out[f"{start}s"] = pooled_auc(p.x, p.y, masks)
@@ -189,9 +207,10 @@ def decade_aucs(p: Panel) -> dict[str, float]:
     return out
 
 
-def sector_aucs(p: Panel) -> dict[str, float]:
-    """Return each sector's AUC over its training weeks (1970-1999) with both classes."""
-    rows = _rows(p, *TRAINING)
+def sector_aucs(p: Panel, first: int = TRAINING[0], last: int = TRAINING[1]) -> dict[str, float]:
+    """Return each sector's AUC over its weeks from `first` to `last` (training: 1970-1999)
+    with both classes."""
+    rows = _rows(p, first, last)
     out: dict[str, float] = {}
     for j, code in enumerate(p.codes):
         y = p.y[rows[:, j], j]
@@ -200,20 +219,30 @@ def sector_aucs(p: Panel) -> dict[str, float]:
     return out
 
 
-def _stability_aucs(p: Panel) -> list[float]:
-    aucs = list(decade_aucs(p).values())
+def _stability_aucs(p: Panel, span: tuple[int, int] | None = None) -> list[float]:
+    """Decade AUCs and, with several sectors, each sector's AUC: over training, or over the
+    holdout years `span`."""
+    if span is None:
+        aucs = list(decade_aucs(p).values())
+        if len(p.codes) > 1:
+            aucs += list(sector_aucs(p).values())
+        return aucs
+    aucs = list(decade_aucs(p, *span).values())
     if len(p.codes) > 1:
-        aucs += list(sector_aucs(p).values())
+        aucs += list(sector_aucs(p, *span).values())
     return aucs
 
 
-def loeo(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> tuple[bool, str, float]:
+def loeo(
+    p: Panel, settings: sc.Settings, rng: np.random.Generator, cells: Bools | None = None
+) -> tuple[bool, str, float]:
     """Return (rests on one episode, worst window, its p): each sector's own episode windows are
     dropped from that sector in turn and the discovery p recomputed; a window that misses the
     sector's discovery weeks cannot change p and is skipped. With `settings.loeo_first_break`
     the windows are tried in order of their discovery positive weeks (most first, ties in the
-    usual order) and the check stops at the first p >= LOEO_P, which is the window returned."""
-    disc = _rows(p, *DISCOVERY)
+    usual order) and the check stops at the first p >= LOEO_P, which is the window returned.
+    `cells`: the tested cells (default: the discovery weeks; the holdout cells in the holdout)."""
+    disc = _rows(p, *DISCOVERY) if cells is None else cells
     order: list[tuple[int, int, sc.Window, Bools]] = []
     for j in range(len(p.codes)):
         for w in p.windows[j]:
@@ -238,10 +267,11 @@ def loeo(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> tuple[boo
     return worst_p >= sc.LOEO_P, worst, worst_p
 
 
-def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> float:
-    """Return the 95th percentile of the raw Accuracy Score of multivariate IAAFT surrogates of
-    the panel's features (same persistence, same cross-sector correlation, same labels) run
-    through the same score (§10c.7 gate 3)."""
+def _noise_panels(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> Iterator[Panel]:
+    """Yield `settings.noise_reps` panels whose features are multivariate IAAFT surrogates of
+    the panel's (same persistence, same cross-sector correlation, same labels), each with the
+    frozen flag cut at the real flag's share of weeks in alarm. Lazy: the caller's draws from
+    `rng` fall between the surrogates, as before the generator was split out."""
     known = ~np.isnan(p.x)
     rows = np.flatnonzero(known.any(axis=1))
     sl = slice(int(rows[0]), int(rows[-1]) + 1)
@@ -254,15 +284,21 @@ def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> flo
         alarm = float(np.mean(p.flag[k, j] == 1)) if k.any() else 0.0
         if alarm > 0:
             cuts[j] = float(np.quantile(p.x[k, j], 1.0 - alarm))
-    rep_settings = replace(settings, surrogates=settings.noise_rep_surrogates)
-    scores: list[float] = []
     for _ in range(settings.noise_reps):
         sur = iaaft(filled, 1, rng, max_iter=settings.iaaft_iter)[0]
         xk = p.x.copy()
         xk[sl] = sur.reshape(xk[sl].shape)
         xk[~known] = np.nan
         fk = np.where(known, (xk >= cuts[None, :]).astype("float64"), np.nan)
-        pk = replace(p, x=xk, flag=fk)
+        yield replace(p, x=xk, flag=fk)
+
+
+def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> float:
+    """Return the 95th percentile of the raw Accuracy Score of multivariate IAAFT surrogates of
+    the panel's features run through the same score (§10c.7 gate 3)."""
+    rep_settings = replace(settings, surrogates=settings.noise_rep_surrogates)
+    scores: list[float] = []
+    for pk in _noise_panels(p, settings, rng):
         try:
             sk = skill(pk, settings.boot_reps, rng)
         except DataError:
@@ -316,4 +352,78 @@ def run_panel_card(
         card.loeo_run = True
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(p, settings, rng)
     card.noise_line = noise_line(p, settings, rng)
+    return card
+
+
+# ---- the holdout (spec/decisions.md 2026-12-21, part 7b)
+
+
+def _holdout_cells(p: Panel, first_test_year: int) -> Bools:
+    """Return the cells from 1 January of `first_test_year` with feature and label known."""
+    return np.asarray((p.dates.year >= first_test_year)[:, None] & _has(p), dtype=bool)
+
+
+def holdout_noise_line(
+    p: Panel, first_test_year: int, last_year: int, settings: sc.Settings,
+    rng: np.random.Generator,
+) -> float:  # fmt: skip
+    """Return the 95th percentile of the raw holdout Accuracy Score of multivariate IAAFT
+    surrogates of the panel run through the holdout score (§10c.7 gate 3; R inside each draw
+    from `settings.noise_rep_surrogates` surrogates)."""
+    rep_settings = replace(settings, surrogates=settings.noise_rep_surrogates)
+    span = (first_test_year, last_year)
+    scores: list[float] = []
+    for pk in _noise_panels(p, settings, rng):
+        try:
+            sk = skill(pk, settings.boot_reps, rng, first_test_year)
+            a, pv = pooled_m3(pk, _holdout_cells(pk, first_test_year), rep_settings, rng)
+        except DataError:
+            continue
+        scores.append(sc.raw_score(sk, sc._stability(_stability_aucs(pk, span)),
+                                   sc._holdout_replication(a, pv)))  # fmt: skip
+    if not scores:
+        raise DataError("no noise draw could be scored")
+    return float(np.percentile(scores, 95))
+
+
+def holdout_panel_card(
+    card: sc.HoldoutCard,
+    p: Panel,
+    settings: sc.Settings,
+    rng: np.random.Generator,
+    first_test_year: int,
+) -> sc.HoldoutCard:
+    """Measure one panel test on the holdout cells (from 1 January of `first_test_year`): the
+    descriptive part always, LOEO and the noise line only when `card.full`."""
+    if card.timing != "leading":
+        raise DataError(f"{card.indicator}: panel tests score leading indicators only")
+    hold = _holdout_cells(p, first_test_year)
+    card.n_events = spells(p, np.asarray(p.dates.year >= first_test_year, dtype=bool))
+    if card.n_events < sc.MIN_EVENTS:
+        card.status = "not enough events in the holdout"
+        return card
+    last_year = int(p.dates[hold.any(axis=1)].year.max())
+    fit_y: list[Floats] = []
+    for j in range(len(p.codes)):
+        r = np.asarray(p.dates.year >= sc.FIT_FROM, dtype=bool) & _has(p)[:, j]
+        split = frozen_split(p.dates[r], first_test_year, p.horizon_months)
+        if split:
+            fit_y.append(p.y[r, j][split[0].train])
+    if not fit_y:
+        raise DataError("no frozen fit: one side of the split is empty")
+    card.base_rate_train = float(np.mean(np.concatenate(fit_y)))
+    card.auc, card.p = pooled_m3(p, hold, settings, rng)
+    sk = skill(p, settings.boot_reps, rng, first_test_year)
+    card.auc10, card.bss10, card.j10 = sk.auc10, sk.bss10, sk.j10
+    card.auc_lo, card.auc_hi = sk.auc_ci
+    card.bss, card.hit_rate, card.false_alarm = sk.bss, sk.hit, sk.false_alarm
+    card.decade_aucs = decade_aucs(p, first_test_year, last_year)
+    card.stability = sc._stability(_stability_aucs(p, (first_test_year, last_year)))
+    card.replication = sc._holdout_replication(card.auc, card.p)
+    if not card.full:
+        return card
+    if card.p < sc.LOEO_CHECK_BELOW:
+        card.loeo_run = True
+        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(p, settings, rng, hold)
+    card.noise_line = holdout_noise_line(p, first_test_year, last_year, settings, rng)
     return card
