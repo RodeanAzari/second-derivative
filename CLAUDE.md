@@ -1,6 +1,8 @@
+@docs/PROGRESS.md
+
 # CLAUDE.md — Second Derivative
 
-The rules every session needs. Read this, then `PROGRESS.md` (where the build is, next steps,
+The rules every session needs. Read this, then `docs/PROGRESS.md` (where the build is, next steps,
 what waits on the owner), then the spec files for the step you are on. Section numbers are
 global ("§9c" means section 9c wherever it lives).
 
@@ -22,7 +24,7 @@ global ("§9c" means section 9c wherever it lives).
 - The old build plan artifact (claude.ai/artifact/VwGHg9RsVPMofGhCgnAYr3) is stale: indicator
   evidence and source links only; this file and `spec/` win.
 
-## 0. Status (details in PROGRESS.md and `docs/buildplan.md` §0)
+## 0. Status (details in `docs/PROGRESS.md` and `docs/buildplan.md` §0)
 
 Phases 1, 2, 3 and 3b are built. The phase-2 gate was met 2026-12-16 (14 green days of runs);
 every other gate up to 3b was **not met** and the owner chose: percentile display for all
@@ -196,7 +198,7 @@ layout in `docs/buildplan.md` §4. Repo `second-derivative`, package `second_der
 - Before any irreversible or costly step (paid data, publishing, changing frozen rules), ask.
 - When a decision changes: edit the affected section in place (this file, `docs/buildplan.md`
   or the `spec/` file) **and** append a dated entry to `spec/decisions.md`.
-- **Keep always-loaded docs lean.** CLAUDE.md ≤ 250 lines and PROGRESS.md ≤ 150 lines. Trim
+- **Keep always-loaded docs lean.** CLAUDE.md ≤ 250 lines and docs/PROGRESS.md ≤ 150 lines. Trim
   them at the end of every session that edits them, and at once if either is over. Keep only
   what a future session would get wrong without being told (current state, open work, rules,
   traps that cost real time). Cut finished-work narratives, dated history, reasons the code,
