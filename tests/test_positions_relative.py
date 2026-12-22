@@ -27,7 +27,7 @@ from second_derivative.portfolio import returns as pr
 from second_derivative.positions import history, vault
 from second_derivative.positions import relative as rel
 from second_derivative.positions.model import Account, Position, Snapshot
-from second_derivative.store.asof import write_observations
+from second_derivative.store.asof import lag_floor_days, write_observations
 from second_derivative.store.schema import connect
 
 SECRET = vault.new_key()
@@ -229,6 +229,7 @@ def yahoo_csv(daily: pd.Series) -> bytes:
 def test_cli_relative_prints_each_holding_and_logs_no_ticker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    lag_floor_days("fred:DGS10")  # caches config/ (a relative path) before the chdir
     monkeypatch.chdir(tmp_path)
     data = tmp_path / "data"
     monkeypatch.setenv("DATA_DIR", str(data))
