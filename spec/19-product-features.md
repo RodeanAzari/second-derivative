@@ -1,6 +1,6 @@
 # Second Derivative spec: Member features and launch plan
 
-Part of the Second Derivative specification. Read `CLAUDE.md` first: its rules (§2), conventions (§5) and standards (§15, §15b, §15c) apply here. Section numbers are global.
+Part of the Second Derivative specification. Read `CLAUDE.md` first: its rules (§2) and the conventions (§5) and standards (§15, §15b, §15c) it points to apply here. Section numbers are global.
 
 ## 19. Member features and launch plan (owner request 2026-11-10)
 

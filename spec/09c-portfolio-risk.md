@@ -1,6 +1,6 @@
 # Second Derivative spec: Portfolio Risk
 
-Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means section 9c wherever it lives (map in CLAUDE.md §0).
+Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means section 9c wherever it lives (map in `docs/buildplan.md` §0).
 
 ## 9c. Portfolio Risk (core feature)
 
