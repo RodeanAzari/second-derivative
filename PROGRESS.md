@@ -84,13 +84,18 @@ _Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility
    descriptive and capped by training; K from one frozen Firth fit from 1970); designs
    pre-registered in `spec/decisions.md` 2026-12-20; `sectors` (PR #139 gate study, PR #140
    scorecards; one component, one report; dry run 18 h 49 min at 14 workers, almost all LOEO
-   on the 9 full cards; positive controls 5 of 5 graded, negatives 2.9% p<0.05). **Next, in
-   order:** held-out markets (download through the guard); then the full dry run (needs an
-   overnight slot clear of 18:30 and Sat 10:00: sectors alone ~19 h). Caches `sector_scores`
+   on the 9 full cards; positive controls 5 of 5 graded, negatives 2.9% p<0.05);
+   `heldout_markets` (PR #142; whole history, owner 2026-12-22; FRED fetched inside the guard
+   into an in-memory store, 101-day lag floor; dry run 14 min on the discovery markets'
+   raw pages). Every component is built. **Next:** the full dry run (all 7, ~22 h: needs a
+   slot clear of 18:30 and Sat 10:00), then the freeze steps. Caches `sector_scores`
    and `analog_gate` are stale (rebuilt at the freeze; not used by the scheduled jobs). The `frozen-v1` tag and the opening need the
    owner's separate yes. Trigger-tag review (step 0(c)) is the owner's.
 10. **Daily job:** red on 2026-12-18 and 2026-12-21, both from eia.gov HTTP 403 on the two EIA
-   datasets (`gasoline_nyh`, `heating_oil_nyh`); the other 23 datasets fine. Investigate next. The live log has its first entry
+   datasets; www.eia.gov now blocks our client site-wide (Akamai "Access Denied"; the failing
+   file is the MER rig-count table, which fails the whole `eia` fetch). Fix: move the five EIA
+   series to api.eia.gov v2; **waits on the owner's free key** (`EIA_API_KEY` in `.env`);
+   check API values equal the stored rows before merging. The live log has its first entry
    (2026-12-18, includes the 93-day range, written before it was withheld).
 
 ## Waiting on the owner
