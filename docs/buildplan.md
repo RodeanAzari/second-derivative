@@ -46,7 +46,7 @@ the binding rules (§2, §18) and short forms of §0, §1, §4, §5 and §15.
 | 20 | `spec/20-volatility.md` | the volatility forecast, the gap to implied volatility and the level calculator (phase 3d); anything that mentions options |
 | log | `spec/decisions.md` | to see why a rule exists; append when a decision changes |
 
-**The build plan doc is partly stale.** It predates the decisions of 2026-11-08 and later: it has no Correction/Bear Risk at 10%/15% and 20%/30%, no sector scores, no §10b/§10c testing rules, treats Portfolio Risk as an extension and may still show a "short interest = squeeze fuel" line (wrong: §8.3). Use it for indicator evidence and source links only.
+**The old build plan artifact (claude.ai/artifact/VwGHg9RsVPMofGhCgnAYr3) is partly stale.** It predates the decisions of 2026-11-08 and later: it has no Correction/Bear Risk at 10%/15% and 20%/30%, no sector scores, no §10b/§10c testing rules, treats Portfolio Risk as an extension and may still show a "short interest = squeeze fuel" line (wrong: §8.3). Use it for indicator evidence and source links only.
 
 **Open decisions for the owner.** The build session must not decide these. The default applies until the owner answers.
 | # | Decision | Needed by | Default until answered |

@@ -36,5 +36,9 @@ Thumbs.db
 .playwright-cli/
 .playwright/
 
-# Local Claude Code settings and skills (untracked; made reports read -dirty)
-.claude/
+# Claude Code: hooks and rules are shared, everything else in .claude/ is local (untracked files
+# would make reports read -dirty)
+.claude/*
+!.claude/settings.json
+!.claude/rules/
+CLAUDE.local.md
