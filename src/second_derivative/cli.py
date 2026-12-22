@@ -33,6 +33,7 @@ READINESS_REPORT = Path("reports/data_readiness.md")
 # Holdout components `sd holdout-run` can run so far (phase 4 build order, spec/decisions.md).
 HOLDOUT_BUILT = (
     "market_scores", "volatility", "portfolio", "analogs", "scorecards", "sectors",
+    "heldout_markets",
 )  # fmt: skip
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
@@ -2691,8 +2692,11 @@ def _portfolio_history(args: argparse.Namespace) -> int:
     return 0
 
 
-def _holdout_component(component: str, window: "Window", workers: int, command: str) -> str:
-    """Return the Markdown report of one holdout component on `window`."""
+def _holdout_component(
+    component: str, window: "Window", workers: int, command: str, dry_run: bool = False
+) -> str:
+    """Return the Markdown report of one holdout component on `window` (`dry_run`: the
+    held-out markets component reads the discovery markets' raw files instead of FRED)."""
     from second_derivative.backtest import holdout_run as hr
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.scores.config import load_categories, load_scores
@@ -2775,7 +2779,50 @@ def _holdout_component(component: str, window: "Window", workers: int, command: 
                                      workers, hurdles)  # fmt: skip
         return gate + "\n" + hr.sector_scorecards_report(cards, datetime.now(NEW_YORK), snap,
                                                          command)  # fmt: skip
+    if component == "heldout_markets":
+        return _heldout_markets(window, workers, command, dry_run, snap)
     raise ValueError(f"holdout component {component!r} is not built")
+
+
+def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool, snap: str) -> str:
+    """Part 8: score the held-out markets (the dry run: the discovery markets standing in)."""
+    import hashlib
+
+    import duckdb
+
+    from second_derivative.backtest import heldout_markets as hm
+    from second_derivative.backtest import holdout_run as hr
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.ingest.http import make_session
+    from second_derivative.ingest.raw import Download, save_raw
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.validation.international import load_international
+    from second_derivative.validation.markets import load_markets
+
+    settings = Settings()
+    markets = load_markets()
+    specs = load_indicators()
+    intl = load_international(markets=markets).indicators
+    now = datetime.now(NEW_YORK)
+    if dry_run:
+        con = duckdb.connect(str(settings.data_dir / "second_derivative.duckdb"), read_only=True)
+        source, codes = hm.stored_source(con, settings.data_dir), list(markets.discovery)
+    else:
+        key = settings.fred_api_key.get_secret_value() if settings.fred_api_key else ""
+        con = connect(":memory:")  # records the raw files kept; the report lists them
+
+        def keep(d: Download) -> tuple[str, str]:
+            path = save_raw(con, settings.data_dir, d, now)
+            return str(path.relative_to(settings.data_dir)), hashlib.sha256(d.content).hexdigest()
+
+        source, codes = hm.fred_source(make_session(), key, keep), list(markets.heldout)
+    try:
+        h = hm.run(source, specs, intl, markets, codes, window, hm.frozen_settings(), now,
+                   workers, stand_in=dry_run)  # fmt: skip
+    finally:
+        con.close()
+    return hr.heldout_markets_report(h, datetime.now(NEW_YORK), snap, command)
 
 
 def _holdout_run(args: argparse.Namespace) -> int:
@@ -2804,7 +2851,7 @@ def _holdout_run(args: argparse.Namespace) -> int:
                 print(f"error: {e}")
                 return 1
         start = time.monotonic()
-        text = _holdout_component(component, window, args.workers, command)
+        text = _holdout_component(component, window, args.workers, command, args.dry_run)
         _write(out / f"{component}.md", text)
         times.append(f"| {component} | {time.monotonic() - start:.0f} |")
     lines = [f"# Run times, {window.name} window ({now:%Y-%m-%d %H:%M %Z})", "",

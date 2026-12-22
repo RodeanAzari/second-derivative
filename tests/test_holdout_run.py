@@ -40,7 +40,9 @@ def test_the_dry_run_never_opens_the_holdout(
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     seen = []
 
-    def fake(component: str, window: object, workers: int, command: str) -> str:
+    def fake(
+        component: str, window: object, workers: int, command: str, dry_run: bool = False
+    ) -> str:
         seen.append((component, window, command))
         return "# fake\n"
 
