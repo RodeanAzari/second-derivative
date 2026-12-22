@@ -4,7 +4,16 @@ Read after CLAUDE.md at the start of every session; update in place at the end (
 lines, no diary; ≤ 150 lines, CLAUDE.md §18). Decisions and reasons go in `spec/decisions.md`;
 traps go in CLAUDE.md "Known failure modes".
 
-_Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility, portfolio, analogs, scorecards built)._
+_Last updated: 2026-12-22 (phase 4 step 2: every holdout component built; full dry run next)._
+
+## First, at the start of the next session (owner, 2026-12-22: before continuing)
+
+1. **EIA key.** Ask the owner to register the free key (https://www.eia.gov/opendata/register.php)
+   and add `EIA_API_KEY=...` to `.env` (never print it). Then fix the daily job (Next steps 10).
+2. **Freeze yes.** Ask how the owner wants to handle the `frozen-v1` tag and the one holdout
+   opening: each needs the owner's separate yes, given after the full dry run. Settle the
+   freeze questions under "Waiting on the owner" first (three not-tested indicators in Next
+   steps 9, six old reports, volatility letter, sector v2 rerun). Then the full dry run.
 
 ## Where we are
 
