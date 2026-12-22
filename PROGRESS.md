@@ -82,12 +82,15 @@ _Last updated: 2026-12-20 (phase 4 step 2 in progress: market scores, volatility
    forward at blend 0.5 / min similarity 25, no leave-one-out), `scorecards` (PR #137; dry run
    147 min at 14 workers; full cards for the 3 hurdle passers plus positive controls, the rest
    descriptive and capped by training; K from one frozen Firth fit from 1970); designs
-   pre-registered in `spec/decisions.md` 2026-12-20. **Next, in order:** sectors; held-out
-   markets (download through the guard); then the full dry run. Caches `sector_scores` and `analog_gate` are stale since PR #129 (rebuilt at
-   the freeze; not used by the scheduled jobs). The `frozen-v1` tag and the opening need the
+   pre-registered in `spec/decisions.md` 2026-12-20; `sectors` (PR #139 gate study, PR #140
+   scorecards; one component, one report; dry run 18 h 49 min at 14 workers, almost all LOEO
+   on the 9 full cards; positive controls 5 of 5 graded, negatives 2.9% p<0.05). **Next, in
+   order:** held-out markets (download through the guard); then the full dry run (needs an
+   overnight slot clear of 18:30 and Sat 10:00: sectors alone ~19 h). Caches `sector_scores`
+   and `analog_gate` are stale (rebuilt at the freeze; not used by the scheduled jobs). The `frozen-v1` tag and the opening need the
    owner's separate yes. Trigger-tag review (step 0(c)) is the owner's.
-10. **Daily job:** 2026-12-18 daily run was red (eia.gov HTTP 403 on the two EIA datasets; the
-   URL answered 200 an hour later); check the next runs. The live log has its first entry
+10. **Daily job:** red on 2026-12-18 and 2026-12-21, both from eia.gov HTTP 403 on the two EIA
+   datasets (`gasoline_nyh`, `heating_oil_nyh`); the other 23 datasets fine. Investigate next. The live log has its first entry
    (2026-12-18, includes the 93-day range, written before it was withheld).
 
 ## Waiting on the owner
