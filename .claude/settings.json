@@ -1,0 +1,33 @@
+{
+  "enabledPlugins": {
+    "frontend-design@anthropic-plugin-directory": true
+  },
+  "permissions": {
+    "ask": [
+      "Edit(/tests/acceptance/**)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/check-docs.sh\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/on-stop.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

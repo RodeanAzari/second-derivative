@@ -30,6 +30,9 @@ jobs:
       - name: Install
         run: uv sync --locked
 
+      - name: Docs limits
+        run: bash scripts/check-docs.sh
+
       - name: Lint
         run: uv run ruff check .
 
