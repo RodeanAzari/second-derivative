@@ -1,4 +1,4 @@
-# Runs before every commit (CLAUDE.md 15.1). Install once with: uv run pre-commit install
+# Runs before every commit (CLAUDE.md 15.1). Install once with: make install
 repos:
   - repo: local
     hooks:
@@ -18,6 +18,12 @@ repos:
         language: system
         pass_filenames: false
         types: [python]
+      - id: check-docs
+        name: check-docs (lean always-loaded docs)
+        entry: bash scripts/check-docs.sh
+        language: system
+        pass_filenames: false
+        always_run: true
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:

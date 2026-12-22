@@ -3,3 +3,4 @@
 *.jpg binary
 *.parquet binary
 *.duckdb binary
+*.sh text eol=lf

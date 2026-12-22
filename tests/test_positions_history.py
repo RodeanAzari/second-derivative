@@ -29,7 +29,7 @@ from second_derivative.ingest import files, jobs
 from second_derivative.ingest.raw import Download
 from second_derivative.positions import history, vault
 from second_derivative.positions.model import Account, Position, Snapshot
-from second_derivative.store.asof import write_observations
+from second_derivative.store.asof import lag_floor_days, write_observations
 from second_derivative.store.schema import connect
 
 SECRET = vault.new_key()
@@ -309,6 +309,7 @@ def test_factor_series_reads_each_factor_from_its_store(
 def test_cli_factors_update_downloads_and_lists_without_logging_tickers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    lag_floor_days("fred:DGS10")  # caches config/ (a relative path) before the chdir
     monkeypatch.chdir(tmp_path)
     data = tmp_path / "data"
     monkeypatch.setenv("DATA_DIR", str(data))
