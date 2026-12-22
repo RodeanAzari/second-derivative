@@ -90,7 +90,8 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
   network, deterministic, any order.
 - One branch and PR per step, never straight to `main`; conventional commits; the PR says what,
   why, spec section, how tested, §0 decisions touched.
-- **CI is blocked by GitHub billing, so nothing runs the slow tests for you:** merge only on a
+- **CI is switched off (owner; back on with `gh workflow enable ci`), so nothing runs the slow
+  tests for you:** merge only on a
   local ruff check, ruff format --check, mypy and full pytest on the head commit, stated in the PR; a
   failed check still blocks.
 - Secrets live only in `.env`: never print them.
