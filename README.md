@@ -172,7 +172,7 @@ Then download the data and try the engines that need nothing else:
 ```bash
 uv run sd ingest                                 # every configured dataset
 uv run sd report data-readiness                  # what arrived, with history and gaps
-uv run sd portfolio outlook --as-of 2026-12-18   # simulated drawdowns of the model portfolios
+uv run sd portfolio outlook --as-of 1999-12-31   # simulated drawdowns of the model portfolios
 ```
 
 The repository contains no market data. The owner's store is 0.9 GB, plus 2.3 GB of raw downloads.
@@ -203,7 +203,7 @@ into the output; filter them with `| grep -v '^{'`.
 | `sd regime` | Regime states over the training weeks |
 | `sd analog --as-of DATE [--sector ID]` | Closest past matches for one pre-2000 week |
 | `sd sector-scores` | The six scores of each tested sector |
-| `sd portfolio history` / `outlook` / `replay` | Model portfolios: past returns, simulated drawdowns, past declines replayed |
+| `sd portfolio history` / `outlook` / `replay` `--as-of DATE` | Model portfolios: past returns, simulated drawdowns, past declines replayed. Dates to 1999 only while the holdout is closed |
 | `sd vol --as-of DATE [--level PCT --by DATE]` | Volatility forecast, and the chance of touching a level |
 | `sd positions ...` | Your own brokerage positions, encrypted and read-only |
 
