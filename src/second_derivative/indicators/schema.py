@@ -259,6 +259,9 @@ class IndicatorSpec(_Strict):
     )
     min_history_months: int = Field(ge=0)
     max_staleness_days: int = Field(ge=1)
+    # The value the indicator holds when it says nothing (0 for a flag that is off). Tests rank it
+    # as a fixed 50 (`backtest.features.resting_rank`); needed when it fills much of the history.
+    resting_value: float | None = None
     lookahead_risk: bool
     evidence: str = Field(min_length=1)
     citation: str = Field(min_length=1)

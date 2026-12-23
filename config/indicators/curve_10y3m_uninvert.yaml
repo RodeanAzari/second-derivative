@@ -37,6 +37,7 @@ phase_tags:
 - decline
 min_history_months: 60
 max_staleness_days: 93
+resting_value: 0.0
 lookahead_risk: false
 evidence: Recessions and bear markets have tended to start after the curve un-inverts, not at the inversion.
 citation: spec/08 §8.1 (curve_10y3m un-inversion flag)

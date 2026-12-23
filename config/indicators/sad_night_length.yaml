@@ -25,6 +25,7 @@ phase_tags:
 - top
 min_history_months: 60
 max_staleness_days: 5
+resting_value: 0.0
 lookahead_risk: false
 evidence: 'Kamstra, Kramer & Levi (2003): returns are lower in autumn and higher in winter across markets,
   in line with night length. Here the autumn leg only (September 21 to December 20, hours of night minus

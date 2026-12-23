@@ -27,6 +27,7 @@ phase_tags:
 - decline
 min_history_months: 60
 max_staleness_days: 5
+resting_value: 0.0
 lookahead_risk: false
 evidence: A long stay below the average marks a downtrend, not a dip.
 citation: spec/08 §8.1 (spx_trend, second quantity; owner decision 2026-11-18)

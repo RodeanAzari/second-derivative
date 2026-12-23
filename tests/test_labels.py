@@ -17,6 +17,7 @@ from second_derivative.backtest.labels import (
     recession_starts,
 )
 from second_derivative.errors import DataError
+from second_derivative.validation.pooled_study import event_count
 
 
 def series(start: str, values: Sequence[float], freq: str = "B") -> pd.Series:
@@ -141,8 +142,9 @@ def test_recession_label_window_and_dating_lag() -> None:
     usrec = monthly("2000-01-01", [0] * 12 + [1, 1, 0] + [0] * 33)  # start 2001-01-01
     dates = pd.DatetimeIndex(["2000-01-01", "2000-01-02", "2001-01-01", "2002-06-01", "2003-06-01"])
     lab = recession_label(dates, usrec, 12, dated_through=pd.Timestamp("2004-06-01"))
-    assert lab.tolist()[:4] == [1.0, 1.0, 0.0, 0.0]  # 2000-01-01 + 12m = 2001-01-01, inside
-    assert lab.iloc[4] == 0.0
+    assert lab.iloc[:2].tolist() == [1.0, 1.0]  # 2000-01-01 + 12m = 2001-01-01, inside
+    assert np.isnan(lab.iloc[2])  # the recession is under way: no label (2026-12-23)
+    assert lab.iloc[3:].tolist() == [0.0, 0.0]
     # With NBER dating final only through 2003-01-01, the 2002-06 and 2003-06 windows are unknown,
     # but a window holding a known start stays positive.
     late = recession_label(dates, usrec, 12, dated_through=pd.Timestamp("2003-01-01"))
@@ -150,3 +152,33 @@ def test_recession_label_window_and_dating_lag() -> None:
     assert late.iloc[3:].isna().all()
     early = recession_label(dates, usrec, 18, dated_through=pd.Timestamp("2001-02-01"))
     assert early.iloc[0] == 1.0  # known start inside an unfinished window
+
+
+def test_weeks_inside_a_recession_have_no_label_even_before_the_next_one() -> None:
+    # Recessions 1980-02..07 and 1981-08..: as in the real record, the second starts within
+    # 12 months of the weeks right after the first.
+    usrec = monthly("1979-01-01", [0] * 13 + [1] * 6 + [0] * 12 + [1] * 5 + [0] * 30)
+    dates = pd.date_range("1979-01-05", "1982-12-31", freq="W-FRI")
+    lab = recession_label(dates, usrec, 12, dated_through=pd.Timestamp("1984-06-01"))
+    first = (dates >= pd.Timestamp("1980-02-01")) & (dates < pd.Timestamp("1980-08-01"))
+    second = (dates >= pd.Timestamp("1981-08-01")) & (dates < pd.Timestamp("1982-01-01"))
+    np.testing.assert_array_equal(lab.isna().to_numpy(), first | second)
+    assert (
+        lab[(dates >= pd.Timestamp("1980-08-01")) & (dates < pd.Timestamp("1981-08-01"))] == 1.0
+    ).all()  # first day after
+    assert (lab[dates >= pd.Timestamp("1982-01-01")] == 0.0).all()
+    # Two events: dropping the unlabelled weeks must not join the run-ups to the two recessions.
+    assert event_count(lab.to_numpy(), np.ones(len(lab), dtype=bool)) == 2
+
+
+def test_event_count_by_hand() -> None:
+    y = np.array([0, 1, 1, np.nan, 1, 0, 1, 1, 1, np.nan])
+    every = np.ones(len(y), dtype=bool)
+    assert event_count(y, every) == 3  # a gap ends an event
+    gap_in_rows = every.copy()
+    gap_in_rows[7] = False  # a week with no indicator value does not split the event around it
+    assert event_count(y, gap_in_rows) == 3
+    only_first = np.arange(len(y)) < 3
+    assert event_count(y, only_first) == 1
+    assert event_count(y, ~every) == 0
+    assert event_count(np.ones(4), np.ones(4, dtype=bool)) == 1  # starts on an event

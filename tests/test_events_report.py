@@ -52,9 +52,11 @@ def test_weekly_labels_sit_on_the_grid_and_are_ordered() -> None:
         assert (brs[known] <= crs[known]).all()
     # Just before the dip both the correction and the bear label are positive.
     assert lab.loc["1997-01-03", "bear_risk_12m"] == 1.0
-    # The recession starts 1997-06-01: positive a few months before, not after.
+    # The recession runs from 1997-06-01 to the end of 1997: positive a few months before it, no
+    # label inside it, zero after it.
     assert lab.loc["1997-02-07", "recession_risk_6m"] == 1.0
-    assert lab.loc["1997-07-03", "recession_risk_6m"] == 0.0
+    assert np.isnan(lab.loc["1997-07-03", "recession_risk_6m"])
+    assert lab.loc["1998-02-06", "recession_risk_1m"] == 0.0
     # NBER dating is final only through 1998-03-31: later 12m windows are unknown.
     assert lab.loc["1999-06-04":, "recession_risk_12m"].isna().all()
 

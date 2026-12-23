@@ -180,7 +180,7 @@ def build_pool(
     for cc in entry.markets:
         spec = market_version(us_spec, entry, cc)
         f = weekly_feature(con, spec, common.month_ends)
-        x = f.pct.to_numpy()
+        x = f.tested.to_numpy()
         x = x if sign == 1 else 100.0 - x
         levels = asof(con, f"fred:{markets.markets[cc].share.id}", LABEL_AS_OF)["value"]
         levels.index = pd.DatetimeIndex(levels.index)
@@ -214,9 +214,10 @@ def prepare(
     """Return an indicator's US samples (one per score fed) and, with `with_pool`, its pool, if
     any (the holdout scores the US samples only; held-out markets are their own component)."""
     f = weekly_feature(con, spec, common.grid)
+    tested = f.tested.to_numpy(dtype="float64")
     samples: dict[str, sc.UsSample] = {}
     for score, sign in spec.feeds.items():
-        x = f.pct.to_numpy() if sign == 1 else 100.0 - f.pct.to_numpy()
+        x = tested if sign == 1 else 100.0 - tested
         coincident = spec.timing == "coincident"
         samples[score] = sc.UsSample(
             dates=pd.DatetimeIndex(common.grid),
@@ -231,7 +232,7 @@ def prepare(
         )
     pool = None
     if with_pool and spec.id in intl.indicators and "correction_risk" in spec.feeds:
-        pool = build_pool(con, common, spec, f.pct, intl, markets)
+        pool = build_pool(con, common, spec, f.tested, intl, markets)
     return Prepared(spec, samples, pool, f.path)
 
 

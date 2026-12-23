@@ -10,9 +10,11 @@ import pytest
 from second_derivative.backtest import features as ft
 from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
+from second_derivative.indicators.registry import load_indicators
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.store.asof import write_observations
 from second_derivative.store.schema import connect
+from second_derivative.validation.metrics import auc
 
 
 def _rows(
@@ -164,3 +166,54 @@ def test_a_spliced_indicator_is_read_from_the_older_series_before_the_main_one_s
     assert v.loc["1999-03-26"] == 7.0
     # Before any data, nothing.
     assert v.loc[:"1990-01-19"].isna().all()
+
+
+def _weekly(values: list[float]) -> pd.Series:
+    return pd.Series(values, index=pd.date_range("1970-01-02", periods=len(values), freq="W-FRI"))
+
+
+def _feature(values: list[float], resting: float | None) -> ft.WeeklyFeature:
+    v = _weekly(values)
+    pct = pd.Series(ft._expanding_pct(v.to_numpy()), index=v.index)
+    return ft.WeeklyFeature(v, pct, "once", resting)
+
+
+def test_a_resting_value_never_drifts_and_earns_no_skill() -> None:
+    """Off weeks must tie. Their expanding percentile creeps down as "on" weeks accumulate, which
+    ranks early off weeks above late ones and would pass for skill."""
+    f = _feature([0.0] * 20 + [1.0] * 10 + [0.0] * 30, 0.0)
+    off = (f.value == 0.0).to_numpy()
+    y = np.r_[np.ones(20), np.zeros(10), np.zeros(30)]  # events fall in the early off weeks
+    assert auc(y[off], f.pct.to_numpy()[off]) == 1.0  # the fault
+    assert auc(y[off], f.tested.to_numpy()[off]) == 0.5
+    assert set(f.tested[off]) == {50.0}
+    assert set(f.tested[~off]) == {75.0}  # and "on" is one level above
+
+
+def test_resting_rank_by_hand_on_both_sides() -> None:
+    # Above rest: 3 (first, 50%), 5 (2nd of 2, 75%), 4 (2nd of 3, 50%). Below: -1, then -2 (25%).
+    f = _feature([0.0, 3.0, -1.0, 5.0, 0.0, -2.0, 4.0], 0.0)
+    assert f.tested.tolist() == [50.0, 75.0, 25.0, 87.5, 50.0, 12.5, 75.0]
+
+
+def test_resting_rank_uses_no_future_value_and_keeps_missing_weeks() -> None:
+    v = _weekly([0.0, 2.0, np.nan, 0.0, 1.0, 9.0, -4.0])
+    full = ft.resting_rank(v, 0.0)
+    for n in range(1, len(v) + 1):
+        pd.testing.assert_series_equal(ft.resting_rank(v.iloc[:n], 0.0), full.iloc[:n])
+    assert np.isnan(full.iloc[2])
+    pct = pd.Series([np.nan, *[50.0] * 6], index=v.index)  # warm-up weeks stay out of the test
+    assert np.isnan(ft.WeeklyFeature(v, pct, "once", 0.0).tested.iloc[0])
+
+
+def test_a_mostly_constant_indicator_without_a_resting_value_is_refused() -> None:
+    with pytest.raises(DataError, match="resting_value"):
+        _ = _feature([0.0] * 4 + [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], None).tested
+    f = _feature([0.0] * 3 + [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], None)  # exactly 30% is allowed
+    pd.testing.assert_series_equal(f.tested, f.pct)
+
+
+def test_every_on_off_indicator_declares_its_resting_value() -> None:
+    for spec in load_indicators().values():
+        if any(t.unit == "flag" for t in spec.thresholds):
+            assert spec.resting_value == 0.0, spec.id
