@@ -185,8 +185,9 @@ def window_variance(
     # The data must hold every one of the window's sessions.
     first = daily.index.searchsorted(lo, side="right")
     last = daily.index.searchsorted(hi, side="right")
-    cumulative = np.concatenate([[0.0], np.cumsum(daily.to_numpy())])
-    total = cumulative[last] - cumulative[first]
+    # Sum each window's own values: a difference of running sums carries rounding from outside it.
+    values = daily.to_numpy()
+    total = np.array([values[i:j].sum() for i, j in zip(first, last, strict=True)])
     covered = (last - first == n_sessions) & (n_sessions > 0)
     variance = np.where(covered, trading_days_per_year * total / np.maximum(n_sessions, 1), np.nan)
     return pd.Series(variance, index=as_of, name="variance")
