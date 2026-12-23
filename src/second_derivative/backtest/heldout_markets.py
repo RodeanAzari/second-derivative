@@ -248,7 +248,7 @@ def build_pool(
     xs, ys, ms = [], [], []
     for cc in codes:
         f = weekly_feature(mem, heldout_version(us, intl, cc), ends)
-        x = f.pct.to_numpy(dtype="float64")
+        x = f.tested.to_numpy(dtype="float64")
         x = x if sign == 1 else 100.0 - x
         y = labels[cc].label.reindex(months).to_numpy(dtype="float64")
         xs.append(x)

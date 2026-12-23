@@ -36,6 +36,7 @@ from second_derivative.store.asof import asof
 
 VERIFY_WEEKS = 8
 _RTOL = 1e-9
+MAX_TIED_SHARE = 0.30  # one value in more of the weeks than this needs a declared resting value
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,36 @@ class WeeklyFeature:
     value: pd.Series
     pct: pd.Series
     path: Literal["live", "once", "replay"]
+    resting_value: float | None = None
+
+    @property
+    def tested(self) -> pd.Series:
+        """The feature the significance tests rank: `pct`, or `resting_rank` for an indicator
+        with a resting value. DataError if one value fills more than `MAX_TIED_SHARE` of the
+        weeks and no resting value is declared."""
+        if self.resting_value is not None:
+            return resting_rank(self.value, self.resting_value).where(self.pct.notna())
+        known = self.value.dropna()
+        if len(known) and known.value_counts(normalize=True).iloc[0] > MAX_TIED_SHARE:
+            raise DataError(
+                f"{self.value.name}: one value fills more than {MAX_TIED_SHARE:.0%} of the weeks; "
+                "its percentile would drift, so its YAML must declare resting_value"
+            )
+        return self.pct
+
+
+def resting_rank(value: pd.Series, resting: float) -> pd.Series:
+    """Return a 0-100 rank that does not move while the indicator rests: 50 at `resting`; above
+    it, 50 plus half the percentile among the values above it so far; below it, half the
+    percentile among the values below it so far (newest counts as half a tie, as `pct`).
+
+    An expanding percentile gives "off" a value that creeps with the past share of "on" weeks,
+    and an AUC rewards the creep (research/researchimprovements.md §1.8)."""
+    v = value.to_numpy(dtype="float64")
+    out = np.where(np.isnan(v), np.nan, 50.0)
+    for side, base in ((v > resting, 50.0), (v < resting, 0.0)):
+        out[side] = base + _expanding_pct(v[side]) / 2.0
+    return pd.Series(out, index=value.index, name=value.name)
 
 
 def _store_ids(con: duckdb.DuckDBPyConnection, ref: SeriesRef) -> list[str]:
@@ -398,5 +429,6 @@ def weekly_feature(
         raise DataError(f"{spec.id}: no value on any grid date")
     idx = pd.DatetimeIndex(grid)
     return WeeklyFeature(
-        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path
-    )
+        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path,
+        spec.resting_value,
+    )  # fmt: skip

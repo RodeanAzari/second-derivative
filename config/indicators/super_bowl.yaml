@@ -22,6 +22,7 @@ phase_tags:
 - top
 min_history_months: 60
 max_staleness_days: 400
+resting_value: 0.0
 lookahead_risk: false
 evidence: 'Koppett (1978): the market rises in years an original-NFL team wins the Super Bowl and falls when an original-AFL team wins. No mechanism; a well-known data-mining example.'
 citation: 'Leonard Koppett (1978); Krueger & Kennedy, "An Examination of the Super Bowl Stock Market Predictor", Journal of Finance 1990'

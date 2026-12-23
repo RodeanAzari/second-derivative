@@ -31,6 +31,7 @@ phase_tags:
 - decline
 min_history_months: 60
 max_staleness_days: 21
+resting_value: 0.0
 lookahead_risk: true
 evidence: 'Richmond Fed (Hornstein & Kudlyak): the SOS indicator crossing 0.2 points caught the 7 recessions
   since the early 1970s. Coincident: graded on detection speed. IURSA vintages start in 2009, so earlier

@@ -26,23 +26,32 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds the realised-variance rounding fix (PR #148). Last passing checks there: full pytest (1415 tests), ruff,
-  format and mypy.
+- `main` holds test repairs 1 (resting values, PR #149) and 3 (recession weeks, PR #150). Full pytest, ruff, format and
+  mypy passed on the head of each.
+- The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
+  `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
-- In flight: nothing running. The improvement research is finished (PR #147), waiting on the owner's answers.
+- In flight: nothing running. Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - Daily job: red on 2026-12-18 and 2026-12-21 (EIA, below). The live log's first entry is 2026-12-18; it
   includes the 93-day range, written before that was withheld.
 
 ## Handoff
-**First, get the owner's answers** (`research/researchimprovements.md`: faults §1.8, results §2.2, plan Part 3):
-1. **Repair the test?** Four faults are confirmed. `mood_safe_haven` and `coppock_curve`, the only two graded market
-   indicators, would both lose their A. If yes: one PR per repair, in the order of Part 3, each pre-registered in
-   `spec/decisions.md`, then the power study and the scorecards again.
-2. **Recession Risk from the yield curve alone,** and a label that leaves out weeks inside a recession?
-3. **Sector risk ranking and the horizon ladder** (Part 3, points 3 and 4)? They change score definitions.
-4. **Freeze: recommended on hold.** Neither graded indicator survives. Don't run the ~22 h dry run before an answer. If the
-   owner goes ahead anyway, settle the open questions in the phase-4 file first.
+**Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
+Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
+`spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
+1. **Repair 2, simulated markets for price-based indicators** (evidence §1.8; prototype
+   `research/simulations/2026-12-improvements/round2/sim.py`). Proposed: redraw S&P 500 and French industry days together
+   (stationary bootstrap, mean block 21 days, from 1950), rerun the real transforms and labels on each path, and take
+   hurdle p = max(surrogate p, simulated p), with `tail_p` for small p. Use the same paths for replication, leave-one-out and
+   the noise line, in training and holdout cards. Report the GARCH-null p beside it. Decide first: how CAPE-type, VIX and
+   pooled-country inputs are handled, and the path count tier C needs (0.00023).
+2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
+   (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
+3. Rerun the power study, then regrade everything. Expect no graded Bottoming or Rebound indicator.
+4. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered. Ask the owner whether coincident
+   indicators (`sahm` and others) should be judged on detection instead of the leading label.
+   **Freeze stays on hold:** no ~22 h dry run before the regrade.
 5. **EIA key.** Ask the owner to register the free key (https://www.eia.gov/opendata/register.php) and add
    `EIA_API_KEY=...` to `.env`. The daily job is red because www.eia.gov blocks our client site-wide (HTTP 403).
    Fix: move the five EIA series to api.eia.gov v2, and check the API values equal the stored rows before merging.
