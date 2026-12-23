@@ -92,7 +92,8 @@ The eight held-out countries (CA, CH, FR, IE, IT, NL, NO, NZ) must be filtered o
 
 ### 1.7 Corrections to round one, from the second-round reports (2026-12-22)
 
-Found by agents, **not yet checked by a second reader**. They come before any new experiment.
+Found by agents; points 1-4 were **checked in the code and with separate numbers on 2026-12-23** (§1.8). They come before
+any new experiment.
 
 1. **The surrogate test looks invalid for price-based Bottoming and Rebound indicators,** and so does the closed form
    of §1.5. Indicator and label come from the same price path. In 32 simulated markets with no skill the test passed
@@ -109,6 +110,38 @@ Found by agents, **not yet checked by a second reader**. They come before any ne
    Composites chosen after seeing the 15 survivors are contaminated by that choice.
 
 The six reports are in `research/agent-reports/`. Their literature claims rest largely on abstracts and search extracts.
+
+### 1.8 The four faults, checked (2026-12-23)
+
+[measured] Project transforms, labels, discovery window (1970-89) and surrogate test, not a replica. The weekly features
+matched the pipeline exactly for five of six indicators; `mood_safe_haven` differs a little (AUC 0.731 against 0.733: the
+check ignores the bond yield's one-day delay). Simulated markets keep the real closes to 1949, then draw 1950-1999 from
+(a) a stationary bootstrap of real daily returns, mean block 21 days, or (b) a GJR-GARCH with a constant mean. Neither has
+any skill to find. 417 markets, 178 (a) and 239 (b).
+
+| Indicator, score | Real AUC | Mean AUC with no skill (a / b) | p against simulated markets (a / b) |
+|---|---|---|---|
+| `mood_safe_haven`, Bottoming (grade A) | 0.731 | 0.70 / 0.73 | 0.33 / 0.51 |
+| `coppock_curve`, Rebound (grade A), as tested | 0.871 | 0.50 / 0.53 | 0.006 / 0.013 |
+| the same, true on/off flag | 0.687 | 0.55 / 0.55 | 0.011 / 0.046 |
+| `mood_momentum`, Bottoming | 0.803 | 0.77 / 0.81 | 0.35 / 0.57 |
+| `spx_drawdown`, Bottoming | 0.737 | 0.69 / 0.72 | 0.30 / 0.47 |
+| `retrace_half`, Rebound | 0.798 | 0.64 / 0.64 | 0.07 / 0.12 |
+| `follow_through_day`, Rebound, true flag | 0.699 | 0.62 / 0.60 | 0.15 / 0.16 |
+
+1. **Confirmed: the surrogate test is invalid here.** With 199 surrogates it calls `mood_safe_haven` significant at 5% in
+   38 of 44 markets with no skill. For `coppock_curve` it is about right (4 of 46).
+2. **Confirmed: flags are ranked by drift.** `coppock_curve` falls from 0.871 to 0.687, and its p (0.011 to 0.046) is far
+   from the tier-C hurdle of 0.00023. **Neither of the two graded market indicators would keep its grade.**
+3. **Confirmed: recession weeks count as "none coming"** (24.5% of 1970-89 negatives). Leaving them out moves the composite from
+   0.639 to 0.815, the curve from 0.886 to 0.953, and raises 34 of 37 members.
+4. **Confirmed: the 75-day industry lag.** At one day instead, Bottoming AUC in 1970-89 goes from 0.433 to 0.594
+   (`avg_correlation`) and 0.446 to 0.703 (`industry_drawdown_breadth`). Both are price-based, so point 1 applies: this
+   shows lost information, not skill.
+5. **New: the closed form of §1.5 does not hold for Bottoming and Rebound.** Their labels exist only inside episodes; for
+   `coppock_curve` it gives 0.013 against the surrogate test's 0.00023. Use it only where every week has a label.
+
+Scripts: `research/simulations/2026-12-improvements/null_*.py`.
 
 ## Part 2. Experiments on data the project already holds but does not use
 
@@ -163,3 +196,18 @@ Diebold-Mariano.
 already counted dip outcomes for 1950-99 (17 of 47 dips of 5% reached 10%), so Wave C is partly previewed. (2) After
 §1.7 point 1, a p-value for a price-based signal in Waves A-C needs a second null: simulated markets with no
 predictability, same rules. Write that amendment here and commit it before running.
+
+**Amendment: the second null (2026-12-23, written and committed before any wave was run).**
+- *Price-based signals:* `vol`, `dd`, `trend`, `cape`, `hawkes`, `slowing`, `permen`, `semi`, every industry signal, and every
+  composite holding one of them. The others (`dfy`, `dfy6`, `tms`, `tbl12`, `ntis`, `infl12`, `gpr`, placebos) are external.
+- *Null B, no predictability:* days of 1928-1999 redrawn by a stationary bootstrap, mean block 21 days, the S&P 500 and all 49
+  industries together. *Null G, volatility clustering only:* each day's returns divided by a GJR-GARCH volatility of the S&P 500
+  (0.04, 0.07, 0.915), days redrawn one by one, multiplied by a simulated volatility. Both keep the mean return. Signals and
+  labels are recomputed on each path; external series and CAPE's earnings keep their real values.
+- *p-value:* the share of paths whose AUC reaches the real one, with the project's tail fit when fewer than 10 do. At least
+  300 paths per null. For a price-based signal the p-value entering Benjamini-Hochberg is the larger of the random-phase p and
+  the Null B p. The Null G p is reported beside it and answers a different question: is there more than volatility clustering?
+- *Wave C:* the same paths, dips found by the same rules; external features keep the permutation p.
+- *Waves D-F* compare forecasts or ranks and keep their own tests.
+- *Fixed readings:* daily signals need a full window; industry returns count from the next trading day; percentiles use weekly
+  values. Any other choice the text leaves open is listed with the results.
