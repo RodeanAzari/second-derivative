@@ -61,11 +61,26 @@ def forward_min_return(closes: pd.Series, horizon_months: int) -> pd.Series:
     out = np.full(len(values), np.nan)
     if len(values) == 0:
         return pd.Series(out, index=dates, name=f"fwd_min_return_{horizon_months}m")
-    complete = ends <= dates[-1]
-    for i in np.flatnonzero(complete):
-        if stop[i] > i + 1:
-            out[i] = values[i + 1 : stop[i]].min() / values[i] - 1.0
+    rows = np.flatnonzero((ends <= dates[-1]) & (stop > np.arange(len(values)) + 1))
+    out[rows] = _range_min(values, rows + 1, stop[rows]) / values[rows] - 1.0
     return pd.Series(out, index=dates, name=f"fwd_min_return_{horizon_months}m")
+
+
+def _range_min(values: np.ndarray, start: np.ndarray, stop: np.ndarray) -> np.ndarray:
+    """Return min(values[start:stop]) for each pair (stop > start), from a table of minima over
+    runs of 1, 2, 4, ... values: two overlapping runs cover any range."""
+    if len(start) == 0:
+        return np.empty(0)
+    table = [values]
+    while 2 ** len(table) <= int((stop - start).max()):
+        half = 2 ** (len(table) - 1)
+        table.append(np.minimum(table[-1][:-half], table[-1][half:]))
+    level = np.floor(np.log2(stop - start)).astype("int64")
+    out = np.empty(len(start))
+    for k in np.unique(level):
+        m = level == k
+        out[m] = np.minimum(table[k][start[m]], table[k][stop[m] - 2**k])
+    return out
 
 
 def add_months(dates: pd.DatetimeIndex, months: int) -> pd.DatetimeIndex:

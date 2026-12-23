@@ -551,6 +551,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     import pandas as pd
 
     from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest import simulated_run as sr
     from second_derivative.backtest.controls import drawdown_from_high
     from second_derivative.backtest.scorecards_report import build_report, to_csv_frame
     from second_derivative.indicators.registry import load_indicators
@@ -583,9 +584,14 @@ def _scorecards(args: argparse.Namespace) -> int:
     checkpoint = None if "-dirty" in code or " " in code else (
         Settings().data_dir / "checkpoints" / "scorecards" / code
     )  # fmt: skip
+    con = connect(db)
+    study = sr.build_study(con, prepared, common, by_tier, settings.noise_reps, args.seed)
+    con.close()
+    nulls = sr.run_study(study, args.workers, checkpoint)
     cards = scs.run_all(
-        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint
-    )
+        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint,
+        nulls,
+    )  # fmt: skip
     frame = sc.finish(cards)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(

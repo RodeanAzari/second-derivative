@@ -1,0 +1,496 @@
+"""Simulated markets with nothing to forecast, for indicators made from the same prices as the
+label (repair 2, spec/decisions.md 2026-12-23).
+
+A path keeps the real data to 1949 and redraws 1950 onwards on the real S&P 500 calendar: whole
+days (S&P 500, Nasdaq, volume, industries, factors) in blocks of 21 days on average, drawn from
+1950-1999 only. The project's own transforms and label functions then run on the path, so an
+AUC on it shows what the indicator scores when returns cannot be predicted.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+import duckdb
+import numpy as np
+import pandas as pd
+from numpy.typing import NDArray
+
+from second_derivative.backtest import features as ft
+from second_derivative.backtest import labels as lb
+from second_derivative.backtest.baselines import HORIZON_MONTHS, grid
+from second_derivative.backtest.scorecards import NEAR_HIGH
+from second_derivative.backtest.window import TRAINING, Window
+from second_derivative.errors import DataError
+from second_derivative.indicators.compute import input_refs, load_input
+from second_derivative.indicators.registry import (
+    Data,
+    apply_transform,
+    input_series,
+    series_key,
+)
+from second_derivative.indicators.schema import IndicatorSpec, SeriesRef
+from second_derivative.store.asof import asof
+
+Floats = NDArray[np.float64]
+Ints = NDArray[np.int64]
+Kind = Literal["bootstrap", "garch"]
+
+FIRST_DAY = pd.Timestamp("1950-01-01")  # days before this stay real
+MEAN_BLOCK_DAYS = 21
+# GJR-GARCH(1,1) of the check beside the bootstrap (research prototype, 2026-12-23): shock,
+# extra weight of negative shocks, persistence.
+GARCH = (0.04, 0.07, 0.915)
+
+PANEL_KEY = "french:49_Industry_Portfolios_daily:*"
+MKT, RF = ("french:F-F_Research_Data_Factors_daily:Mkt-RF",
+           "french:F-F_Research_Data_Factors_daily:RF")  # fmt: skip
+SPX, VOLUME, OPEN = "prices:^GSPC", "prices:^GSPC:volume", "prices:^GSPC:open"
+SHILLER = ("shiller:cape", "shiller:price")
+VIX = "fred:VIXCLS"
+PRICE_SCORES = frozenset({"correction_risk", "bear_risk", "bottoming", "rebound"})
+
+
+def _is_simulated(key: str) -> bool:
+    return key in (SPX, VOLUME, OPEN, *SHILLER) or reads_industries(key)
+
+
+def reads_industries(key: str) -> bool:
+    """Return True for the French daily returns (industries, market, risk-free rate)."""
+    return key in (MKT, RF) or key.startswith(PANEL_KEY[:-1])
+
+
+def needs_simulation(spec: IndicatorSpec) -> bool:
+    """Return True if the indicator reads a market price that paths redraw."""
+    return any(_is_simulated(series_key(r)) for r in input_refs(spec))
+
+
+@dataclass(frozen=True)
+class RealMarket:
+    """The real data paths are drawn from. `days`: S&P 500 trading days to the label date;
+    `first`: position of the first redrawn day; `pool`: number of days that can be drawn (from
+    `first`, all before 2000). Per drawable day: log returns of the S&P 500 and the Nasdaq (NaN
+    before it exists), log open over the previous close, log volume change, and percent returns
+    of the industries (NaN where missing), Mkt-RF and RF, French-only days compounded in."""
+
+    days: pd.DatetimeIndex
+    first: int
+    pool: int
+    close: Floats
+    open_: Floats
+    volume_first: float
+    nasdaq_days: pd.DatetimeIndex
+    nasdaq_first: float
+    r_spx: Floats
+    r_ndx: Floats
+    r_open: Floats
+    r_volume: Floats
+    r_ind: Floats
+    r_mkt: Floats
+    r_rf: Floats
+    panel: pd.DataFrame  # real industries, all French days
+    factors: pd.DataFrame  # Mkt-RF and RF, all French days
+    month_mean: pd.Series  # real monthly mean close, by month start
+    feature_end: pd.Timestamp
+
+
+def _series(con: duckdb.DuckDBPyConnection, sid: str, as_of: date) -> pd.Series:
+    s = asof(con, sid, as_of)["value"]
+    if s.empty:
+        raise DataError(f"{sid}: no data as of {as_of}")
+    s.index = pd.DatetimeIndex(s.index).as_unit("ns")
+    return s
+
+
+def _onto_days(x: pd.DataFrame, days: pd.DatetimeIndex) -> Floats:
+    """Return percent returns on `days`, rows between two of them compounded into the later one
+    (NaN only where every row is missing)."""
+    pos = np.asarray(days.searchsorted(pd.DatetimeIndex(x.index)))
+    kept = pos < len(days)
+    logs = pd.DataFrame(np.log1p(x.to_numpy(dtype="float64")[kept] / 100.0))
+    logs.index = pd.Index(pos[kept])
+    total = logs.groupby(level=0).sum(min_count=1)
+    logs_on = total.reindex(range(len(days))).to_numpy(dtype="float64")
+    return np.asarray(100.0 * np.expm1(logs_on), dtype="float64")
+
+
+def load_market(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> RealMarket:
+    """Return the real data for paths over `window` (features to its grid end, labels to its
+    label date). Only days before the window's grid end are ever drawn."""
+    end = window.grid_end
+    label_spx = _series(con, "yahoo:^GSPC:close", window.label_as_of)
+    days = pd.DatetimeIndex(label_spx.index)
+    first = int(days.searchsorted(FIRST_DAY))
+    pool = int(days.searchsorted(pd.Timestamp(end), side="right")) - first
+    drawable = days[first : first + pool]
+    close = _series(con, "yahoo:^GSPC:close", end).to_numpy(dtype="float64")
+    open_ = _series(con, "yahoo:^GSPC:open", end).reindex(days[: first + pool]).to_numpy()
+    volume = _series(con, "yahoo:^GSPC:volume", end).reindex(drawable).to_numpy(dtype="float64")
+    ndx = _series(con, "yahoo:^IXIC:close", end)
+    prev = close[first - 1 : first - 1 + pool]
+    steps = np.r_[np.nan, np.diff(np.log(ndx.to_numpy(dtype="float64")))]
+    r_ndx = pd.Series(steps, index=ndx.index).reindex(drawable).to_numpy(dtype="float64")
+    # French files come out about 75 days late: read them on the label date, or the last days of
+    # the pool would have no industries. Only days to the grid end are kept.
+    panel = load_input(con, SeriesRef(provider="french", series=PANEL_KEY[7:]), window.label_as_of)
+    if not isinstance(panel, pd.DataFrame):
+        raise DataError("the industry panel is not a panel")
+    panel = panel.loc[: pd.Timestamp(end)]
+    factors = pd.DataFrame({k: _series(con, k, window.label_as_of) for k in (MKT, RF)})
+    factors = factors.loc[: pd.Timestamp(end)]
+    since = drawable[0]
+    if np.isnan(volume).any() or np.isnan(open_[first:]).any():
+        raise DataError("an S&P 500 day from 1950 has no open or volume")
+    fac = _onto_days(factors[factors.index >= since], drawable)
+    if np.isnan(fac).any():
+        raise DataError("a day that can be drawn has no market return")
+    spx = pd.Series(close, index=days[: first + pool])
+    return RealMarket(
+        days=days, first=first, pool=pool, close=close, open_=np.asarray(open_, dtype="float64"),
+        volume_first=float(volume[0]),
+        nasdaq_days=days[days >= ndx.index[0]], nasdaq_first=float(ndx.iloc[0]),
+        r_spx=np.log(close[first:] / prev), r_ndx=r_ndx,
+        r_open=np.log(open_[first:] / prev),
+        r_volume=np.r_[0.0, np.diff(np.log(volume))],
+        r_ind=_onto_days(panel[panel.index >= since], drawable), r_mkt=fac[:, 0], r_rf=fac[:, 1],
+        panel=panel, factors=factors, month_mean=_month_mean(spx),
+        feature_end=pd.Timestamp(end),
+    )  # fmt: skip
+
+
+def _month_mean(close: pd.Series) -> pd.Series:
+    month = pd.DatetimeIndex(close.index).to_period("M").to_timestamp()
+    return close.groupby(month).mean()
+
+
+# --- Drawing a path -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MarketPath:
+    """One redrawn market: closes to the label date, and the days drawn (positions in the pool),
+    from which the industries are built only when an indicator needs them."""
+
+    real: RealMarket
+    spx: pd.Series
+    nasdaq: pd.Series
+    open_: pd.Series
+    volume: pd.Series
+    drawn: Ints
+    industry_seed: int
+
+
+def bootstrap_days(n: int, pool: int, mean_block: float, rng: np.random.Generator) -> Ints:
+    """Return n day positions in range(pool): a stationary bootstrap (Politis & Romano 1994),
+    blocks of geometric length with the given mean, wrapping round at the end of the pool."""
+    if n < 1 or pool < 1 or mean_block < 1.0:
+        raise DataError("bootstrap_days needs n, pool and mean_block of at least 1")
+    new = rng.random(n) < 1.0 / mean_block
+    new[0] = True
+    start = np.flatnonzero(new)
+    block = np.cumsum(new) - 1
+    first = rng.integers(0, pool, len(start))
+    return np.asarray((first[block] + np.arange(n) - start[block]) % pool, dtype="int64")
+
+
+def _garch_returns(r: Floats, n: int, rng: np.random.Generator) -> tuple[Floats, Ints]:
+    """Return n GJR-GARCH returns with r's mean and variance and innovations resampled from r's
+    standardised returns, and the day each innovation came from."""
+    a, g, b = GARCH
+    sd = np.sqrt(pd.Series(r**2).ewm(halflife=20).mean().shift(1).bfill().to_numpy())
+    z = r / sd
+    z = (z - z.mean()) / z.std()
+    day = rng.integers(0, len(r), n)
+    e = z[day]
+    var = float(r.var())
+    omega = var * (1.0 - a - g / 2.0 - b)
+    out, h = np.empty(n), var
+    for t in range(n):
+        q = e[t] * h**0.5
+        out[t] = q
+        h = omega + (a + g * (q < 0)) * q * q + b * h
+    return out + float(r.mean()), np.asarray(day, dtype="int64")
+
+
+def draw_path(real: RealMarket, rng: np.random.Generator, kind: Kind = "bootstrap") -> MarketPath:
+    """Return a redrawn market."""
+    n = len(real.days) - real.first
+    if kind == "garch":
+        r, drawn = _garch_returns(real.r_spx, n, rng)
+    else:
+        drawn = bootstrap_days(n, real.pool, MEAN_BLOCK_DAYS, rng)
+        r = real.r_spx[drawn]
+    return build_path(real, drawn, r, rng)
+
+
+def build_path(real: RealMarket, drawn: Ints, r: Floats, rng: np.random.Generator) -> MarketPath:
+    """Return the market with S&P 500 log returns `r` from the first redrawn day, everything
+    else taken from the `drawn` days."""
+    k = real.first
+    level = np.log(real.close[k - 1]) + np.cumsum(r)
+    prev = np.r_[np.log(real.close[k - 1]), level[:-1]]
+    close = np.r_[real.close[:k], np.exp(level)]
+    open_ = np.r_[real.open_[:k], np.exp(prev + real.r_open[drawn])]
+    volume = real.volume_first * np.exp(np.cumsum(np.r_[0.0, real.r_volume[drawn][1:]]))
+    # Nasdaq: the drawn day's return, or before it existed the S&P 500's plus a random residual.
+    gap = real.r_ndx - real.r_spx
+    known = np.flatnonzero(~np.isnan(gap))
+    extra = gap[drawn]
+    lost = np.isnan(extra)
+    extra[lost] = gap[rng.choice(known, int(lost.sum()))]
+    m = len(real.nasdaq_days)
+    steps = (r + extra)[len(r) - m :]
+    steps[0] = 0.0
+    nasdaq = real.nasdaq_first * np.exp(np.cumsum(steps))
+    days = real.days
+    return MarketPath(
+        real, pd.Series(close, index=days), pd.Series(nasdaq, index=real.nasdaq_days),
+        pd.Series(open_, index=days), pd.Series(volume, index=days[k:]), drawn,
+        int(rng.integers(0, 2**63)),
+    )  # fmt: skip
+
+
+def industries(path: MarketPath) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the path's industry returns and (Mkt-RF, RF), percent: real before 1950, drawn
+    after. An industry is missing before its real first day; a drawn day on which it did not
+    exist gives that day's market return plus its residual from a random day it did."""
+    real = path.real
+    rng = np.random.default_rng(path.industry_seed)
+    days = real.days[real.first : real.first + real.pool]
+    drawn = path.drawn[: real.pool]
+    market = real.r_mkt + real.r_rf
+    out = real.r_ind[drawn]
+    real_days = pd.DatetimeIndex(real.panel.index)
+    for j, name in enumerate(real.panel.columns):
+        start = real_days[int(np.argmax(real.panel[name].notna().to_numpy()))]
+        col = real.r_ind[:, j]
+        lost = np.flatnonzero(np.isnan(out[:, j]))
+        if len(lost):
+            known = np.flatnonzero(~np.isnan(col))
+            pick = rng.choice(known, len(lost))
+            out[lost, j] = market[drawn[lost]] + col[pick] - market[pick]
+        out[: int(days.searchsorted(start)), j] = np.nan
+    before = np.asarray(pd.DatetimeIndex(real.panel.index) < days[0])
+    panel = pd.concat(
+        [real.panel[before], pd.DataFrame(out, index=days, columns=real.panel.columns)]
+    )
+    fac = pd.DataFrame({MKT: real.r_mkt[drawn], RF: real.r_rf[drawn]}, index=days)
+    return panel, pd.concat([real.factors[pd.DatetimeIndex(real.factors.index) < days[0]], fac])
+
+
+# --- Labels on a path ---------------------------------------------------------------------------
+
+
+def path_labels(path: MarketPath, weeks: pd.DatetimeIndex) -> dict[str, Floats]:
+    """Return the four price-based labels on the grid weeks, as `scorecards.score_labels`."""
+    spx, ndx = path.spx, path.nasdaq
+    at = pd.DatetimeIndex(spx.index).get_indexer(weeks)
+    if (at < 0).any():
+        raise DataError("a grid week has no S&P 500 close")
+    out = {
+        "correction_risk": lb.drawdown_label(spx, ndx, lb.CORRECTION, HORIZON_MONTHS),
+        "bear_risk": lb.drawdown_label(spx, ndx, lb.BEAR, HORIZON_MONTHS),
+        "bottoming": lb.bottoming_label(spx),
+        "rebound": lb.rebound_label(spx),
+    }
+    return {k: v.to_numpy(dtype="float64")[at] for k, v in out.items()}
+
+
+def path_calm(path: MarketPath, weeks: pd.DatetimeIndex) -> NDArray[np.bool_]:
+    """Return the weeks within 5% of the path's 365-day high (`scorecards.common_inputs`)."""
+    near = path.spx / path.spx.rolling("365D").max() - 1.0 >= NEAR_HIGH
+    return near.reindex(weeks).to_numpy(dtype=bool)
+
+
+# --- Features on a path -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FeaturePlan:
+    """How to read one indicator on a path as the pipeline reads it on real data: the real
+    inputs that stay (`fixed`), the main input's publication delay in days, and how much later
+    than it each other input comes (`late`, only those that do). `real_value` and `real_full`
+    are the pipeline's weekly values and the one-pass transform on real data."""
+
+    spec: IndicatorSpec
+    keys: tuple[str, ...]
+    fixed: Mapping[str, Data]
+    lag_days: int
+    late: Mapping[str, int]
+    real_value: Floats
+    real_full: pd.Series
+
+
+def _lag_days(con: duckdb.DuckDBPyConnection, ref: SeriesRef, last: date) -> int:
+    lags: set[int] = set()
+    for sid in ft._store_ids(con, ref):
+        frame = asof(con, sid, last)
+        usable = ft._counts_from(frame["available_at"])
+        lags |= set((usable - pd.DatetimeIndex(frame.index)).dt.days.unique().tolist())
+    if len(lags) != 1:
+        raise DataError(f"{series_key(ref)}: published after different delays {sorted(lags)[:5]}")
+    return lags.pop()
+
+
+ADDITIVE_LATE = "stock_bond_gap"  # price part minus bond part: a late yield moves the bond part
+DIVIDEND_LATE = "sum_of_parts"  # dividend / price plus real earnings growth
+SHIFT_LATE = ("industry_runup", "industry_runup_accel")  # firm counts are read at the date only
+
+
+def plan_feature(
+    con: duckdb.DuckDBPyConnection,
+    spec: IndicatorSpec,
+    weekly_value: Floats,
+    window: Window = TRAINING,
+) -> FeaturePlan:
+    """Return the plan; `weekly_value` is the pipeline's own weekly value on the real data."""
+    last = window.grid_end
+    refs = [r for r in input_refs(spec) if series_key(r) != VIX]
+    if not refs or series_key(input_refs(spec)[0]) == VIX or spec.source.splice is not None:
+        raise DataError(f"{spec.id}: cannot be simulated")
+    keys = tuple(series_key(r) for r in refs)
+    data = {series_key(r): load_input(con, r, last) for r in refs}
+    data |= {series_key(r): pd.Series(dtype="float64", index=pd.DatetimeIndex([]))
+             for r in input_refs(spec) if series_key(r) == VIX}  # fmt: skip
+    lags = {series_key(r): _lag_days(con, r, last) for r in refs}
+    main = lags[keys[0]]
+    late = {k: v - main for k, v in lags.items() if v > main}
+    fn = getattr(spec.transform, "function", "")
+    if late and fn not in (ADDITIVE_LATE, DIVIDEND_LATE, *SHIFT_LATE):
+        raise DataError(f"{spec.id}: no rule for its later inputs {sorted(late)}")
+    full = apply_transform(spec.transform, input_series(spec, data), data).dropna()
+    fixed = {k: v for k, v in data.items() if not _is_simulated(k) or k in SHILLER}
+    return FeaturePlan(spec, keys, fixed, main, late, weekly_value, full)
+
+
+def _shiller(path: MarketPath, real: pd.Series) -> pd.Series:
+    """Return a Shiller price-based series scaled by the path's over the real monthly mean."""
+    ratio = (_month_mean(path.spx) / path.real.month_mean).dropna()
+    months = pd.DatetimeIndex(real.index).to_period("M").to_timestamp()
+    scale = ratio.reindex(months).fillna(1.0).to_numpy(dtype="float64")
+    return pd.Series(real.to_numpy(dtype="float64") * scale, index=real.index, name=real.name)
+
+
+def path_inputs(path: MarketPath, plans: Sequence[FeaturePlan]) -> dict[str, Data]:
+    """Return every redrawn input the plans need, cut at the feature end."""
+    need = {k for p in plans for k in p.keys}
+    end = path.real.feature_end
+    out: dict[str, Data] = {
+        SPX: path.spx.loc[:end], VOLUME: path.volume.loc[:end], OPEN: path.open_.loc[:end],
+    }  # fmt: skip
+    if any(reads_industries(k) for k in need):
+        panel, factors = industries(path)
+        out[PANEL_KEY] = panel
+        out |= {f"{PANEL_KEY[:-1]}{c}": panel[c].dropna() for c in panel.columns}
+        out |= {k: factors[k] for k in (MKT, RF)}
+    return out
+
+
+@dataclass(frozen=True)
+class PathFeature:
+    """`value`, `pct` as `WeeklyFeature`'s; `tested`: what the tests rank."""
+
+    value: Floats
+    pct: Floats
+    tested: Floats
+
+
+def path_feature(
+    path: MarketPath, plan: FeaturePlan, inputs: Mapping[str, Data], weeks: pd.DatetimeIndex
+) -> PathFeature:
+    """Return the indicator on the path as known on each week."""
+    spec = plan.spec
+    data: dict[str, Data] = dict(plan.fixed)
+    data |= {k: inputs[k] for k in plan.keys if k in inputs}
+    for k in SHILLER:
+        if k in plan.keys:
+            real = plan.fixed[k]
+            if isinstance(real, pd.DataFrame):
+                raise DataError(f"{k}: expected one series")
+            data[k] = _shiller(path, real)
+
+    def full_of(d: Mapping[str, Data]) -> pd.Series:
+        return apply_transform(spec.transform, input_series(spec, d), d).dropna()
+
+    full = full_of(data)
+    if full.empty:
+        raise DataError(f"{spec.id}: no value on this path")
+    periods = pd.DatetimeIndex(full.index)
+    known = weeks - pd.Timedelta(days=plan.lag_days)
+    at = periods.searchsorted(known, side="right") - 1
+    fresh = (at >= 0) & np.asarray(
+        (known - periods[np.clip(at, 0, None)]).days <= spec.max_staleness_days
+    )
+    v = full.to_numpy(dtype="float64")
+    value = np.where(fresh, v[np.clip(at, 0, None)], np.nan)
+    if plan.late:
+        value = np.where(fresh, _late_value(plan, data, full_of, value, periods, at, weeks), np.nan)
+    long = periods[np.clip(at, 0, None)] >= periods[0] + pd.DateOffset(
+        months=spec.min_history_months
+    )
+    ready = fresh & np.asarray(long)
+    pct = _rank_at(v, at, value, ready)
+    tested = pct
+    if spec.resting_value is not None:
+        ranked = ft.resting_rank(pd.Series(value), spec.resting_value).to_numpy()
+        tested = np.where(ready, ranked, np.nan)
+    return PathFeature(value, pct, tested)
+
+
+def _late_value(
+    plan: FeaturePlan,
+    data: Mapping[str, Data],
+    full_of: Callable[[Mapping[str, Data]], pd.Series],
+    value: Floats,
+    periods: pd.DatetimeIndex,
+    at: Ints,
+    weeks: pd.DatetimeIndex,
+) -> Floats:
+    """Return each week's newest value with its later inputs as known that week."""
+    fn = getattr(plan.spec.transform, "function", "")
+    pos = np.clip(at, 0, None)
+    if fn in SHIFT_LATE:
+        moved = dict(data)
+        for k, days in plan.late.items():
+            # Date each count by the period the first week that knows it reads, so that period
+            # sees exactly what was public. Counts known before the first week stay put.
+            x = data[k].copy()
+            own = pd.DatetimeIndex(x.index)
+            week = weeks.searchsorted(own + pd.Timedelta(days=plan.lag_days + days))
+            x = x[week < len(weeks)]
+            own, week = own[week < len(weeks)], week[week < len(weeks)]
+            x.index = own.where(week == 0, periods[pos[week]])
+            moved[k] = x[~x.index.duplicated(keep="last")]
+        shifted = full_of(moved).reindex(periods).to_numpy(dtype="float64")
+        return np.asarray(shifted[pos], dtype="float64")
+    real = plan.real_full.reindex(periods).to_numpy(dtype="float64")[pos]
+    if fn == ADDITIVE_LATE:
+        return np.asarray(value + (plan.real_value - real), dtype="float64")
+    # dividend / price + growth: growth holds no price, so only the dividend part moves
+    price, dividend = "shiller:price", "shiller:dividend"
+    d = data[dividend]
+    known = weeks - pd.Timedelta(days=plan.lag_days + plan.late[dividend])
+    ends = pd.DatetimeIndex(d.index).searchsorted(known, side="right") - 1
+    paid = np.where(ends >= 0, d.to_numpy(dtype="float64").ravel()[np.clip(ends, 0, None)], np.nan)
+    now = data[price].reindex(periods).to_numpy(dtype="float64").ravel()[pos]
+    then = plan.fixed[price].reindex(periods).to_numpy(dtype="float64").ravel()[pos]
+    return np.asarray(plan.real_value + paid * (1.0 / now - 1.0 / then), dtype="float64")
+
+
+def _rank_at(v: Floats, at: Ints, value: Floats, ready: NDArray[np.bool_]) -> Floats:
+    """Return each week's percentile (0-100) of `value` among itself and v[: at] (newest counts
+    as half a tie), NaN where not `ready`."""
+    out = np.full(len(at), np.nan)
+    for i in np.flatnonzero(ready):
+        past = v[: at[i]]
+        q = value[i]
+        below = np.count_nonzero(past < q)
+        equal = np.count_nonzero(past == q) + 1
+        out[i] = 100.0 * (below + 0.5 * equal) / (len(past) + 1)
+    return out
+
+
+def training_weeks(window: Window = TRAINING) -> pd.DatetimeIndex:
+    """Return the weekly grid as an index."""
+    return pd.DatetimeIndex(grid(window)).as_unit("ns")

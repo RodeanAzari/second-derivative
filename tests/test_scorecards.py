@@ -196,7 +196,7 @@ def test_loeo_reports_the_worst_window_and_skips_windows_outside_scope() -> None
 
     first_1987 = int(np.flatnonzero(dates >= pd.Timestamp("1987-01-01"))[0])
 
-    def test(keep: np.ndarray) -> float:
+    def test(keep: np.ndarray, name: str) -> float:
         calls.append(int((~keep).sum()))
         return 0.2 if not keep[first_1987] else 0.01
 

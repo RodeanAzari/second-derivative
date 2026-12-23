@@ -1,0 +1,244 @@
+"""Run every price-based scorecard test on simulated markets (repair 2, spec/decisions.md
+2026-12-23) and return, per test, its AUC on each path and sample.
+
+Path i is drawn from its own seed, so results do not depend on the number of workers, and tests
+with fewer paths use the first ones of those with more.
+"""
+
+import hashlib
+import pickle
+from collections.abc import Mapping
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pandas as pd
+import structlog
+from numpy.typing import NDArray
+
+from second_derivative.backtest import scorecards as scs
+from second_derivative.backtest import simulated as sm
+from second_derivative.backtest.window import TRAINING, Window
+from second_derivative.errors import DataError
+from second_derivative.validation.metrics import auc
+from second_derivative.validation.pooled_study import event_count
+from second_derivative.validation.scorecard import MIN_EVENTS
+from second_derivative.validation.simulated_null import (
+    DISCOVERY,
+    LOEO,
+    NoiseDraw,
+    SimulatedNull,
+)
+
+log = structlog.get_logger()
+
+Floats = NDArray[np.float64]
+Bools = NDArray[np.bool_]
+
+GARCH_PATHS = 2000
+CHUNK = 50
+_KIND_SEED: dict[sm.Kind, int] = {"bootstrap": 0, "garch": 1}
+
+
+@dataclass(frozen=True)
+class SimTest:
+    """One indicator x score to simulate."""
+
+    indicator: str
+    score: str
+    sign: int
+    paths: int
+    garch: bool  # reads no industry data, so GARCH paths cover it
+
+
+@dataclass(frozen=True)
+class Study:
+    """Everything a worker needs. `samples`: name -> weeks of that sample."""
+
+    real: sm.RealMarket
+    plans: Mapping[str, sm.FeaturePlan]
+    tests: tuple[SimTest, ...]
+    weeks: pd.DatetimeIndex
+    samples: Mapping[str, Bools]
+    noise_paths: int
+    seed: int
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """AUCs of paths start..stop: shape (paths, tests, samples), NaN = left out or not run."""
+
+    aucs: Floats
+    noise: dict[tuple[str, str], list[NoiseDraw]]
+
+
+def study_samples(common: scs.Common) -> dict[str, Bools]:
+    """Return the weeks of discovery, both replication samples, and discovery without each
+    leave-one-out window that touches it: the samples `scorecard.run_card` tests."""
+    d = pd.DatetimeIndex(common.grid)
+    disc = np.asarray((d.year >= 1970) & (d.year <= 1989))
+    out = {
+        DISCOVERY: disc,
+        "1990s": np.asarray((d.year >= 1990) & (d.year <= 1999)),
+        "pre1970": np.asarray((d.year >= 1950) & (d.year <= 1969)),
+    }
+    for w in common.windows:
+        inside = np.asarray((d >= w.start) & (d <= w.end))
+        if (inside & disc).any():
+            out[LOEO + w.name] = disc & ~inside
+    return out
+
+
+def build_study(
+    con: duckdb.DuckDBPyConnection,
+    prepared: Mapping[str, scs.Prepared | str],
+    common: scs.Common,
+    paths_by_tier: Mapping[str, int],
+    noise_paths: int,
+    seed: int,
+    window: Window = TRAINING,
+) -> Study:
+    """Return the study of every prepared indicator that reads a market price, for the scores
+    labelled by prices and with enough real events to be tested. Negative controls (tier N)
+    keep the surrogate test alone."""
+    plans: dict[str, sm.FeaturePlan] = {}
+    tests: list[SimTest] = []
+    samples = study_samples(common)
+    for ind, p in sorted(prepared.items()):
+        if not isinstance(p, scs.Prepared) or p.spec.tier == "N" or not sm.needs_simulation(p.spec):
+            continue
+        if p.value is None:
+            raise DataError(f"{ind}: prepared without its weekly value")
+        scores = [
+            (s, int(sign))
+            for s, sign in p.spec.feeds.items()
+            if s in sm.PRICE_SCORES
+            and (u := p.samples[s])
+            and event_count(u.y, samples[DISCOVERY] & ~np.isnan(u.x) & ~np.isnan(u.y)) >= MIN_EVENTS
+        ]
+        if not scores:
+            continue
+        plans[ind] = sm.plan_feature(con, p.spec, p.value, window)
+        spx_only = not any(sm.reads_industries(k) for k in plans[ind].keys)
+        tests += [SimTest(ind, s, sign, paths_by_tier[p.spec.tier], spx_only) for s, sign in scores]
+    return Study(sm.load_market(con, window), plans, tuple(tests), sm.training_weeks(window),
+                 samples, noise_paths, seed)  # fmt: skip
+
+
+def _path_aucs(x: Floats, y: Floats, samples: Mapping[str, Bools]) -> Floats:
+    """Return the AUC on each sample, NaN where it cannot be scored."""
+    has = ~np.isnan(x) & ~np.isnan(y)
+    enough = event_count(y, samples[DISCOVERY] & has) >= MIN_EVENTS
+    out = np.full(len(samples), np.nan)
+    for j, (name, rows) in enumerate(samples.items()):
+        if not enough and (name == DISCOVERY or name.startswith(LOEO)):
+            continue
+        yy = y[rows & has]
+        if len(yy) and np.any(yy != yy[0]):
+            out[j] = auc(yy, x[rows & has])
+    return out
+
+
+def run_paths(study: Study, kind: sm.Kind, start: int, stop: int) -> Chunk:
+    """Return the AUCs of paths start..stop."""
+    out = np.full((stop - start, len(study.tests), len(study.samples)), np.nan)
+    noise: dict[tuple[str, str], list[NoiseDraw]] = {}
+    for i in range(start, stop):
+        active = [
+            (t, test)
+            for t, test in enumerate(study.tests)
+            if (i < test.paths if kind == "bootstrap" else test.garch)
+        ]
+        if not active:
+            continue
+        rng = np.random.default_rng([study.seed, _KIND_SEED[kind], i])
+        path = sm.draw_path(study.real, rng, kind)
+        plans = {test.indicator: study.plans[test.indicator] for _, test in active}
+        inputs = sm.path_inputs(path, list(plans.values()))
+        feats = {k: sm.path_feature(path, p, inputs, study.weeks) for k, p in plans.items()}
+        labels = sm.path_labels(path, study.weeks)
+        near = sm.path_calm(path, study.weeks)
+        for t, test in active:
+            f = feats[test.indicator]
+            x = f.tested if test.sign == 1 else 100.0 - f.tested
+            y = labels[test.score]
+            out[i - start, t] = _path_aucs(x, y, study.samples)
+            if kind == "bootstrap" and i < study.noise_paths:
+                spec = plans[test.indicator].spec
+                calm = near if test.score in ("correction_risk", "bear_risk") else near | True
+                flag = scs.flag_from(spec, test.sign, pd.Series(f.value), pd.Series(f.pct))
+                noise.setdefault((test.indicator, test.score), []).append(
+                    NoiseDraw(i, x, y, calm, flag)
+                )
+    return Chunk(out, noise)
+
+
+_STUDY: Study | None = None
+
+
+def _start(blob: bytes) -> None:
+    global _STUDY  # set once per worker: the study is too large to send with each chunk
+    _STUDY = pickle.loads(blob)  # noqa: S301  # our own bytes, from the parent process
+
+
+def _work(job: tuple[sm.Kind, int, int, str | None]) -> Chunk:
+    kind, start, stop, folder = job
+    if _STUDY is None:
+        raise DataError("worker started without a study")
+    file = None if folder is None else Path(folder) / f"{kind}_{start}_{stop}.pkl"
+    if file is not None and file.exists():
+        saved = pickle.loads(file.read_bytes())  # noqa: S301  # written below by this code version
+        if isinstance(saved, Chunk):
+            return saved
+    out = run_paths(_STUDY, kind, start, stop)
+    if file is not None:
+        part = file.with_suffix(".part")
+        part.write_bytes(pickle.dumps(out, protocol=5))
+        part.replace(file)
+    return out
+
+
+def _chunks(n: int) -> list[tuple[int, int]]:
+    return [(a, min(a + CHUNK, n)) for a in range(0, n, CHUNK)]
+
+
+def run_study(
+    study: Study, workers: int, checkpoint: Path | None = None, garch_paths: int = GARCH_PATHS
+) -> dict[tuple[str, str], SimulatedNull]:
+    """Return each test's simulated null. With `checkpoint` (a folder for one code version)
+    finished chunks are saved and reused if the study's inputs are the same."""
+    if not study.tests:
+        return {}
+    blob = pickle.dumps(study, protocol=5)
+    folder = None
+    if checkpoint is not None:
+        folder = checkpoint / hashlib.sha256(blob).hexdigest()[:16]
+        folder.mkdir(parents=True, exist_ok=True)
+    where = None if folder is None else str(folder)
+    n = max(t.paths for t in study.tests)
+    jobs: list[tuple[sm.Kind, int, int, str | None]] = [
+        *(("bootstrap", a, b, where) for a, b in _chunks(n)),
+        *(("garch", a, b, where) for a, b in _chunks(garch_paths)),
+    ]
+    with ProcessPoolExecutor(workers, initializer=_start, initargs=(blob,)) as pool:
+        done = []
+        for k, c in enumerate(pool.map(_work, jobs)):
+            done.append(c)
+            if k % 20 == 0:
+                log.info("simulated_paths", chunk=k + 1, of=len(jobs))
+    boot = np.concatenate([c.aucs for c, j in zip(done, jobs, strict=True) if j[0] == "bootstrap"])
+    garch = [c.aucs for c, j in zip(done, jobs, strict=True) if j[0] == "garch"]
+    names = list(study.samples)
+    out: dict[tuple[str, str], SimulatedNull] = {}
+    for t, test in enumerate(study.tests):
+        key = (test.indicator, test.score)
+        null = SimulatedNull(
+            {name: boot[: test.paths, t, j] for j, name in enumerate(names)},
+            tuple(d for c in done for d in c.noise.get(key, [])),
+        )
+        if garch:
+            null = replace(null, garch=np.concatenate(garch)[:, t, names.index(DISCOVERY)])
+        out[key] = null
+    return out
