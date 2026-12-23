@@ -26,7 +26,7 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards. Full pytest, ruff, format and
+- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards (PR #155). Full pytest, ruff, format and
   mypy passed on the head of the repair 2 PR.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
@@ -34,7 +34,8 @@ margin reads and the gate report are left.
   back on with `gh workflow enable ci` once usage is available.
 - In flight: nothing running. Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - Daily job: red from 2026-12-18 to 2026-12-22 because of one EIA file, now replaced (`spec/decisions.md` 2026-12-23).
-  Check that the 2026-12-23 daily and 2026-12-26 weekly runs are green. The live log's first entry is 2026-12-18; it
+  The 2026-12-23 daily run was
+  green; check the 2026-12-26 weekly one. The live log's first entry is 2026-12-18; it
   includes the 93-day range, written before that was withheld.
 
 ## Handoff
