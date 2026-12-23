@@ -137,6 +137,7 @@ thresholds:
 phase_tags: [top, decline]
 min_history_months: 60                 # excluded from scores until this much history exists
 max_staleness_days: 5                  # carry-forward limit (§5 conventions); default 3× the normal release gap
+resting_value: 0.0                     # optional: the value held when it says nothing; tests rank it as a fixed 50
 lookahead_risk: false                  # true for re-estimated model-based series (§5 conventions)
 evidence: "Credit spreads widened before all 8 major S&P peaks since 1997 (median lead 7 months)."
 citation: "Eco3min HY spread dataset; Investing.com on bear markets vs corrections"
