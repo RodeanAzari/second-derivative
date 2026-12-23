@@ -89,3 +89,52 @@ The eight held-out countries (CA, CH, FR, IE, IT, NL, NO, NZ) must be filtered o
 - Complex machine learning for market timing: [one prominent result](https://www.nber.org/papers/w34104) may be
   volatility-timed momentum.
 - Paid option chains, for now: their history is too short for pre-2000 training.
+
+## Part 2. Experiments on data the project already holds but does not use
+
+### 2.1 Design, written and committed before any of it was run (2026-12-22)
+
+**Status:** exploratory, on training data. A pass here earns no grade; it says what to pre-register in test design v2.
+**Data:** store rows with `period_date` up to 1999-12-31, exported once; later scripts read only the export. Each
+value is used from its `available_at` date (French daily returns: next day, as the live proxies allow). Label windows
+must end by 1999-12-31. Weekly grid (last trading day), 1928-1999, S&P 500 closes. Features become expanding
+percentiles (at least 104 weeks). Every test run is counted and reported, including failures.
+
+**Wave A, single signals (sign fixed now; + means higher = more risk).** Known: `vol` EWMA volatility (+); `dd` depth
+below the 52-week high (+); `trend` price against its 200-day average (-); `dfy` Baa-Aaa (+); `dfy6` its 6-month change
+(+); `tms` term spread (-); `tbl12` 12-month change in the bill rate (+); `cape` (+); `ntis` net equity issuance (+);
+`infl12` (+); `gpr` (+). From the 49 industries: `breadth` share below their 200-day average (+); `corr` mean pairwise
+correlation, 63 days (+); `absorb` share of variance in the first factor, 126 days (+); `disp` dispersion of 63-day
+returns (+); `banks` 6-month bank return minus market (-); `runup` largest 2-year industry gain net of market (+);
+`defens` 3-month defensive minus cyclical return (+). From other sciences: `hawkes` decayed count of days below -2
+sigma, half-life 21 days (+, seismology); `slowing` rise over a year in the lag-1 autocorrelation of the detrended
+log price (+, ecology); `permen` permutation entropy of daily returns, order 4, 250 days (-, information theory);
+`tail` Hill index of pooled industry losses over 21 days (+, extreme value theory); `semi` downside share of 63-day
+variance (+). Placebos: geomagnetic Ap, Central Park temperature anomaly, 10 random AR(1) series.
+**Targets:** S&P 500 falls 10% within 21, 63 and 252 trading days, and 20% within 252. **Statistic:** AUC with the closed-form
+random-phase p (§1.5); Benjamini-Hochberg at 10% over all real tests.
+
+**Wave B, fixed composites (equal weights of percentiles).** Stress = vol, dd, dfy6, breadth. Fragility = cape, ntis,
+runup. Policy = tms, tbl12, infl12. Contagion = corr, hawkes, tail, absorb. All = Stress, Fragility, Policy.
+StressxFragility = product. Value beyond volatility: logit refitted each January, 1945-1999 scored, on vol alone and
+on vol plus the composite; log loss, one-sided HAC Diebold-Mariano.
+
+**Wave C, dip triage (one row per event, so no overlapping labels).** A dip starts at the first close 5% below the
+running peak and ends at -10% (escalated) or a new high (recovered); after an escalation, tracking restarts once price
+is 10% above the low. The same from -10% to -20%. Features on the start day: Wave A and B signals and `speed`
+(trading days from peak, fewer = +). AUC with a permutation p; logit walk-forward after the first 40% of events against the
+expanding base rate, for vol, Stress, Fragility, Policy, and all three.
+
+**Wave D, industry risk ranking.** Month-ends 1931-1999, 49 industries. Targets: worst fall over the next 63 and 252
+days, absolute and relative to the market. Predictors: own 252-day volatility, beta, 2-year run-up, 12-1 momentum,
+current relative drawdown. Mean monthly rank correlation with Newey-West t; share of industries falling 20% relative to the
+market within a year, top against bottom fifth.
+
+**Wave E, recessions with a century of data.** Months 1922-1999 outside recessions; label = NBER start within 12
+months. Predictors: tms (-), dfy6 (+), S&P 500 6-month return (-), tbl12 (+), INDPRO 6-month growth as first available (-).
+R3 = mean percentile of tms, dfy6 and stock return. AUC by era; walk-forward logit from 1950 for the curve, R3 and both.
+
+**Wave F, volatility.** Log realised variance of the market over the next 21 and 63 days, weekly, 1945-1999 scored,
+refitted each January. HAR on own 5-, 21- and 252-day variance; the same with coefficients pooled over the 49
+industries; plus mean industry variance; plus drawdown; and the equal average of the four. QLIKE against EWMA and HAR, one-sided
+Diebold-Mariano.
