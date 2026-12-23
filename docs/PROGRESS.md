@@ -41,12 +41,10 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-1. **Repair 2, simulated markets for price-based indicators** (evidence §1.8; prototype
-   `research/simulations/2026-12-improvements/round2/sim.py`). Proposed: redraw S&P 500 and French industry days together
-   (stationary bootstrap, mean block 21 days, from 1950), rerun the real transforms and labels on each path, and take
-   hurdle p = max(surrogate p, simulated p), with `tail_p` for small p. Use the same paths for replication, leave-one-out and
-   the noise line, in training and holdout cards. Report the GARCH-null p beside it. Decide first: how CAPE-type, VIX and
-   pooled-country inputs are handled, and the path count tier C needs (0.00023).
+1. **Repair 2, simulated markets for price-based indicators:** design fixed in `spec/decisions.md` (2026-12-23), branch
+   `feat/simulated-markets`; no code yet. Build order: path generator, features and labels on a path (check 1: equal to the
+   pipeline on the real path), counted p in the scorecard, replication, leave-one-out and noise line, then checks 2 and 3.
+   Market cards first; sector cards and the holdout version after.
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
