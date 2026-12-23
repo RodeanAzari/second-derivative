@@ -2,6 +2,7 @@
 indicator on a path reads exactly as the pipeline would read that market, and how the counted p
 enters a scorecard. All data are made up."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import mannwhitneyu
 
 from second_derivative.backtest import features as ft
 from second_derivative.backtest import scorecards as scs
@@ -102,6 +104,7 @@ def made_up() -> dict[str, pd.Series]:
     for name, vol in (("price", 0.04), ("dividend", 0.01), ("earnings", 0.03), ("cpi", 0.005)):
         out[f"shiller:{name}"] = pd.Series(10.0 * _walk(m, vol, rng), index=months)
     out["shiller:cape"] = out["shiller:price"] * 1.3
+    out["fred:USREC"] = pd.Series(0.0, index=pd.date_range("1940-01-01", "1957-01-01", freq="MS"))
     return out
 
 
@@ -176,27 +179,86 @@ def test_a_young_industry_starts_on_its_real_day_and_is_then_never_missing(
     assert panel.loc[LATE_START:].notna().all().all()
 
 
-def test_filled_days_follow_the_market_of_their_day() -> None:
-    """A day older than the industry: that day's market return plus an own residual."""
+def test_filled_days_follow_the_market_of_the_day_drawn() -> None:
+    """A drawn day older than the industry: that day's market return (Mkt-RF + RF) plus an own
+    residual, here always 0.5."""
     days = pd.DatetimeIndex(trading_days(date(1950, 1, 3), date(1950, 3, 1)))
     n = len(days)
-    mkt = np.linspace(-3, 3, n)
+    excess, rf = np.linspace(-3, 3, n), np.linspace(0.1, 0.9, n)
+    mkt = excess + rf
     ind = np.where(np.arange(n) < n // 2, np.nan, mkt + 0.5)[:, None]
     panel = pd.DataFrame(ind, index=days, columns=["X"])
     panel.iloc[0] = 0.0  # starts on day one, so nothing is masked again
-    ind[0] = 0.0 + mkt[0] + 0.5
     zero = np.zeros(n)
     r = sm.RealMarket(
         days=days, first=0, pool=n, close=np.ones(n), open_=np.ones(n), volume_first=1.0,
         nasdaq_days=days, nasdaq_first=1.0, r_spx=zero, r_ndx=zero, r_open=zero, r_volume=zero,
-        r_ind=ind, r_mkt=mkt, r_rf=zero, panel=panel, factors=pd.DataFrame(
-            {sm.MKT: mkt, sm.RF: zero}, index=days),
+        r_ind=ind, r_mkt=excess, r_rf=rf, panel=panel, factors=pd.DataFrame(
+            {sm.MKT: excess, sm.RF: rf}, index=days),
         month_mean=pd.Series(dtype="float64"), feature_end=days[-1],
     )  # fmt: skip
     s = pd.Series(np.ones(n), index=days)
-    p = sm.MarketPath(r, s, s, s, s, np.arange(n), 1)
-    got = sm.industries(p)[0]["X"].to_numpy()
-    np.testing.assert_allclose(got, mkt + 0.5)
+    drawn = np.random.default_rng(3).permutation(n)
+    got = sm.industries(sm.MarketPath(r, s, s, s, s, drawn, 1))[0]["X"].to_numpy()
+    np.testing.assert_allclose(got, mkt[drawn] + 0.5)
+
+
+def test_nasdaq_days_before_it_existed_follow_the_sp500_plus_an_own_residual(
+    real: sm.RealMarket,
+) -> None:
+    gap = real.r_ndx - real.r_spx
+    old = np.flatnonzero(np.isnan(gap))
+    n = len(real.days) - real.first
+    drawn = np.full(n, old[3])  # every day drawn from before the Nasdaq
+    r = np.linspace(-0.02, 0.02, n)
+    p = sm.build_path(real, drawn, r, np.random.default_rng(0))
+    extra = np.diff(np.log(p.nasdaq.to_numpy())) - r[n - len(p.nasdaq) + 1 :]
+    known = np.sort(gap[~np.isnan(gap)])
+    near = known[np.clip(np.searchsorted(known, extra - 1e-9), 0, len(known) - 1)]
+    np.testing.assert_allclose(extra, near, atol=1e-8)
+    assert len(np.unique(near)) > 100
+
+
+def test_days_only_the_industries_traded_are_compounded_into_the_next() -> None:
+    days = pd.DatetimeIndex(["1950-01-06", "1950-01-09", "1950-01-10"])
+    x = pd.DataFrame(
+        {"a": [1.0, 2.0, 3.0, 4.0], "b": [np.nan, np.nan, np.nan, 5.0]},
+        index=pd.DatetimeIndex(["1950-01-06", "1950-01-07", "1950-01-09", "1950-01-10"]),
+    )
+    got = sm._onto_days(x, days)
+    np.testing.assert_allclose(got[:, 0], [1.0, 100 * (1.02 * 1.03 - 1), 4.0])
+    np.testing.assert_allclose(got[:, 1], [np.nan, np.nan, 5.0])
+
+
+def test_garch_keeps_mean_and_variance_and_falls_raise_volatility() -> None:
+    rng = np.random.default_rng(6)
+    r = 0.01 * rng.standard_normal(5000) + 0.002
+    out, day = sm._garch_returns(r, 300_000, rng)
+    assert ((day >= 0) & (day < 5000)).all()
+    assert out.mean() == pytest.approx(r.mean(), abs=0.0003)
+    assert out.std() == pytest.approx(r.std(), rel=0.1)
+    shock = out - r.mean()
+    after_fall, after_rise = (np.abs(shock[1:][m]).mean() for m in (shock[:-1] < 0, shock[:-1] > 0))
+    assert after_fall > 1.02 * after_rise
+
+
+def test_shiller_prices_move_with_the_months_average_price(
+    real: sm.RealMarket, made_up: dict[str, pd.Series]
+) -> None:
+    p = sm.draw_path(real, np.random.default_rng(2))
+    own = made_up["shiller:cape"].loc[:"1955"]
+    got = sm._shiller(p, own)
+    close = made_up["yahoo:^GSPC:close"]
+    for month in ("1950-01", "1953-07", "1955-11"):
+        want = own.loc[month].iloc[0] * p.spx.loc[month].mean() / close.loc[month].mean()
+        assert got.loc[month].iloc[0] == pytest.approx(want)
+    pd.testing.assert_series_equal(got.loc[:"1949"], own.loc[:"1949"])
+
+
+def test_no_input_reaches_past_the_feature_end(real: sm.RealMarket) -> None:
+    p = sm.draw_path(real, np.random.default_rng(2))
+    for x in sm.path_inputs(p, []).values():
+        assert x.index[-1] == pd.Timestamp(SMALL.grid_end)
 
 
 # --- Reading a path as the pipeline reads a store ----------------------------------------------
@@ -211,6 +273,7 @@ def redrawn(
     panel, factors = sm.industries(p)
     s = dict(made_up)
     s |= {"yahoo:^GSPC:close": p.spx, "yahoo:^GSPC:open": p.open_, "yahoo:^GSPC:volume": p.volume}
+    s["yahoo:^IXIC:close"] = p.nasdaq
     s |= {f"{IND}:{c}": panel[c] for c in panel} | {k: factors[k] for k in (sm.MKT, sm.RF)}
     end = str(SMALL.grid_end)
     s |= {k: sm._shiller(p, made_up[k].loc[:end]) for k in sm.SHILLER}
@@ -236,6 +299,37 @@ def test_a_path_reads_as_the_pipeline_reads_that_market(
     # months of at least 360, or 2 days of the 250 the shortest history here has.
     slack = {"sum_of_parts": 100.0 * 6 / 360, "industry_runup": 100.0 * 2 / 250}.get(name, 0.0)
     np.testing.assert_allclose(got.pct, want.pct.to_numpy(), atol=slack + 1e-9)
+    np.testing.assert_allclose(got.tested, want.tested.to_numpy(), atol=slack + 1e-9)
+
+
+def test_a_path_goes_stale_when_the_pipeline_does(
+    store: duckdb.DuckDBPyConnection,
+    redrawn: tuple[sm.MarketPath, duckdb.DuckDBPyConnection],
+) -> None:
+    path, its_store = redrawn
+    spec = _spec("cape").model_copy(update={"max_staleness_days": 14})  # monthly data
+    weeks = sm.training_weeks(SMALL)
+    grid = [d.date() for d in weeks]
+    want = ft.weekly_feature(its_store, spec, grid, verify_weeks=1).value.to_numpy()
+    plan = sm.plan_feature(store, spec, np.zeros(len(weeks)), SMALL)
+    got = sm.path_feature(path, plan, sm.path_inputs(path, [plan]), weeks).value
+    assert 0.3 < np.isnan(got).mean() < 0.7
+    np.testing.assert_allclose(got, want, rtol=1e-9)
+
+
+def test_labels_and_early_warning_weeks_are_the_pipelines(
+    redrawn: tuple[sm.MarketPath, duckdb.DuckDBPyConnection],
+) -> None:
+    path, its_store = redrawn
+    weeks = sm.training_weeks(SMALL)
+    want = scs.common_inputs(its_store, SMALL)
+    got = sm.path_labels(path, weeks)
+    assert set(got) == sm.PRICE_SCORES
+    for score, y in got.items():
+        np.testing.assert_array_equal(y, want.labels[score].to_numpy(dtype="float64"))
+        assert len(np.unique(y[~np.isnan(y)])) == 2, score
+    assert not np.array_equal(got["correction_risk"], got["bear_risk"])
+    np.testing.assert_array_equal(sm.path_calm(path, weeks), want.calm["correction_risk"])
 
 
 def test_later_prices_change_no_earlier_reading(
@@ -313,15 +407,17 @@ def _run(sim: SimulatedNull | None) -> sc.Card:
     return sc.run_card(card, _signal(), None, WINDOWS, FAST, np.random.default_rng(1), sim)
 
 
+def _noise() -> tuple[NoiseDraw, ...]:
+    s = _signal()
+    return tuple(NoiseDraw(i, s.x[::-1].copy(), s.y, s.calm, s.flag[::-1].copy()) for i in range(3))
+
+
 def test_a_card_takes_the_larger_p_everywhere() -> None:
     """A signal the surrogates call certain fails once simulated markets score as high."""
-    s = _signal()
     easy = np.linspace(0.3, 0.6, 99)  # no path comes near the signal
     hard = np.linspace(0.97, 1.0, 99)  # most paths beat it
     names = (DISCOVERY, "1990s", "pre1970", LOEO + "1973-01")
-    noise = tuple(
-        NoiseDraw(i, s.x[::-1].copy(), s.y, s.calm, s.flag[::-1].copy()) for i in range(3)
-    )
+    noise = _noise()
     plain = _run(None)
     passed = _run(SimulatedNull(dict.fromkeys(names, easy), noise))
     failed = _run(SimulatedNull(dict.fromkeys(names, hard), noise))
@@ -335,6 +431,48 @@ def test_a_card_takes_the_larger_p_everywhere() -> None:
     one = _run(SimulatedNull({**dict.fromkeys(names, easy), names[3]: hard}, noise))
     assert one.rests_on_one_episode  # only the leave-one-out paths are hard
     assert one.p_hurdle == passed.p_hurdle
+
+
+def test_the_garch_p_is_shown_and_never_used() -> None:
+    names = (DISCOVERY, "1990s", "pre1970", LOEO + "1973-01")
+    low, high = np.linspace(0.3, 0.6, 99), np.linspace(0.97, 1.0, 99)
+    card = _run(SimulatedNull(dict.fromkeys(names, low), _noise(), high))
+    assert card.p_hurdle == card.p_sim == pytest.approx(0.01)
+    assert card.p_sim_garch > 0.3
+
+
+def test_the_noise_line_scores_each_path_on_its_own_label_and_rank() -> None:
+    """One path whose feature follows its own label, not the real one."""
+    s = _signal()
+    train = np.asarray((DATES.year >= 1970) & (DATES.year <= 1999))
+    roll = len(DATES) // 2
+    own = NoiseDraw(1, np.roll(s.x, roll), np.roll(s.y, roll), s.calm, np.roll(s.flag, roll))
+
+    def line(draw: NoiseDraw, aucs: np.ndarray) -> float:
+        sim = SimulatedNull({"1990s": aucs, "pre1970": aucs}, (draw,))
+        return sc.noise_line(s, train, None, FAST, np.random.default_rng(2), sim)
+
+    others = np.full(30, 0.5)
+    best = np.r_[0.5, 0.9, others]  # path 1 beats every other path
+    usual = np.r_[0.9, 0.5, others]  # path 1 is like the others: nothing replicates
+    top = line(own, best)
+    assert top > line(own, usual) + 5.0
+    unrelated = NoiseDraw(1, own.x, s.y, s.calm, own.flag)
+    assert top > line(unrelated, best) + 5.0
+
+
+def test_run_all_hands_each_card_its_own_simulated_markets() -> None:
+    spec = load_indicators()["cape"]
+    ready = scs.Prepared(spec, dict.fromkeys(spec.feeds, _signal()), None, "once")
+    common = scs.Common([], pd.DataFrame(), pd.DataFrame(), np.empty(0), np.empty(0), (), [],
+                        pd.Series(dtype="float64"))  # fmt: skip
+    names = (DISCOVERY, "1990s", "pre1970")
+    null = SimulatedNull(dict.fromkeys(names, np.linspace(0.97, 1.0, 99)), _noise())
+    cards = scs.run_all({"cape": ready}, {"cape": spec}, common, FAST, 1, 1,
+                        nulls={("cape", "bear_risk"): null})  # fmt: skip
+    by_score = {c.score: c for c in cards}
+    assert by_score["bear_risk"].p_hurdle == by_score["bear_risk"].p_sim > 0.3
+    assert np.isnan(by_score["correction_risk"].p_sim)
 
 
 def test_simulated_markets_and_a_pool_do_not_mix() -> None:
@@ -382,6 +520,77 @@ def test_paths_do_not_depend_on_chunks_workers_or_saved_files(
         assert [d.path for d in null.noise] == [0, 1]
 
 
+def test_samples_are_the_scorecards_years_and_leave_whole_episodes_out() -> None:
+    weeks = pd.date_range("1950-01-06", "1999-12-31", freq="W-FRI")
+    windows = (
+        sc.Window("1973-01", pd.Timestamp("1971-01-08"), pd.Timestamp("1976-01-30")),
+        sc.Window("1961-12", pd.Timestamp("1960-01-01"), pd.Timestamp("1963-12-27")),
+    )
+    common = scs.Common([d.date() for d in weeks], pd.DataFrame(), pd.DataFrame(), np.empty(0),
+                        np.empty(0), windows, [], pd.Series(dtype="float64"))  # fmt: skip
+    got = {k: weeks[v] for k, v in sr.study_samples(common).items()}
+    assert set(got) == {DISCOVERY, "1990s", "pre1970", LOEO + "1973-01"}  # 1961 is outside
+    spans = {DISCOVERY: (1970, 1989), "1990s": (1990, 1999), "pre1970": (1950, 1969)}
+    for name, (a, b) in spans.items():
+        assert list(got[name]) == [d for d in weeks if a <= d.year <= b]
+    w = windows[0]
+    assert list(got[LOEO + "1973-01"]) == [
+        d for d in weeks if 1970 <= d.year <= 1989 and not w.start <= d <= w.end
+    ]
+
+
+def test_a_path_with_two_events_counts_for_replication_only() -> None:
+    n = 400
+    disc = np.arange(n) < 200
+    samples = {DISCOVERY: disc, LOEO + "a": disc & (np.arange(n) > 50), "1990s": ~disc}
+    y = np.zeros(n)
+    y[60:70] = y[120:130] = y[300:310] = 1.0
+    x = np.arange(n, dtype="float64")
+    two = sr._path_aucs(x, y, samples)
+    assert np.isnan(two[:2]).all()
+    assert np.isfinite(two[2])
+    y[160:165] = 1.0
+    assert np.isfinite(sr._path_aucs(x, y, samples)).all()
+    x[160:165] = np.nan  # the third event has no reading
+    assert np.isnan(sr._path_aucs(x, y, samples)[:2]).all()
+
+
+def test_the_runner_scores_what_the_scorecard_would(
+    store: duckdb.DuckDBPyConnection, real: sm.RealMarket
+) -> None:
+    """Sign, early-warning weeks and warning flag of one path, against the path itself."""
+    weeks = sm.training_weeks(SMALL)
+    spec = _spec("follow_through_day")
+    w = ft.weekly_feature(store, spec, [d.date() for d in weeks], verify_weeks=1)
+    plan = sm.plan_feature(store, spec, w.value.to_numpy(), SMALL)
+    signs = {"rebound": 1, "correction_risk": 1, "bear_risk": -1}
+    tests = tuple(sr.SimTest(spec.id, s, k, 1, True) for s, k in signs.items())
+    whole = np.ones(len(weeks), dtype=bool)
+    samples = {DISCOVERY: whole, "1990s": whole}
+    study = sr.Study(real, {spec.id: plan}, tests, weeks, samples, 1, 7)
+    chunk = sr.run_paths(study, "bootstrap", 0, 1)
+    path = sm.draw_path(real, np.random.default_rng([7, 0, 0]))
+    f = sm.path_feature(path, plan, sm.path_inputs(path, [plan]), weeks)
+    labels = sm.path_labels(path, weeks)
+    near = sm.path_calm(path, weeks)
+    assert 0 < near.sum() < len(weeks)
+    for t, test in enumerate(tests):
+        (draw,) = chunk.noise[spec.id, test.score]
+        y = labels[test.score]
+        x = f.tested if test.sign == 1 else 100.0 - f.tested
+        has = ~np.isnan(x) & ~np.isnan(y)
+        np.testing.assert_array_equal(draw.x, x)
+        np.testing.assert_array_equal(draw.y, y)
+        event, calm = x[has & (y == 1)], x[has & (y == 0)]
+        want = mannwhitneyu(event, calm).statistic / (len(event) * len(calm))
+        assert chunk.aucs[0, t, 1] == pytest.approx(want)
+        np.testing.assert_array_equal(draw.calm, whole if test.score == "rebound" else near)
+    flag = chunk.noise[spec.id, "rebound"][0].flag  # its YAML threshold: value of 1 or more
+    known = ~np.isnan(f.value) & ~np.isnan(f.pct)
+    np.testing.assert_array_equal(flag[known], f.value[known] >= 1.0)
+    assert 0 < flag[known].sum() < known.sum()
+
+
 def test_only_price_based_tests_with_enough_events_are_simulated(
     store: duckdb.DuckDBPyConnection,
 ) -> None:
@@ -398,9 +607,11 @@ def test_only_price_based_tests_with_enough_events_are_simulated(
 
     common = scs.Common([d.date() for d in weeks], pd.DataFrame(), pd.DataFrame(), rare, rare, (),
                         [], pd.Series(dtype="float64"))  # fmt: skip
+    control = prepared("spx_drawdown", y)
     ready: dict[str, scs.Prepared | str] = {
         "spx_drawdown": prepared("spx_drawdown", y), "cape": prepared("cape", rare),
         "curve_10y3m": prepared("curve_10y3m", y), "vrp": "no usable data",
+        "ma200": replace(control, spec=control.spec.model_copy(update={"tier": "N"})),
     }  # fmt: skip
     # SMALL has no 1970-1989 weeks: take the whole window as discovery.
     study_samples = sr.study_samples
