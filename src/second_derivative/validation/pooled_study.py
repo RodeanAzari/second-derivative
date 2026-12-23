@@ -202,6 +202,15 @@ def _spells(y: Floats) -> int:
     return int(np.sum((y[1:] == 1) & (y[:-1] == 0)) + (y[0] == 1)) if len(y) else 0
 
 
+def event_count(y: Floats, rows: NDArray[np.bool_]) -> int:
+    """Return how many events (spells of 1) of the whole label series `y` have a week in `rows`.
+    A week without a label ends a spell, so two events stay two when the weeks between them are
+    unknown; a week merely left out of `rows` does not split one."""
+    on = y == 1.0
+    spell = np.cumsum(on & ~np.r_[False, on[:-1]])
+    return len(np.unique(spell[on & rows]))
+
+
 def pooled_auc(feature: Floats, labels: Floats, masks: NDArray[np.bool_]) -> float:
     """Return the event-weighted average AUC over the samples (columns) with both classes in
     their masked months; weight = number of positive spells there."""

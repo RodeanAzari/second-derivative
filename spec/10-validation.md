@@ -8,7 +8,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 - **CRS (Correction Risk):** max S&P 500 drawdown from the as-of close over the next 12 months ≥10%, OR max Nasdaq Composite drawdown ≥15% (label = 1 if either). Use closing prices for the label; record intraday lows separately for §9c.
 - **BRS (Bear Risk):** same, with S&P ≥20% OR Nasdaq ≥30%. Every BRS positive is also a CRS positive.
 - **Sector CRS / Relative Risk / BTS / RBS:** see §9b.
-- **RRS:** NBER recession starts within 12 months (`USREC` transitions).
+- **RRS:** NBER recession starts within 12 months (`USREC` transitions). Weeks inside a recession have no label: they are neither positive nor negative (owner, 2026-12-23).
 - **Drawdown episode (the grading set for BTS and RBS):** from the first close ≥10% below the running high until the earlier of (a) a close back at that high or (b) 12 months after the episode's lowest close. The running high is the all-time high (the event library's primary episodes, §9), so a decline inside an unrecovered bear market (for example 1976–78 inside 1973–80) is not a separate episode. An episode whose low is not settled (no close back at the high yet) carries no label (`backtest/labels.py`). BTS and RBS are computed every day but graded only on days inside an episode.
 - **BTS:** inside an episode, the episode's lowest close occurs within the next 63 trading days or occurred within the past 10.
 - **RBS:** inside an episode, the lowest close is already behind (no lower close in the next 12 months) **and** the S&P 500 is higher 6 and 12 months later. This matches §1 and replaces the earlier "12-month return above 10%" wording.

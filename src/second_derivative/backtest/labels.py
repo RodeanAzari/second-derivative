@@ -132,7 +132,9 @@ def recession_label(
     A recession "starts" on the first day of its first recession month. `dated_through` is the
     last day for which NBER's dating can be taken as final (NBER announces peaks 4-21 months
     late). A window that reaches past it is NaN unless a start is already known inside it. Dates
-    inside a recession are labelled like any other: 1.0 only if a new recession starts.
+    inside a recession are NaN too: the question "does a recession start?" is not open while one
+    is under way, and calling those weeks 0 penalises every indicator that is high in one
+    (spec/decisions.md 2026-12-23).
     """
     if horizon_months < 1:
         raise ValueError("horizon_months must be at least 1")
@@ -144,7 +146,9 @@ def recession_label(
     hit = first_after_end > first_after_t
     label = pd.Series(hit.astype("float64"), index=dates, name=f"recession_risk_{horizon_months}m")
     unknown = (ends > dated_through) & ~hit
-    return label.mask(unknown)
+    months = dates.to_period("M").to_timestamp()
+    under_way = usrec.reindex(months).to_numpy(dtype="float64") == 1.0
+    return label.mask(unknown | under_way)
 
 
 def market_threshold(vol_market: float, vol_us: float) -> float:

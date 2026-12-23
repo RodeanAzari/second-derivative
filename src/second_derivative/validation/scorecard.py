@@ -32,7 +32,7 @@ from second_derivative.validation.cv import Split, cpcv
 from second_derivative.validation.mapping import out_of_fold
 from second_derivative.validation.metrics import auc, log_loss
 from second_derivative.validation.montecarlo import matched_alarm_test, rotation_test
-from second_derivative.validation.pooled_study import _spells, pooled_auc
+from second_derivative.validation.pooled_study import _spells, event_count, pooled_auc
 from second_derivative.validation.score import (
     Parts,
     ScoreInputs,
@@ -506,8 +506,8 @@ def run_card(
     train = _years(s.dates, 1970, 1999)
     disc = _years(s.dates, 1970, 1989)
     t_rows = train & has
-    card.n_events = _spells(s.y[t_rows]) if t_rows.any() else 0
-    card.n_events_disc = _spells(s.y[disc & has]) if (disc & has).any() else 0
+    card.n_events = event_count(s.y, t_rows)
+    card.n_events_disc = event_count(s.y, disc & has)
     if card.n_events_disc < MIN_EVENTS or card.n_events < MIN_EVENTS:
         card.status = "not enough events before 2000"
         return card
@@ -730,7 +730,7 @@ def holdout_card(
     """Measure one test on the holdout weeks (from 1 January of `first_test_year`): the
     descriptive part always, the noise line and LOEO only when `card.full`."""
     fit_rows, hold = _holdout_rows(s, first_test_year)
-    card.n_events = _spells(s.y[hold]) if hold.any() else 0
+    card.n_events = event_count(s.y, hold)
     if card.n_events < MIN_EVENTS:
         card.status = "not enough events in the holdout"
         return card

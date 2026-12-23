@@ -22,7 +22,7 @@ the sign for the target, it is the same:
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 
@@ -52,6 +52,7 @@ from second_derivative.validation.metrics import (
     log_loss,
     warning_quality,
 )
+from second_derivative.validation.pooled_study import event_count
 from second_derivative.validation.tests import diebold_mariano
 
 Target = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
@@ -389,5 +390,6 @@ def run_study(
                     rng,
                     boot_reps,
                 )
-                cards.append(card)
+                # Counted on the whole label: a gap in it ends an event.
+                cards.append(replace(card, spells=event_count(y_all, ok)))
     return Study(cards, p, labels, features, flags)
