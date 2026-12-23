@@ -135,6 +135,14 @@ def test_vol_paradox_constant_volatility_is_never_low() -> None:
     np.testing.assert_allclose(out.dropna(), 0.0, atol=1e-9)
 
 
+def test_hp_trend_last_solves_the_filters_equations() -> None:
+    y = np.random.default_rng(2).normal(size=30)
+    d = np.diff(np.eye(30), 2, axis=0)
+    trend = np.linalg.solve(np.eye(30) + 5000.0 * d.T @ d, y)
+    assert custom._hp_trend_last(y, 5000.0) == pytest.approx(trend[-1], rel=1e-9)
+    assert custom._hp_trend_last(y, 1.0) != pytest.approx(trend[-1], rel=1e-3)
+
+
 def test_vol_paradox_hand_values() -> None:
     # 15 years at 4% monthly swings, then 6 calm years at 1%.
     amps = [0.04] * 15 + [0.01] * 6
@@ -174,14 +182,28 @@ def test_variance_risk_premium_hand_value() -> None:
     assert out.loc[dates[30]] == pytest.approx(400 / 12 - 30)
 
 
-def test_weighted_absorption_matches_numpy_cov() -> None:
+def test_absorption_matches_numpy_cov_on_every_window_with_gaps() -> None:
+    """Every row against the window's own covariance, while series start late, have gaps and
+    come back: the carried sums must hold only what is in the window."""
     rng = np.random.default_rng(1)
-    block = rng.normal(size=(40, 10))
+    x = rng.normal(0.5, 1.0, size=(400, 10)) * np.linspace(1, 3, 10)
+    x[:90, 0] = np.nan  # starts late
+    x[150, 1] = x[200:230, 2] = np.nan  # gaps
+    x[300, 4:] = np.nan  # only 4 series left while this row is in the window
+    x[100, 5] = 1e4  # a huge value must leave without a trace
     w = 0.5 ** (np.arange(39, -1, -1) / 10.0)
-    w /= w.sum()
-    eig = np.linalg.eigvalsh(np.cov(block.T, aweights=w, ddof=0))
-    expected = eig[-2:].sum() / eig.sum()  # 1/5 of 10 assets = 2 eigenvectors
-    assert custom._weighted_absorption(block, w, 0.2) == pytest.approx(expected)
+    got = custom._absorption_ratios(x, 40, 10.0, 0.2, 5)
+    assert np.isnan(got[:39]).all()
+    for i in range(39, 400):
+        block = x[i - 39 : i + 1]
+        block = block[:, ~np.isnan(block).any(axis=0)]
+        n = block.shape[1]
+        assert np.isnan(got[i]) == (n < 5)
+        if n >= 5:
+            eig = np.linalg.eigvalsh(np.cov(block.T, aweights=w, ddof=0))
+            expected = eig[-max(1, round(0.2 * n)) :].sum() / eig.sum()
+            assert got[i] == pytest.approx(expected, rel=1e-6)
+    assert np.isnan(got).sum() == 39 + 40
 
 
 def test_absorption_one_factor_vs_independent() -> None:
@@ -192,9 +214,9 @@ def test_absorption_one_factor_vs_independent() -> None:
         common + 0.01 * rng.normal(size=(n, k)), index=pd.bdate_range("1990", periods=n)
     )
     loose = pd.DataFrame(rng.normal(size=(n, k)), index=tight.index)
-    w = np.full(60, 1 / 60)
-    assert custom._weighted_absorption(tight.to_numpy()[-60:], w, 0.2) > 0.99
-    assert custom._weighted_absorption(loose.to_numpy()[-60:], w, 0.2) < 0.6
+    equal = math.inf  # half-life: every day weighs the same
+    assert custom._absorption_ratios(tight.to_numpy(), 60, equal, 0.2, 5)[-1] > 0.99
+    assert custom._absorption_ratios(loose.to_numpy(), 60, equal, 0.2, 5)[-1] < 0.6
 
 
 def test_absorption_shift_rises_when_markets_couple() -> None:
@@ -226,10 +248,10 @@ def test_absorption_shift_hand_value() -> None:
     panel = pd.DataFrame(rng.normal(size=(30, 5)), index=pd.bdate_range("1990", periods=30))
     out = custom.absorption_shift(panel, 10, 5.0, 0.2, 5, 1, 3)
     w = 0.5 ** (np.arange(9, -1, -1) / 5.0)
-    w /= w.sum()
-    ar = [
-        custom._weighted_absorption(panel.to_numpy()[i - 9 : i + 1], w, 0.2) for i in (27, 28, 29)
-    ]
+    ar = []
+    for i in (27, 28, 29):
+        eig = np.linalg.eigvalsh(np.cov(panel.to_numpy()[i - 9 : i + 1].T, aweights=w, ddof=0))
+        ar.append(eig[-1] / eig.sum())  # 1/5 of 5 series = 1 eigenvector
     assert out.iloc[-1] == pytest.approx((ar[-1] - np.mean(ar)) / np.std(ar, ddof=1))
 
 
