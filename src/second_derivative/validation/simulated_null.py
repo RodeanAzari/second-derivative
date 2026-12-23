@@ -14,6 +14,8 @@ from second_derivative.validation.montecarlo import mc_test
 
 Floats = NDArray[np.float64]
 
+SIZE_LEVEL = 0.05
+SIZE_RANGE = (0.03, 0.07)  # share of held-back paths allowed below SIZE_LEVEL (check 2)
 DISCOVERY = "discovery"
 LOEO = "loeo:"  # + the window's name: discovery without that window's weeks
 
@@ -48,9 +50,29 @@ class SimulatedNull:
         a = self.aucs[sample]
         return simulated_p(float(a[path]), np.delete(a, path))
 
+    def size(self) -> float:
+        """Return the share of the second half of the discovery paths with a p below 0.05 against
+        the first half: about 0.05 if the counted p is right."""
+        a = self.aucs[DISCOVERY]
+        a = a[~np.isnan(a)]
+        null, held = np.sort(a[: len(a) // 2]), a[len(a) // 2 :]
+        if len(null) == 0:
+            raise DataError("no simulated path could be scored")
+        p = (1 + len(null) - np.searchsorted(null, held, side="left")) / (1 + len(null))
+        return float(np.mean(p < SIZE_LEVEL))
+
     def used(self, sample: str) -> int:
         """Return how many paths `sample`'s p rests on."""
         return int(np.sum(~np.isnan(self.aucs[sample])))
+
+
+def check_sizes(nulls: Mapping[tuple[str, str], SimulatedNull]) -> None:
+    """Raise DataError naming every test whose size on held-back paths is outside SIZE_RANGE."""
+    sizes = {k: n.size() for k, n in nulls.items()}
+    bad = {k: v for k, v in sizes.items() if not SIZE_RANGE[0] <= v <= SIZE_RANGE[1]}
+    if bad:
+        text = ", ".join(f"{i} x {s} {v:.1%}" for (i, s), v in sorted(bad.items()))
+        raise DataError(f"simulated p is off on held-back paths (check 2): {text}")
 
 
 def simulated_p(observed: float, aucs: Floats) -> float:

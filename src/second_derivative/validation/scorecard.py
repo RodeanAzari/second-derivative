@@ -138,6 +138,8 @@ class Card:
     p_pooled: float = float("nan")
     p_sim: float = float("nan")  # against simulated markets (price-based indicators only)
     sim_paths: int = 0  # paths p_sim rests on
+    sim_left_out: int = 0  # paths with fewer than 3 discovery events
+    sim_size: float = float("nan")  # share of held-back paths with p < 0.05
     p_sim_garch: float = float("nan")  # the GARCH check, reported only
     p_hurdle: float = float("nan")
     auc_rep_1990s: float = float("nan")
@@ -549,6 +551,8 @@ def run_card(
     card.p_hurdle = card.p_disc_us
     if sim is not None:
         card.p_sim, card.sim_paths = sim.p(DISCOVERY, card.auc_disc), sim.used(DISCOVERY)
+        card.sim_left_out = len(sim.aucs[DISCOVERY]) - card.sim_paths
+        card.sim_size = sim.size()
         if not np.isnan(sim.garch).all():
             card.p_sim_garch = simulated_p(card.auc_disc, sim.garch)
         card.p_hurdle = max(card.p_disc_us, card.p_sim)

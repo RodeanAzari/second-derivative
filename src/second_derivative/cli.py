@@ -561,6 +561,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     from second_derivative.validation import scorecard as sc
     from second_derivative.validation.international import load_international
     from second_derivative.validation.markets import load_markets
+    from second_derivative.validation.simulated_null import check_sizes
 
     db = Settings().data_dir / "second_derivative.duckdb"
     con = connect(db)
@@ -588,6 +589,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     study = sr.build_study(con, prepared, common, by_tier, settings.noise_reps, args.seed)
     con.close()
     nulls = sr.run_study(study, args.workers, checkpoint)
+    check_sizes(nulls)  # before any real card is compared with a path
     cards = scs.run_all(
         prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint,
         nulls,

@@ -17,6 +17,7 @@ from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest import simulated as sm
 from second_derivative.backtest import simulated_run as sr
 from second_derivative.backtest.labels import _range_min
+from second_derivative.backtest.scorecards_report import simulated_section
 from second_derivative.backtest.window import Window
 from second_derivative.conventions.calendar import asof_cutoff, trading_days
 from second_derivative.errors import DataError
@@ -30,6 +31,7 @@ from second_derivative.validation.simulated_null import (
     LOEO,
     NoiseDraw,
     SimulatedNull,
+    check_sizes,
     simulated_p,
 )
 
@@ -383,6 +385,28 @@ def test_simulated_p_counts_ties_against_and_leaves_missing_paths_out() -> None:
     assert null.p_of_path(DISCOVERY, 3) == pytest.approx(1 / 4)  # the best of four, itself aside
 
 
+def test_the_counted_p_rejects_five_percent_of_held_back_paths() -> None:
+    rng = np.random.default_rng(4)
+    aucs = np.where(rng.random(12_000) < 0.1, np.nan, rng.normal(0.6, 0.1, 12_000))
+    fair = SimulatedNull({DISCOVERY: aucs})
+    assert fair.size() == pytest.approx(0.05, abs=0.015)
+    held = aucs[~np.isnan(aucs)]
+    ref, late = held[: len(held) // 2], held[len(held) // 2 :][:50]
+    few = SimulatedNull({DISCOVERY: np.r_[ref[:50], late]})
+    assert few.size() == pytest.approx(np.mean([simulated_p(a, ref[:50]) < 0.05 for a in late]))
+    # By hand, 39 reference paths: only a path above them all gets p = 1/40; a tie with the best
+    # gets 2/40, which is not below 0.05.
+    steps = np.arange(39) / 100
+    by_hand = SimulatedNull({DISCOVERY: np.r_[steps, 0.9, 0.38, np.zeros(37)]})
+    assert by_hand.size() == pytest.approx(1 / 39)
+    drift = SimulatedNull({DISCOVERY: np.r_[ref, ref + 0.05]})  # later paths score higher
+    assert drift.size() > 0.07
+    check_sizes({("a", "rebound"): fair})
+    with pytest.raises(DataError, match="b x bottoming") as e:
+        check_sizes({("a", "rebound"): fair, ("b", "bottoming"): drift})
+    assert "a x rebound" not in str(e.value)
+
+
 DATES = pd.date_range("1950-01-06", "1999-12-31", freq="W-FRI")
 FAST = sc.Settings(surrogates=199, boot_reps=40, noise_reps=6, noise_rep_surrogates=19,
                    alarm_reps=99, iaaft_iter=20)  # fmt: skip
@@ -415,16 +439,18 @@ def _noise() -> tuple[NoiseDraw, ...]:
 def test_a_card_takes_the_larger_p_everywhere() -> None:
     """A signal the surrogates call certain fails once simulated markets score as high."""
     easy = np.linspace(0.3, 0.6, 99)  # no path comes near the signal
+    missing = np.r_[easy, np.nan]  # one more path had too few events
     hard = np.linspace(0.97, 1.0, 99)  # most paths beat it
     names = (DISCOVERY, "1990s", "pre1970", LOEO + "1973-01")
     noise = _noise()
     plain = _run(None)
-    passed = _run(SimulatedNull(dict.fromkeys(names, easy), noise))
+    passed = _run(SimulatedNull({**dict.fromkeys(names, easy), DISCOVERY: missing}, noise))
     failed = _run(SimulatedNull(dict.fromkeys(names, hard), noise))
     assert plain.p_hurdle < 0.01
     assert np.isnan(plain.p_sim)
     assert passed.p_sim == passed.p_hurdle == pytest.approx(0.01)
     assert passed.sim_paths == 99
+    assert passed.sim_left_out == 1
     assert failed.p_disc_us == plain.p_disc_us
     assert failed.p_hurdle == failed.p_sim > 0.3
     assert failed.replication == 0.0 < passed.replication
@@ -473,6 +499,18 @@ def test_run_all_hands_each_card_its_own_simulated_markets() -> None:
     by_score = {c.score: c for c in cards}
     assert by_score["bear_risk"].p_hurdle == by_score["bear_risk"].p_sim > 0.3
     assert np.isnan(by_score["correction_risk"].p_sim)
+
+
+def test_the_report_shows_both_p_values_and_the_paths_left_out() -> None:
+    card = sc.Card("cape", "bear_risk", "A", True, "leading", False)
+    card.auc_disc, card.p_disc_us, card.p_sim, card.p_hurdle = 0.71, 0.002, 0.214, 0.214
+    card.sim_paths, card.sim_left_out, card.sim_size, card.p_sim_garch = 7500, 2500, 0.051, 0.3
+    other = sc.Card("curve_10y3m", "bear_risk", "A", True, "leading", False)
+    text = "\n".join(simulated_section(pd.DataFrame([vars(card), vars(other)])))
+    row = "| cape | Bear Risk | 0.71 | 0.002 | 0.214 | 0.214 | 7500 | 25.0% | 5.1% | 0.300 |"
+    assert row in text
+    assert "curve_10y3m" not in text
+    assert simulated_section(pd.DataFrame([vars(other)])) == []
 
 
 def test_simulated_markets_and_a_pool_do_not_mix() -> None:
