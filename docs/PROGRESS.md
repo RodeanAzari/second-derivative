@@ -30,6 +30,10 @@ margin reads and the gate report are left.
 - Last passing checks: full pytest (1414 tests), ruff, format and mypy on the head of PR #145.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
+- **Known red test, on `main` too:** `tests/test_vol_realised.py::test_no_look_ahead` can fail by rounding (relative
+  7e-11 against 1e-12; replay seed=1358091, position=360, days=9, weekend_shift=2). Not look-ahead:
+  `volatility/realised.py:188` subtracts running sums. Fix the sum on its own branch with this case as a regression
+  test; don't loosen the tolerance. It blocks the merge of `docs/research-improvements` (1413 of 1414 passed at 2311353).
 - In flight: the improvement research (Handoff 1-3); no job running.
 - Daily job: red on 2026-12-18 and 2026-12-21 (EIA, below). The live log's first entry is 2026-12-18; it
   includes the 93-day range, written before that was withheld.
