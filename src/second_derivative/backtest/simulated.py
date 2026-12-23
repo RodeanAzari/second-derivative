@@ -48,12 +48,21 @@ MKT, RF = ("french:F-F_Research_Data_Factors_daily:Mkt-RF",
            "french:F-F_Research_Data_Factors_daily:RF")  # fmt: skip
 SPX, VOLUME, OPEN = "prices:^GSPC", "prices:^GSPC:volume", "prices:^GSPC:open"
 SHILLER = ("shiller:cape", "shiller:price")
+MARGIN = "finra:margin_debt"
+SCALED = (*SHILLER, MARGIN)  # real series that move one for one with the path's price
+OPEN_FROM = pd.Timestamp("1972-01-01")  # the S&P 500's stored opens are not real ones before
+# Made from stock prices, but no path can be built for them: they keep the surrogate p, and
+# passing a hurdle on it alone stops the run (`simulated_run.check_not_simulated`).
+NOT_SIMULATED = {
+    "complexity_timing": "one path takes 40 s",
+    "cay": "the share holdings inside household wealth are not stored",
+}
 VIX = "fred:VIXCLS"
 PRICE_SCORES = frozenset({"correction_risk", "bear_risk", "bottoming", "rebound"})
 
 
 def _is_simulated(key: str) -> bool:
-    return key in (SPX, VOLUME, OPEN, *SHILLER) or reads_industries(key)
+    return key in (SPX, VOLUME, OPEN, *SCALED) or reads_industries(key)
 
 
 def reads_industries(key: str) -> bool:
@@ -71,7 +80,8 @@ class RealMarket:
     """The real data paths are drawn from. `days`: S&P 500 trading days to the label date;
     `first`: position of the first redrawn day; `pool`: number of days that can be drawn (from
     `first`, all before 2000). Per drawable day: log returns of the S&P 500 and the Nasdaq (NaN
-    before it exists), log open over the previous close, log volume change, and percent returns
+    before it exists), log open over the previous close (a day before `OPEN_FROM` has that of the
+    later day with the closest S&P 500 return), log volume change, and percent returns
     of the industries (NaN where missing), Mkt-RF and RF, French-only days compounded in."""
 
     days: pd.DatetimeIndex
@@ -92,6 +102,7 @@ class RealMarket:
     panel: pd.DataFrame  # real industries, all French days
     factors: pd.DataFrame  # Mkt-RF and RF, all French days
     month_mean: pd.Series  # real monthly mean close, by month start
+    month_last: pd.Series  # real last close of the month, by month start
     feature_end: pd.Timestamp
 
 
@@ -113,6 +124,20 @@ def _onto_days(x: pd.DataFrame, days: pd.DatetimeIndex) -> Floats:
     total = logs.groupby(level=0).sum(min_count=1)
     logs_on = total.reindex(range(len(days))).to_numpy(dtype="float64")
     return np.asarray(100.0 * np.expm1(logs_on), dtype="float64")
+
+
+def _real_opens(r_open: Floats, r_spx: Floats, real: NDArray[np.bool_]) -> Floats:
+    """Return `r_open` with each day outside `real` given that of the `real` day whose S&P 500
+    return is closest."""
+    if not real.any():
+        raise DataError("no day with a real S&P 500 open can be drawn")
+    days = np.flatnonzero(real)
+    days = days[np.argsort(r_spx[days], kind="stable")]
+    have = r_spx[days]
+    at = np.searchsorted(have, r_spx)
+    low, high = np.clip(at - 1, 0, None), np.clip(at, None, len(have) - 1)
+    nearest = np.where(r_spx - have[low] <= have[high] - r_spx, low, high)
+    return np.where(real, r_open, r_open[days[nearest]])
 
 
 def load_market(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> RealMarket:
@@ -146,22 +171,32 @@ def load_market(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> Re
     if np.isnan(fac).any():
         raise DataError("a day that can be drawn has no market return")
     spx = pd.Series(close, index=days[: first + pool])
+    r_spx = np.log(close[first:] / prev)
+    r_open = _real_opens(
+        np.log(open_[first:] / prev), r_spx, np.asarray(drawable >= OPEN_FROM, dtype=bool)
+    )
     return RealMarket(
         days=days, first=first, pool=pool, close=close, open_=np.asarray(open_, dtype="float64"),
         volume_first=float(volume[0]),
         nasdaq_days=days[days >= ndx.index[0]], nasdaq_first=float(ndx.iloc[0]),
-        r_spx=np.log(close[first:] / prev), r_ndx=r_ndx,
-        r_open=np.log(open_[first:] / prev),
+        r_spx=r_spx, r_ndx=r_ndx, r_open=r_open,
         r_volume=np.r_[0.0, np.diff(np.log(volume))],
         r_ind=_onto_days(panel[panel.index >= since], drawable), r_mkt=fac[:, 0], r_rf=fac[:, 1],
-        panel=panel, factors=factors, month_mean=_month_mean(spx),
+        panel=panel, factors=factors, month_mean=_month_mean(spx), month_last=_month_last(spx),
         feature_end=pd.Timestamp(end),
     )  # fmt: skip
 
 
 def _month_mean(close: pd.Series) -> pd.Series:
-    month = pd.DatetimeIndex(close.index).to_period("M").to_timestamp()
-    return close.groupby(month).mean()
+    return close.groupby(_month(close.index)).mean()
+
+
+def _month_last(close: pd.Series) -> pd.Series:
+    return close.groupby(_month(close.index)).last()
+
+
+def _month(dates: pd.Index) -> pd.DatetimeIndex:
+    return pd.DatetimeIndex(dates).to_period("M").to_timestamp()
 
 
 # --- Drawing a path -----------------------------------------------------------------------------
@@ -360,15 +395,19 @@ def plan_feature(
     if late and fn not in (ADDITIVE_LATE, DIVIDEND_LATE, *SHIFT_LATE):
         raise DataError(f"{spec.id}: no rule for its later inputs {sorted(late)}")
     full = apply_transform(spec.transform, input_series(spec, data), data).dropna()
-    fixed = {k: v for k, v in data.items() if not _is_simulated(k) or k in SHILLER}
+    fixed = {k: v for k, v in data.items() if not _is_simulated(k) or k in SCALED}
     return FeaturePlan(spec, keys, fixed, main, late, weekly_value, full)
 
 
-def _shiller(path: MarketPath, real: pd.Series) -> pd.Series:
-    """Return a Shiller price-based series scaled by the path's over the real monthly mean."""
-    ratio = (_month_mean(path.spx) / path.real.month_mean).dropna()
-    months = pd.DatetimeIndex(real.index).to_period("M").to_timestamp()
-    scale = ratio.reindex(months).fillna(1.0).to_numpy(dtype="float64")
+def _scaled(path: MarketPath, key: str, real: pd.Series) -> pd.Series:
+    """Return a monthly series that moves with the price, scaled by the path's over the real
+    S&P 500 of its month: the mean close for Shiller's, the last one for margin debt (a month-end
+    figure, published in the next month)."""
+    if key == MARGIN:
+        ratio = _month_last(path.spx) / path.real.month_last
+    else:
+        ratio = _month_mean(path.spx) / path.real.month_mean
+    scale = ratio.dropna().reindex(_month(real.index)).fillna(1.0).to_numpy(dtype="float64")
     return pd.Series(real.to_numpy(dtype="float64") * scale, index=real.index, name=real.name)
 
 
@@ -403,12 +442,12 @@ def path_feature(
     spec = plan.spec
     data: dict[str, Data] = dict(plan.fixed)
     data |= {k: inputs[k] for k in plan.keys if k in inputs}
-    for k in SHILLER:
+    for k in SCALED:
         if k in plan.keys:
             real = plan.fixed[k]
             if isinstance(real, pd.DataFrame):
                 raise DataError(f"{k}: expected one series")
-            data[k] = _shiller(path, real)
+            data[k] = _scaled(path, k, real)
 
     def full_of(d: Mapping[str, Data]) -> pd.Series:
         return apply_transform(spec.transform, input_series(spec, d), d).dropna()

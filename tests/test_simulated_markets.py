@@ -2,6 +2,11 @@
 indicator on a path reads exactly as the pipeline would read that market, and how the counted p
 enters a scorecard. All data are made up."""
 
+import os
+import pickle
+import subprocess
+import sys
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -21,7 +26,8 @@ from second_derivative.backtest.scorecards_report import simulated_section
 from second_derivative.backtest.window import Window
 from second_derivative.conventions.calendar import asof_cutoff, trading_days
 from second_derivative.errors import DataError
-from second_derivative.indicators.registry import load_indicators
+from second_derivative.indicators.compute import input_refs
+from second_derivative.indicators.registry import load_indicators, series_key
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.store.asof import write_observations
 from second_derivative.store.schema import connect
@@ -47,7 +53,15 @@ LATE_START = pd.Timestamp("1952-03-03")  # industry LATE exists from here
 NASDAQ_START = pd.Timestamp("1951-02-05")
 # One of each way of reading late inputs, plus plain, volume, panel and Shiller indicators.
 READ = ("spx_drawdown", "follow_through_day", "mood_safe_haven", "sum_of_parts", "cape",
-        "return_dispersion", "industry_runup")  # fmt: skip
+        "margin_excess", "margin_surge", "return_dispersion", "industry_runup")  # fmt: skip
+OPEN_FROM = pd.Timestamp("1952-01-01")  # the made-up opens count as real from here
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _opens_from_1952() -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(sm, "OPEN_FROM", OPEN_FROM)
+        yield
 
 
 def _walk(n: int, vol: float, rng: np.random.Generator) -> np.ndarray:
@@ -66,7 +80,7 @@ def _rows(sid: str, s: pd.Series, lag: int) -> pd.DataFrame:
 
 LAGS = {IND: 75, FIRMS: 80, "french:F-F_Research_Data_Factors_daily": 75, "shiller:cape": 153,
         "shiller:price": 35, "shiller:dividend": 153, "shiller:earnings": 153, "shiller:cpi": 50,
-        "fred:DGS10": 1}  # fmt: skip
+        "fred:DGS10": 1, "finra:margin_debt": 55}  # fmt: skip
 
 
 def _lag(sid: str) -> int:
@@ -106,6 +120,7 @@ def made_up() -> dict[str, pd.Series]:
     for name, vol in (("price", 0.04), ("dividend", 0.01), ("earnings", 0.03), ("cpi", 0.005)):
         out[f"shiller:{name}"] = pd.Series(10.0 * _walk(m, vol, rng), index=months)
     out["shiller:cape"] = out["shiller:price"] * 1.3
+    out["finra:margin_debt"] = pd.Series(3000.0 * _walk(m, 0.03, rng), index=months)
     out["fred:USREC"] = pd.Series(0.0, index=pd.date_range("1940-01-01", "1957-01-01", freq="MS"))
     return out
 
@@ -144,9 +159,10 @@ def test_the_real_days_give_back_the_real_market(
     n = len(real.days) - real.first
     same = np.arange(n) % real.pool
     p = sm.build_path(real, same, real.r_spx[same], np.random.default_rng(0))
-    for got, sid in ((p.spx, "close"), (p.open_, "open"), (p.volume, "volume")):
-        want = made_up[f"yahoo:^GSPC:{sid}"].loc["1950":"1955"]
-        np.testing.assert_allclose(got.loc["1950":"1955"], want, rtol=1e-9)
+    for got, sid, since in ((p.spx, "close", "1950"), (p.open_, "open", "1952"),
+                            (p.volume, "volume", "1950")):  # fmt: skip
+        want = made_up[f"yahoo:^GSPC:{sid}"].loc[since:"1955"]
+        np.testing.assert_allclose(got.loc[since:"1955"], want, rtol=1e-9)
     want = made_up["yahoo:^IXIC:close"].loc[:"1955"]
     np.testing.assert_allclose(p.nasdaq.loc[:"1955"], want, rtol=1e-9)
     panel, factors = sm.industries(p)
@@ -197,7 +213,8 @@ def test_filled_days_follow_the_market_of_the_day_drawn() -> None:
         nasdaq_days=days, nasdaq_first=1.0, r_spx=zero, r_ndx=zero, r_open=zero, r_volume=zero,
         r_ind=ind, r_mkt=excess, r_rf=rf, panel=panel, factors=pd.DataFrame(
             {sm.MKT: excess, sm.RF: rf}, index=days),
-        month_mean=pd.Series(dtype="float64"), feature_end=days[-1],
+        month_mean=pd.Series(dtype="float64"), month_last=pd.Series(dtype="float64"),
+        feature_end=days[-1],
     )  # fmt: skip
     s = pd.Series(np.ones(n), index=days)
     drawn = np.random.default_rng(3).permutation(n)
@@ -249,12 +266,73 @@ def test_shiller_prices_move_with_the_months_average_price(
 ) -> None:
     p = sm.draw_path(real, np.random.default_rng(2))
     own = made_up["shiller:cape"].loc[:"1955"]
-    got = sm._shiller(p, own)
+    got = sm._scaled(p, "shiller:cape", own)
     close = made_up["yahoo:^GSPC:close"]
     for month in ("1950-01", "1953-07", "1955-11"):
         want = own.loc[month].iloc[0] * p.spx.loc[month].mean() / close.loc[month].mean()
         assert got.loc[month].iloc[0] == pytest.approx(want)
     pd.testing.assert_series_equal(got.loc[:"1949"], own.loc[:"1949"])
+
+
+def test_margin_debt_moves_with_the_months_last_price(
+    real: sm.RealMarket, made_up: dict[str, pd.Series]
+) -> None:
+    p = sm.draw_path(real, np.random.default_rng(2))
+    own = made_up["finra:margin_debt"].loc[:"1955"]
+    got = sm._scaled(p, "finra:margin_debt", own)
+    close = made_up["yahoo:^GSPC:close"]
+    for month in ("1950-01", "1955-11"):
+        want = own.loc[month].iloc[0] * p.spx.loc[month].iloc[-1] / close.loc[month].iloc[-1]
+        assert got.loc[month].iloc[0] == pytest.approx(want)
+    pd.testing.assert_series_equal(got.loc[:"1949"], own.loc[:"1949"])
+
+
+def test_a_day_without_a_real_open_takes_that_of_the_closest_day_that_has_one() -> None:
+    r_spx = np.array([0.011, -0.5, 0.9, 0.029, 0.01, 0.03, -0.02])
+    r_open = np.array([9.0, 9.0, 9.0, 9.0, 0.1, 0.3, 0.2])  # 9: not a real open
+    real_open = np.array([False, False, False, False, True, True, True])
+    got = sm._real_opens(r_open, r_spx, real_open)
+    np.testing.assert_array_equal(got, [0.1, 0.2, 0.3, 0.3, 0.1, 0.3, 0.2])
+    with pytest.raises(DataError, match="no day with a real"):
+        sm._real_opens(r_open, r_spx, np.zeros(7, dtype=bool))
+
+
+def test_the_market_uses_no_open_from_before_they_are_real(
+    real: sm.RealMarket, made_up: dict[str, pd.Series], tmp_path: Path
+) -> None:
+    bad = dict(made_up)
+    o = made_up["yahoo:^GSPC:open"]
+    bad["yahoo:^GSPC:open"] = o.where(pd.DatetimeIndex(o.index) >= OPEN_FROM, o * 3.0)
+    other = sm.load_market(_write(tmp_path / "o.duckdb", bad), SMALL)
+    np.testing.assert_array_equal(other.r_open, real.r_open)
+
+
+def test_every_indicator_made_from_stock_prices_is_simulated_or_named() -> None:
+    """A new indicator on such a source must be simulated or listed with the reason."""
+    specs = load_indicators()
+    overnight = getattr(specs["overnight_vs_intraday_returns"].transform, "params", {})
+    assert overnight["start"] == "1972-01-01"  # where `simulated.OPEN_FROM` comes from
+    made_of_prices = ("prices:", "french:", "shiller:price", "shiller:cape", "finra:",
+                      "goyal:kmz", "goyal:cay")  # fmt: skip
+    missed = {
+        k for k, s in specs.items()
+        if s.status in ("mvp", "phase2") and not sm.needs_simulation(s)
+        and sm.PRICE_SCORES & set(s.feeds)
+        and any(series_key(r).startswith(made_of_prices) for r in input_refs(s))
+    }  # fmt: skip
+    assert missed == set(sm.NOT_SIMULATED)
+
+
+def test_an_unsimulated_indicator_may_not_pass_its_hurdle() -> None:
+    frame = pd.DataFrame({
+        "indicator": ["complexity_timing", "cay", "curve_10y3m"],
+        "score": ["correction_risk", "recession_risk", "correction_risk"],
+        "hurdle": [False, True, True],
+    })  # fmt: skip
+    sr.check_not_simulated(frame)  # only a price-based score counts, and only for those named
+    frame.loc[0, "hurdle"] = True
+    with pytest.raises(DataError, match="complexity_timing x correction_risk"):
+        sr.check_not_simulated(frame)
 
 
 def test_no_input_reaches_past_the_feature_end(real: sm.RealMarket) -> None:
@@ -278,7 +356,7 @@ def redrawn(
     s["yahoo:^IXIC:close"] = p.nasdaq
     s |= {f"{IND}:{c}": panel[c] for c in panel} | {k: factors[k] for k in (sm.MKT, sm.RF)}
     end = str(SMALL.grid_end)
-    s |= {k: sm._shiller(p, made_up[k].loc[:end]) for k in sm.SHILLER}
+    s |= {k: sm._scaled(p, k, made_up[k].loc[:end]) for k in sm.SCALED}
     return p, _write(tmp_path_factory.mktemp("path") / "s.duckdb", s)
 
 
@@ -556,6 +634,31 @@ def test_paths_do_not_depend_on_chunks_workers_or_saved_files(
         np.testing.assert_array_equal(null.garch, again[key].garch)
         assert len(null.garch) == 2
         assert [d.path for d in null.noise] == [0, 1]
+
+
+def test_saved_chunks_are_found_again_by_another_process(
+    store: duckdb.DuckDBPyConnection, real: sm.RealMarket, tmp_path: Path
+) -> None:
+    study = _study(store, real)
+    file = tmp_path / "study.pkl"
+    file.write_bytes(pickle.dumps(study))
+    code = (
+        "import pickle, sys; from second_derivative.backtest.simulated_run import study_key; "
+        "print(study_key(pickle.load(open(sys.argv[1], 'rb'))))"
+    )
+    keys = {
+        subprocess.run(  # noqa: S603  # our own code
+            [sys.executable, "-c", code, str(file)], capture_output=True, text=True, check=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        ).stdout
+        for seed in ("1", "2", "3")
+    }  # fmt: skip
+    assert len(keys) == 1
+    assert sr.study_key(replace(study, seed=8)) != sr.study_key(study)
+    plan = study.plans["spx_drawdown"]
+    other = replace(plan, spec=plan.spec.model_copy(update={"max_staleness_days": 9}))
+    changed = replace(study, plans={**study.plans, "spx_drawdown": other})
+    assert sr.study_key(changed) != sr.study_key(study)
 
 
 def test_samples_are_the_scorecards_years_and_leave_whole_episodes_out() -> None:

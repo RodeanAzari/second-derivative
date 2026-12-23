@@ -204,6 +204,28 @@ def _chunks(n: int) -> list[tuple[int, int]]:
     return [(a, min(a + CHUNK, n)) for a in range(0, n, CHUNK)]
 
 
+def study_key(study: Study) -> str:
+    """Return a hash of the study's inputs, equal in every process. (A pickled spec is not: it
+    holds a set, whose order follows the process's string hashing.)"""
+    plans = [
+        (k, p.spec.model_dump_json(), p.keys, dict(p.fixed), p.lag_days, dict(p.late),
+         p.real_value, p.real_full)
+        for k, p in study.plans.items()
+    ]  # fmt: skip
+    rest = (study.tests, study.weeks, dict(study.samples), study.noise_paths, study.seed)
+    return hashlib.sha256(pickle.dumps((study.real, plans, rest), protocol=5)).hexdigest()
+
+
+def check_not_simulated(frame: pd.DataFrame) -> None:
+    """Raise DataError if an indicator made from stock prices that has no simulated paths passes
+    its hurdle (`frame`: `scorecard.finish` output): it would rest on the surrogate p alone."""
+    passed = frame[frame.indicator.isin(sm.NOT_SIMULATED) & frame.hurdle.astype(bool)]
+    passed = passed[passed.score.isin(sm.PRICE_SCORES)]
+    if not passed.empty:
+        names = ", ".join(f"{r.indicator} x {r.score}" for _, r in passed.iterrows())
+        raise DataError(f"passed on the surrogate p alone, needs simulated markets: {names}")
+
+
 def run_study(
     study: Study, workers: int, checkpoint: Path | None = None, garch_paths: int = GARCH_PATHS
 ) -> dict[tuple[str, str], SimulatedNull]:
@@ -214,7 +236,7 @@ def run_study(
     blob = pickle.dumps(study, protocol=5)
     folder = None
     if checkpoint is not None:
-        folder = checkpoint / hashlib.sha256(blob).hexdigest()[:16]
+        folder = checkpoint / study_key(study)[:16]
         folder.mkdir(parents=True, exist_ok=True)
     where = None if folder is None else str(folder)
     n = max(t.paths for t in study.tests)

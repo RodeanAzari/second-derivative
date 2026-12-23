@@ -595,6 +595,7 @@ def _scorecards(args: argparse.Namespace) -> int:
         nulls,
     )  # fmt: skip
     frame = sc.finish(cards)
+    sr.check_not_simulated(frame)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(
         frame, settings, args.seed, paths, datetime.now(NEW_YORK),

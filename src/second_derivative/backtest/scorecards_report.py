@@ -9,6 +9,7 @@ from datetime import datetime
 import pandas as pd
 from scipy import stats
 
+from second_derivative.backtest.simulated import NOT_SIMULATED
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.score import FDR_Q, hurdle_p
@@ -247,6 +248,9 @@ def simulated_section(tested: pd.DataFrame) -> list[str]:
             f"{_p(r.p_sim)} | {_p(r.p_hurdle)} | {int(r.sim_paths)} | {left:.1%} | "
             f"{r.sim_size:.1%} | {_p(r.p_sim_garch)} |"
         )
+    why = "; ".join(f"`{k}` ({v})" for k, v in NOT_SIMULATED.items())
+    lines += ["", f"Made from stock prices but not simulated, so judged on the surrogate p: {why}. "
+              "The run stops if one of them passes its hurdle."]  # fmt: skip
     return lines
 
 
