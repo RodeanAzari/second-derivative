@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from second_derivative.analog.events import Decline
@@ -251,6 +251,7 @@ def synthetic(seed: int) -> tuple[pd.DataFrame, pd.Series]:
 
 @settings(max_examples=5, deadline=None)
 @given(seed=st.integers(0, 10_000), cut=st.integers(500, 880))
+@example(seed=6798, cut=513)  # no close match: that answer must not depend on the future either
 def test_truncating_data_after_the_match_date_changes_nothing(seed: int, cut: int) -> None:
     as_of = LONG[cut]
     panel, closes = synthetic(seed)
@@ -263,15 +264,18 @@ def test_truncating_data_after_the_match_date_changes_nothing(seed: int, cut: in
         return None if fc is None else fc.matches
 
     full = run(closes, panel)
-    assert full is not None
     cut_run = run(closes.loc[:as_of], panel.loc[:as_of])
-    assert cut_run is not None
-    pd.testing.assert_frame_equal(full, cut_run)
     changed_p, changed_c = panel.copy(), closes.copy()
     changed_p.loc[as_of + pd.Timedelta(days=1) :] = 0.0
     changed_c.loc[as_of + pd.Timedelta(days=1) :] = 1.0
     changed = run(changed_c, changed_p)
+    if full is None:
+        assert cut_run is None
+        assert changed is None
+        return
+    assert cut_run is not None
     assert changed is not None
+    pd.testing.assert_frame_equal(full, cut_run)
     pd.testing.assert_frame_equal(full, changed)
 
 

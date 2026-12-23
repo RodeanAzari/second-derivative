@@ -27,7 +27,7 @@ margin reads and the gate report are left.
 
 ## Verified state
 - `main` holds test repairs 1 (resting values, PR #149) and 3 (recession weeks, PR #150). Full pytest, ruff, format and
-  mypy passed on the head of each.
+  mypy passed on the head of #150, which contains both.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
