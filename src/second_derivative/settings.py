@@ -17,7 +17,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     fred_api_key: SecretStr | None = None
-    # Accepted here first; the EIA fetch moves to the keyed API next (docs/PROGRESS.md).
+    # Not used: api.eia.gov refuses this machine (HTTP 403, spec/decisions.md 2026-12-23). Kept
+    # because a name in .env that is not a field here stops every command.
     eia_api_key: SecretStr | None = None
     # Failure emails from the scheduled jobs (alerts/email.py); all five or none.
     smtp_host: str | None = None

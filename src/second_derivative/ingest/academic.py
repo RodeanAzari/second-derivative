@@ -60,8 +60,12 @@ EIA_CRUDE_URL = "https://www.eia.gov/dnav/pet/hist_xls/WCESTUS1w.xls"
 # Daily New York Harbor spot prices ($/gallon), 1986-06 on, for the 3-2-1 crack spread.
 EIA_GASOLINE_URL = "https://www.eia.gov/dnav/pet/hist_xls/EER_EPMRU_PF4_Y35NY_DPGd.xls"
 EIA_HEATING_OIL_URL = "https://www.eia.gov/dnav/pet/hist_xls/EER_EPD2F_PF4_Y35NY_DPGd.xls"
-# Monthly Energy Review table 5.1: rotary rigs in operation (Baker Hughes), monthly from 1973.
-EIA_MER_RIGS_URL = "https://www.eia.gov/totalenergy/data/browser/csv.php?tbl=T05.01"
+# Rotary rigs in operation (Baker Hughes), monthly from 1973. Not the same table's csv.php page
+# nor api.eia.gov: both answer HTTP 403 since 2026-12-18 (spec/decisions.md 2026-12-23).
+EIA_RIGS_URL = "https://www.eia.gov/dnav/ng/hist_xls/E_ERTRR0_XR0_NUS_Cm.xls"
+# (month, value in the file, right value). The Monthly Energy Review gives 2,483, and the months
+# on either side are 2,620 and 2,402.
+EIA_RIGS_MISPRINT = (pd.Timestamp("1982-09-01"), 4283.0, 2483.0)
 WSTS_PAGE = "https://www.wsts.org/67/Historical-Billings-Report"
 _WSTS_HREF = re.compile(r'href="([^"]*WSTS-Historical-Billings-Report[^"]*\.xlsx)"')
 NAHB_PAGE = "https://www.nahb.org/news-and-economics/housing-economics/indices/housing-market-index"
@@ -677,31 +681,28 @@ def parse_eia_spot_sheet(sheet: pd.DataFrame, sid: str, sourcekey: str) -> Parse
     return {sid: _series(dates, body.iloc[:, 1].to_numpy(), sid)}
 
 
-def parse_mer_rigs(content: bytes) -> Parsed:
-    """Return `eia:rig_count`, US crude oil and natural gas rotary rigs in operation (MER table
-    5.1, series OGNRPUS: Baker Hughes, monthly average), dated the month's first day. Annual
-    rows (month 13) are skipped."""
+def parse_eia_rigs_sheet(sheet: pd.DataFrame) -> Parsed:
+    """Return `eia:rig_count`, US crude oil and natural gas rotary rigs in operation (Baker
+    Hughes, monthly average, from 1973), dated the month's first day (the file dates months on
+    the 15th). The misprint `EIA_RIGS_MISPRINT` is corrected; if EIA corrects it, the file's
+    value is used."""
     sid = "eia:rig_count"
-    frame = pd.read_csv(io.BytesIO(content), dtype={"MSN": str, "YYYYMM": str})
-    if not {"MSN", "YYYYMM", "Value"} <= set(frame.columns):
-        raise DataError(f"{sid}: layout changed: columns {list(frame.columns)}")
-    rows = frame[(frame["MSN"] == "OGNRPUS") & ~frame["YYYYMM"].str.endswith("13")]
-    if rows.empty:
-        raise DataError(f"{sid}: series OGNRPUS not found")
-    values = pd.to_numeric(rows["Value"], errors="coerce").to_numpy()
-    dates = pd.DatetimeIndex(pd.to_datetime(rows["YYYYMM"], format="%Y%m"))
-    return {sid: _series(dates, values, sid)}
+    body = _eia_body(sheet, sid, "E_ERTRR0_XR0_NUS_C")
+    dates = pd.DatetimeIndex(pd.to_datetime(body.iloc[:, 0])).to_period("M").to_timestamp()
+    rigs = _series(dates, body.iloc[:, 1].to_numpy(), sid)
+    month, wrong, right = EIA_RIGS_MISPRINT
+    return {sid: rigs.mask((rigs.index == month) & (rigs == wrong), right)}
 
 
 def fetch_eia(session: requests.Session) -> list[Download]:
     """Download the EIA files: distillate supplied, crude stocks, the two New York Harbor spot
-    prices and the Monthly Energy Review rig counts."""
+    prices and the rig counts."""
     files = (
         ("MDIUPUS2m.xls", EIA_DISTILLATE_URL),
         ("WCESTUS1w.xls", EIA_CRUDE_URL),
         ("EER_EPMRU_PF4_Y35NY_DPGd.xls", EIA_GASOLINE_URL),
         ("EER_EPD2F_PF4_Y35NY_DPGd.xls", EIA_HEATING_OIL_URL),
-        ("MER_T05_01.csv", EIA_MER_RIGS_URL),
+        ("E_ERTRR0_XR0_NUS_Cm.xls", EIA_RIGS_URL),
     )
     return [Download("eia", name, url, get_bytes(session, url)) for name, url in files]
 
@@ -719,7 +720,7 @@ def parse_eia(
         **parse_eia_spot_sheet(
             _read_sheet(heating_oil, "Data 1"), "eia:heating_oil_nyh", "EER_EPD2F_PF4_Y35NY_DPG"
         ),
-        **parse_mer_rigs(rigs),
+        **parse_eia_rigs_sheet(_read_sheet(rigs, "Data 1")),
     }
 
 
