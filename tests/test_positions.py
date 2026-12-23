@@ -586,7 +586,8 @@ def test_margin_readings_are_encrypted_never_replaced_and_deleted(tmp_path: Path
     reading = MarginReading(READ_AT, (AccountMargin(key("U9990001"), "CAD", 1.0, 2.0, 3.0),))
     assert vault.latest_margin(tmp_path, SECRET) is None
     path = vault.save_margin(reading, tmp_path, SECRET)
-    assert b"CAD" not in path.read_bytes()
+    # With its quotes: base64 ciphertext holds the bare letters by chance now and then.
+    assert b'"CAD"' not in path.read_bytes()
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert vault.latest_margin(tmp_path, SECRET) == reading
     with pytest.raises(DataError, match="already stored"):
