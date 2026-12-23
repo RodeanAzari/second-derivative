@@ -17,6 +17,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     fred_api_key: SecretStr | None = None
+    # Accepted here first; the EIA fetch moves to the keyed API next (docs/PROGRESS.md).
+    eia_api_key: SecretStr | None = None
     # Failure emails from the scheduled jobs (alerts/email.py); all five or none.
     smtp_host: str | None = None
     smtp_port: int = 587
