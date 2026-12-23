@@ -41,12 +41,18 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-1. **Repair 2, simulated markets for price-based indicators** (evidence §1.8; prototype
-   `research/simulations/2026-12-improvements/round2/sim.py`). Proposed: redraw S&P 500 and French industry days together
-   (stationary bootstrap, mean block 21 days, from 1950), rerun the real transforms and labels on each path, and take
-   hurdle p = max(surrogate p, simulated p), with `tail_p` for small p. Use the same paths for replication, leave-one-out and
-   the noise line, in training and holdout cards. Report the GARCH-null p beside it. Decide first: how CAPE-type, VIX and
-   pooled-country inputs are handled, and the path count tier C needs (0.00023).
+1. **Repair 2, simulated markets for price-based indicators:** code and tests on branch `feat/simulated-markets` (pushed;
+   worktree `/home/rodea/SecondDerivative-sim`), **not merged, no real card run, no simulated p of a real card seen**. Design:
+   two entries of 2026-12-23 in that branch's `spec/decisions.md`. Built: `backtest/simulated.py` (paths, features and labels on
+   a path), `backtest/simulated_run.py` (parallel runner, saved chunks), `validation/simulated_null.py`, the larger-p rule in
+   `validation/scorecard.py`, `sd scorecards`, `tests/test_simulated_markets.py`.
+   Check 1 passed on a redrawn path of real data read by the pipeline itself: labels and 26 of 27 indicators equal,
+   `sum_of_parts` within 0.42 percentile points (allowed by the design). Two run-ups were compared on 260 weeks, before
+   a later fix to how their firm counts are dated: repeat it for them. Check 3 is a unit test.
+   **Left, in order:** (a) inject bugs to prove the tests; (b) time a pilot of `run_study` (speed only); (c) check 2 (size
+   3-7% on held-back paths, per card); (d) show p_sim, paths used or left out and the GARCH p in `scorecards_report.py`;
+   (e) `/code-review`, full tests, PR. Then the sector cards and the holdout version, each with its own entry.
+   Preparing the two run-ups takes over 10 min (week-by-week replay): run them in week chunks. Do not hold the store at 18:30.
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
