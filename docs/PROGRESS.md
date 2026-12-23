@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-22
+# Progress — updated 2026-12-23
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -26,33 +26,35 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- Branch: `main`, with the docs restructure and enforcement merged (PR #145).
-- Last passing checks: full pytest (1414 tests), ruff, format and mypy on the head of PR #145.
+- `main` holds the realised-variance rounding fix (PR #148). Last passing checks there: full pytest (1415 tests), ruff,
+  format and mypy.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
-- In flight: nothing running.
+- In flight: nothing running. The improvement research is finished (PR #147), waiting on the owner's answers.
 - Daily job: red on 2026-12-18 and 2026-12-21 (EIA, below). The live log's first entry is 2026-12-18; it
   includes the 93-day range, written before that was withheld.
 
 ## Handoff
-**First, at the start of the next session (owner, 2026-12-22):**
-1. **EIA key.** Ask the owner to register the free key
-   (https://www.eia.gov/opendata/register.php) and add `EIA_API_KEY=...` to `.env`. The daily job is
-   red because www.eia.gov blocks our client site-wide (HTTP 403, Akamai; the MER rig-count table
-   fails the whole `eia` fetch). Fix: move the five EIA series to api.eia.gov v2, and check the API
-   values equal the stored rows before merging.
-2. **Freeze yes.** Ask how the owner wants to handle the tag and the opening, and settle the open
-   questions in the phase-4 file (three not-tested indicators, six old reports, volatility letter,
-   sector v2 rerun, trigger tags).
+**First, get the owner's answers** (`research/researchimprovements.md`: faults §1.8, results §2.2, plan Part 3):
+1. **Repair the test?** Four faults are confirmed. `mood_safe_haven` and `coppock_curve`, the only two graded market
+   indicators, would both lose their A. If yes: one PR per repair, in the order of Part 3, each pre-registered in
+   `spec/decisions.md`, then the power study and the scorecards again.
+2. **Recession Risk from the yield curve alone,** and a label that leaves out weeks inside a recession?
+3. **Sector risk ranking and the horizon ladder** (Part 3, points 3 and 4)? They change score definitions.
+4. **Freeze: recommended on hold.** Neither graded indicator survives. Don't run the ~22 h dry run before an answer. If the
+   owner goes ahead anyway, settle the open questions in the phase-4 file first.
+5. **EIA key.** Ask the owner to register the free key (https://www.eia.gov/opendata/register.php) and add
+   `EIA_API_KEY=...` to `.env`. The daily job is red because www.eia.gov blocks our client site-wide (HTTP 403).
+   Fix: move the five EIA series to api.eia.gov v2, and check the API values equal the stored rows before merging.
 
-**Then:**
-3. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
+**Then, if the freeze goes ahead:**
+6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
    10:00. After it, the freeze steps of the phase file.
-4. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
+7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
    (2026-12-17: 30-day forecast 15.8% against VIX 23.8; the 1990s fit sits low).
-5. 3c-ii step 10 (gate report), once the margin reads are in.
-6. Volatility: upcoming CPI and jobs-report dates for live readings are not built.
+8. 3c-ii step 10 (gate report), once the margin reads are in.
+9. Volatility: upcoming CPI and jobs-report dates for live readings are not built.
 
 ## Waiting on the owner
 - **3c-ii:** about 5 evening margin reads over 2-3 weeks; one live `sd positions fetch` (Flex
@@ -68,6 +70,8 @@ margin reads and the gate report are left.
   shorter than ALFRED delays; baselines review.
 
 ## Results that shape later work
+- **Under a corrected test neither graded market indicator holds** (2026-12-23, §1.8 of the research file).
+  The one sector grade below is price-based too and has not been rechecked.
 - Only `mood_safe_haven` (Bottoming) and `coppock_curve` (Rebound) earned a market grade; 86
   rejected (`reports/graveyard_v1.md`). Sector: one grade C (`sector_drawdown_52_week_high`,
   Sector Bottoming), everything else U.
