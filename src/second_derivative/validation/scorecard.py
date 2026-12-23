@@ -7,6 +7,10 @@ of §10c.10:
   or, for indicators with international versions (`config/international.yaml`), on the pooled
   discovery samples (US 1970-1989 and the discovery markets, event-weighted AUC, multivariate
   surrogates). The circular-shift screen (M2) is shown beside it.
+- **Simulated markets** (repair 2, spec/decisions.md 2026-12-23): where the indicator is made
+  from the same prices as the label, each Monte Carlo p (discovery, replication, leave-one-out)
+  is the larger of the surrogate p and the counted p against redrawn markets with nothing to
+  forecast, and the noise line comes from those markets.
 - **Replication:** M3 on US 1990-1999 and on US before 1970 where the indicator exists.
 - **Skill parts** on the training sample (US 1970-1999): out-of-fold CPCV probabilities (Firth
   logit, slope >= 0), AUC10, BSS10 and J10 (early-warning weeks) from block and episode
@@ -39,6 +43,7 @@ from second_derivative.validation.score import (
     accuracy_score,
     passes_hurdle,
 )
+from second_derivative.validation.simulated_null import DISCOVERY, LOEO, SimulatedNull, simulated_p
 from second_derivative.validation.surrogates import iaaft, tail_p
 from second_derivative.validation.tests import benjamini_hochberg
 
@@ -131,6 +136,11 @@ class Card:
     p_m2: float = float("nan")
     auc_pooled: float = float("nan")
     p_pooled: float = float("nan")
+    p_sim: float = float("nan")  # against simulated markets (price-based indicators only)
+    sim_paths: int = 0  # paths p_sim rests on
+    sim_left_out: int = 0  # paths with fewer than 3 discovery events
+    sim_size: float = float("nan")  # share of held-back paths with p < 0.05
+    p_sim_garch: float = float("nan")  # the GARCH check, reported only
     p_hurdle: float = float("nan")
     auc_rep_1990s: float = float("nan")
     p_rep_1990s: float = float("nan")
@@ -438,17 +448,30 @@ def _noise_draws(s: UsSample, settings: Settings, rng: np.random.Generator) -> I
                        s.in_event, s.event_starts)  # fmt: skip
 
 
+def _path_draws(s: UsSample, sim: SimulatedNull) -> Iterator[UsSample]:
+    """Yield the simulated markets kept for the noise line, each with its own label."""
+    for d in sim.noise:
+        yield UsSample(s.dates, d.x, d.y, d.calm, d.flag, s.horizon_months, s.timing)
+
+
 def noise_line(
-    s: UsSample, train: Bools, pool: Pool | None, settings: Settings, rng: np.random.Generator
+    s: UsSample,
+    train: Bools,
+    pool: Pool | None,
+    settings: Settings,
+    rng: np.random.Generator,
+    sim: SimulatedNull | None = None,
 ) -> float:
     """Return the 95th percentile of the raw Accuracy Score of IAAFT surrogates of the
-    indicator (same persistence, same labels) run through the same score (§10c.7 gate 3)."""
+    indicator (same persistence, same labels) run through the same score (§10c.7 gate 3), or,
+    with `sim`, of the indicator on simulated markets."""
     scores = []
-    for sk_s in _noise_draws(s, settings, rng):
+    draws = _noise_draws(s, settings, rng) if sim is None else _path_draws(s, sim)
+    for k, sk_s in enumerate(draws):
         xk = sk_s.x
-        rows = train & ~np.isnan(xk) & ~np.isnan(s.y)
+        rows = train & ~np.isnan(xk) & ~np.isnan(sk_s.y)
         try:
-            sk = skill(xk[rows], s.y[rows], s.calm[rows], sk_s.flag[rows], s.dates[rows],
+            sk = skill(xk[rows], sk_s.y[rows], sk_s.calm[rows], sk_s.flag[rows], s.dates[rows],
                        s.horizon_months, settings.boot_reps, rng)  # fmt: skip
         except DataError:
             continue
@@ -461,9 +484,11 @@ def noise_line(
             aucs += list(
                 market_aucs(Pool(pool.codes, pool.months, px, pool.y, pool.masks)).values()
             )
-        rep, _ = _replication_share(
-            _replication(sk_s, settings, rng, settings.noise_rep_surrogates)
-        )
+        by_sample = _replication(sk_s, settings, rng, settings.noise_rep_surrogates)
+        if sim is not None:
+            path = sim.noise[k].path
+            by_sample = {n: (a, max(p, sim.p_of_path(n, path))) for n, (a, p) in by_sample.items()}
+        rep, _ = _replication_share(by_sample)
         w = None
         if s.timing == "coincident":
             w = detection_quality(*detection(sk_s, train))
@@ -474,20 +499,21 @@ def noise_line(
 
 
 def loeo(
-    test: Callable[[Bools], float],
+    test: Callable[[Bools, str], float],
     dates: pd.DatetimeIndex,
     windows: Sequence[Window],
     scope: Bools,
 ) -> tuple[bool, str, float]:
-    """Return (rests on one episode, worst window, its p): `test(keep)` recomputes the
-    discovery p with the rows in `keep`; any window whose removal gives p >= 0.10 fails.
-    Windows that miss every row of `scope` (the discovery rows) cannot change p: skipped."""
+    """Return (rests on one episode, worst window, its p): `test(keep, name)` recomputes the
+    discovery p with the rows in `keep` (window `name` left out); any window whose removal
+    gives p >= 0.10 fails. Windows that miss every row of `scope` (the discovery rows) cannot
+    change p: skipped."""
     worst, worst_p = "", -1.0
     for w in windows:
         keep = ~np.asarray((dates >= w.start) & (dates <= w.end), dtype=bool)
         if not (~keep & scope).any():
             continue
-        p = test(keep)
+        p = test(keep, w.name)
         if p > worst_p:
             worst, worst_p = w.name, p
     return worst_p >= LOEO_P, worst, worst_p
@@ -500,8 +526,12 @@ def run_card(
     windows: Sequence[Window],
     settings: Settings,
     rng: np.random.Generator,
+    sim: SimulatedNull | None = None,
 ) -> Card:
-    """Measure one test (everything except BH, the hurdle and the grade)."""
+    """Measure one test (everything except BH, the hurdle and the grade). `sim`: simulated markets,
+    for an indicator made from the same prices as its label."""
+    if sim is not None and pool is not None:
+        raise DataError(f"{card.indicator}: simulated markets do not cover pooled tests")
     has = ~np.isnan(s.x) & ~np.isnan(s.y)
     train = _years(s.dates, 1970, 1999)
     disc = _years(s.dates, 1970, 1989)
@@ -519,6 +549,13 @@ def run_card(
     if not np.isnan(ys).any() and len(ys) > 2 * M2_MIN_SHIFT:  # else no allowed shift: M2 n/a
         card.p_m2 = rotation_test(xs, ys, M2_MIN_SHIFT).p
     card.p_hurdle = card.p_disc_us
+    if sim is not None:
+        card.p_sim, card.sim_paths = sim.p(DISCOVERY, card.auc_disc), sim.used(DISCOVERY)
+        card.sim_left_out = len(sim.aucs[DISCOVERY]) - card.sim_paths
+        card.sim_size = sim.size()
+        if not np.isnan(sim.garch).all():
+            card.p_sim_garch = simulated_p(card.auc_disc, sim.garch)
+        card.p_hurdle = max(card.p_disc_us, card.p_sim)
     if pool is not None:
         card.pooled = True
         card.auc_pooled, card.p_pooled = pooled_p(pool, pool.masks, settings, rng)
@@ -526,6 +563,8 @@ def run_card(
         card.market_aucs = market_aucs(pool)
     # Replication.
     rep = _replication(s, settings, rng, settings.surrogates)
+    if sim is not None:
+        rep = {n: (a, max(p, sim.p(n, a))) for n, (a, p) in rep.items()}
     if "1990s" in rep:
         card.auc_rep_1990s, card.p_rep_1990s = rep["1990s"]
     if "pre1970" in rep:
@@ -554,7 +593,7 @@ def run_card(
         card.loeo_run = True
         if pool is not None:
 
-            def test(keep: Bools) -> float:
+            def test(keep: Bools, name: str) -> float:
                 m = pool.masks & keep[:, None]
                 return pooled_p(pool, m, settings, rng)[1]
 
@@ -562,15 +601,16 @@ def run_card(
             scope = pool.masks.any(axis=1)
         else:
 
-            def test(keep: Bools) -> float:
-                return m3_on(s, disc & keep, settings, rng)[1]
+            def test(keep: Bools, name: str) -> float:
+                a, p = m3_on(s, disc & keep, settings, rng)
+                return p if sim is None else max(p, sim.p(LOEO + name, a))
 
             dates = s.dates
             scope = disc & has
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
             test, dates, windows, scope
         )
-    card.noise_line = noise_line(s, train, pool, settings, rng)
+    card.noise_line = noise_line(s, train, pool, settings, rng, sim)
     return card
 
 
@@ -754,7 +794,7 @@ def holdout_card(
     if card.p < LOEO_CHECK_BELOW:
         card.loeo_run = True
 
-        def test(keep: Bools) -> float:
+        def test(keep: Bools, name: str) -> float:
             return m3_on(s, hold & keep, settings, rng)[1]
 
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(

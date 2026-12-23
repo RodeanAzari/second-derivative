@@ -551,6 +551,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     import pandas as pd
 
     from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest import simulated_run as sr
     from second_derivative.backtest.controls import drawdown_from_high
     from second_derivative.backtest.scorecards_report import build_report, to_csv_frame
     from second_derivative.indicators.registry import load_indicators
@@ -560,6 +561,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     from second_derivative.validation import scorecard as sc
     from second_derivative.validation.international import load_international
     from second_derivative.validation.markets import load_markets
+    from second_derivative.validation.simulated_null import check_sizes
 
     db = Settings().data_dir / "second_derivative.duckdb"
     con = connect(db)
@@ -583,10 +585,17 @@ def _scorecards(args: argparse.Namespace) -> int:
     checkpoint = None if "-dirty" in code or " " in code else (
         Settings().data_dir / "checkpoints" / "scorecards" / code
     )  # fmt: skip
+    con = connect(db)
+    study = sr.build_study(con, prepared, common, by_tier, settings.noise_reps, args.seed)
+    con.close()
+    nulls = sr.run_study(study, args.workers, checkpoint)
+    check_sizes(nulls)  # before any real card is compared with a path
     cards = scs.run_all(
-        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint
-    )
+        prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint,
+        nulls,
+    )  # fmt: skip
     frame = sc.finish(cards)
+    sr.check_not_simulated(frame)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(
         frame, settings, args.seed, paths, datetime.now(NEW_YORK),

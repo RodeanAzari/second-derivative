@@ -26,8 +26,8 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds test repairs 1 (resting values, PR #149) and 3 (recession weeks, PR #150). Full pytest, ruff, format and
-  mypy passed on the head of #150, which contains both.
+- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards. Full pytest, ruff, format and
+  mypy passed on the head of the repair 2 PR.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
@@ -41,18 +41,11 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-1. **Repair 2, simulated markets for price-based indicators:** code and tests on branch `feat/simulated-markets` (pushed;
-   worktree `/home/rodea/SecondDerivative-sim`), **not merged, no real card run, no simulated p of a real card seen**. Design:
-   two entries of 2026-12-23 in that branch's `spec/decisions.md`. Built: `backtest/simulated.py` (paths, features and labels on
-   a path), `backtest/simulated_run.py` (parallel runner, saved chunks), `validation/simulated_null.py`, the larger-p rule in
-   `validation/scorecard.py`, `sd scorecards`, `tests/test_simulated_markets.py`.
-   Check 1 passed on a redrawn path of real data read by the pipeline itself: labels and 26 of 27 indicators equal,
-   `sum_of_parts` within 0.42 percentile points (allowed by the design). Two run-ups were compared on 260 weeks, before
-   a later fix to how their firm counts are dated: repeat it for them. Check 3 is a unit test.
-   **Left, in order:** (a) inject bugs to prove the tests; (b) time a pilot of `run_study` (speed only); (c) check 2 (size
-   3-7% on held-back paths, per card); (d) show p_sim, paths used or left out and the GARCH p in `scorecards_report.py`;
-   (e) `/code-review`, full tests, PR. Then the sector cards and the holdout version, each with its own entry.
-   Preparing the two run-ups takes over 10 min (week-by-week replay): run them in week chunks. Do not hold the store at 18:30.
+1. **Repair 2, simulated markets, market cards: built, tested and reviewed; no simulated p of a real card seen yet.**
+   Design: the four 2026-12-23 entries on it in `spec/decisions.md`. `sd scorecards` now draws the paths, stops if the
+   simulated p is off on held-back paths (check 2), then grades. The paths take about 4 h on 14 workers and are
+   saved per commit, so run them once, in the regrade (item 3). `complexity_timing` and `cay` cannot be simulated; the
+   run stops if one passes its hurdle. **Left:** the sector cards and the holdout version, each with its own entry first.
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,

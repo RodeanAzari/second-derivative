@@ -9,6 +9,7 @@ from datetime import datetime
 import pandas as pd
 from scipy import stats
 
+from second_derivative.backtest.simulated import NOT_SIMULATED
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.score import FDR_Q, hurdle_p
@@ -109,6 +110,10 @@ def build_report(
         "multivariate surrogates). Benjamini-Hochberg within each tier over every test, "
         f"q < {FDR_Q}, and the tier's p hurdle (A {_p(hurdle_p('A'))}, B "
         f"{_p(hurdle_p('B'))}).",
+        "- **Simulated markets:** an indicator made from the same prices as the label is also "
+        "tested against redrawn markets in which nothing can be forecast, and each of its p "
+        "(discovery, replication, leave-one-out) is the larger of the two. Its noise line comes "
+        "from those markets too. See the section below.",
         "- **Replication:** M3 on US 1990-1999 and on US 1950-1969 where the indicator exists "
         "(p < 0.05, AUC above 0.5).",
         "- **Skill parts** on US 1970-1999 from out-of-fold CPCV probabilities (Firth logit, "
@@ -182,6 +187,7 @@ def build_report(
             m = ", ".join(f"{k} {v:.2f}" for k, v in r.market_aucs.items())
             lines.append(f"| {r.indicator} | {_f(r.auc_pooled)} | {_p(r.p_pooled)} | "
                          f"{_f(r.auc_disc)} | {m} |")  # fmt: skip
+    lines += simulated_section(tested)
     nt = frame[frame.status != "tested"]
     if not nt.empty:
         lines += ["", "## Not tested", "", "| Indicator | Score | Why |", "|---|---|---|"]
@@ -217,6 +223,35 @@ def build_report(
         "separate episodes.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def simulated_section(tested: pd.DataFrame) -> list[str]:
+    """Return the table of the tests also run on simulated markets (repair 2)."""
+    sim = tested[tested.p_sim.notna()]
+    if sim.empty:
+        return []
+    lines = ["", "## Simulated markets", "",
+             "Paths redraw the S&P 500, Nasdaq and industries from 1950 in blocks of whole days "
+             "(21 on average), so an indicator and its label stay linked through prices while "
+             "returns cannot be forecast. Simulated p = (1 + paths with an AUC at least as high) "
+             "/ (1 + paths). Left out = paths with fewer than 3 discovery events. Size = share of "
+             "the second half of the paths with p < 0.05 against the first half (must be 3-7%). "
+             "GARCH p = against 2,000 GJR-GARCH paths, shown for comparison and never used.",
+             "",
+             "| Indicator | Score | AUC disc. | Surrogate p | Simulated p | Used for the hurdle "
+             "| Paths | Left out | Size | GARCH p |",
+             "|" + "---|" * 10]  # fmt: skip
+    for _, r in sim.sort_values(["indicator", "score"]).iterrows():
+        left = r.sim_left_out / (r.sim_paths + r.sim_left_out)
+        lines.append(
+            f"| {r.indicator} | {SCORE_NAMES[r.score]} | {_f(r.auc_disc)} | {_p(r.p_disc_us)} | "
+            f"{_p(r.p_sim)} | {_p(r.p_hurdle)} | {int(r.sim_paths)} | {left:.1%} | "
+            f"{r.sim_size:.1%} | {_p(r.p_sim_garch)} |"
+        )
+    why = "; ".join(f"`{k}` ({v})" for k, v in NOT_SIMULATED.items())
+    lines += ["", f"Made from stock prices but not simulated, so judged on the surrogate p: {why}. "
+              "The run stops if one of them passes its hurdle."]  # fmt: skip
+    return lines
 
 
 CONTROL_KINDS = (

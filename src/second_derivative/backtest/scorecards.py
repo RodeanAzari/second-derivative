@@ -38,6 +38,7 @@ from second_derivative.store.asof import asof
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.international import IntlConfig, market_version
 from second_derivative.validation.markets import MarketsConfig
+from second_derivative.validation.simulated_null import SimulatedNull
 
 log = structlog.get_logger(__name__)
 
@@ -201,6 +202,7 @@ class Prepared:
     samples: dict[str, sc.UsSample]  # score -> sample
     pool: sc.Pool | None
     path: str  # how the weekly feature was computed ("once" or "live")
+    value: np.ndarray | None = None  # the weekly value (simulated markets start from it)
 
 
 def prepare(
@@ -233,7 +235,7 @@ def prepare(
     pool = None
     if with_pool and spec.id in intl.indicators and "correction_risk" in spec.feeds:
         pool = build_pool(con, common, spec, f.tested, intl, markets)
-    return Prepared(spec, samples, pool, f.path)
+    return Prepared(spec, samples, pool, f.path, f.value.to_numpy(dtype="float64"))
 
 
 def _prepare_one(
@@ -275,6 +277,7 @@ class Job:
     windows: tuple[sc.Window, ...]
     settings: sc.Settings
     seed: int
+    sim: SimulatedNull | None = None  # for indicators made from the label's own prices
 
 
 def _run_one(job: Job) -> sc.Card:
@@ -283,7 +286,7 @@ def _run_one(job: Job) -> sc.Card:
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     rng = np.random.default_rng(job.seed)
     try:
-        return sc.run_card(job.card, job.sample, job.pool, job.windows, job.settings, rng)
+        return sc.run_card(job.card, job.sample, job.pool, job.windows, job.settings, rng, job.sim)
     except DataError as exc:
         c = job.card  # a fresh card: nothing half-measured is kept
         return sc.Card(c.indicator, c.score, c.tier, c.primary, c.timing, c.lookahead_risk,
@@ -427,13 +430,14 @@ def run_all(
     surrogates_by_tier: Mapping[str, int] | None = None,
     extra: Sequence[Job] = (),
     checkpoint: Path | None = None,
+    nulls: Mapping[tuple[str, str], SimulatedNull] | None = None,
 ) -> list[sc.Card]:
     """Return one card per indicator x score fed: measured, or marked with why not, plus one per
     `extra` job (the controls). Seeds come from one SeedSequence over the sorted tests, so
     results do not depend on `workers`. With `surrogates_by_tier`, each test's M3 surrogate
     count is its tier's (a missing tier is an error; tier N uses tier A's). Indicators of tier
     N (negative controls with a YAML) are marked `control="negative"`. `checkpoint`: see
-    `run_jobs`."""
+    `run_jobs`. `nulls`: simulated markets by (indicator, score) (`backtest.simulated_run`)."""
     tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
     seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
     jobs: list[Job] = list(extra)
@@ -447,7 +451,8 @@ def run_all(
         if isinstance(p, Prepared):
             own = _own_settings(settings, spec.tier, ind, surrogates_by_tier)
             pooled = p.pool if score == "correction_risk" else None
-            jobs.append(Job(card, p.samples[score], pooled, common.windows, own, int(sd)))
+            sim = (nulls or {}).get((ind, score))
+            jobs.append(Job(card, p.samples[score], pooled, common.windows, own, int(sd), sim))
         else:
             card.status = p
             cards.append(card)

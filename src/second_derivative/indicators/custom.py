@@ -4,6 +4,7 @@ Like every transform, each uses only observations dated on or before t (tested).
 """
 
 import math
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -99,14 +100,21 @@ def _take(values: np.ndarray, pos: np.ndarray) -> np.ndarray:
     return out
 
 
-def _hp_trend_last(y: np.ndarray, lam: float) -> float:
-    """Return the last point of the Hodrick-Prescott trend of y (the one-sided filter's value)."""
-    n = len(y)
+@lru_cache(maxsize=1024)
+def _hp_last_weights(n: int, lam: float) -> np.ndarray:
+    """Return the weights that turn n points into the last point of their Hodrick-Prescott
+    trend: the last row of (I + lam D'D)^-1, which is symmetric."""
     d = np.zeros((n - 2, n))
     for i in range(n - 2):
         d[i, i : i + 3] = (1.0, -2.0, 1.0)
-    trend = np.linalg.solve(np.eye(n) + lam * d.T @ d, y)
-    return float(trend[-1])
+    last = np.zeros(n)
+    last[-1] = 1.0
+    return np.asarray(np.linalg.solve(np.eye(n) + lam * d.T @ d, last))
+
+
+def _hp_trend_last(y: np.ndarray, lam: float) -> float:
+    """Return the last point of the Hodrick-Prescott trend of y (the one-sided filter's value)."""
+    return float(_hp_last_weights(len(y), lam) @ y)
 
 
 def vol_paradox(x: pd.Series, lam: float, years: int, min_years: int) -> pd.Series:
@@ -177,18 +185,42 @@ def variance_risk_premium(vix: pd.Series, prices: pd.Series, window_days: int) -
     return vix * vix / 12.0 - align(rv.dropna(), pd.DatetimeIndex(vix.index))
 
 
-def _weighted_absorption(window: np.ndarray, weights: np.ndarray, fraction: float) -> float:
-    """Return the share of weighted return variance taken up by the top `fraction` of
-    eigenvectors (at least one)."""
-    mean = weights @ window
-    dev = window - mean
-    cov = (dev * weights[:, None]).T @ dev
-    eig = np.linalg.eigvalsh(cov)
-    total = float(eig.sum())
-    if total <= 0.0:
-        return float("nan")
-    n = max(1, round(fraction * window.shape[1]))
-    return float(eig[-n:].sum()) / total
+def _absorption_ratios(
+    values: np.ndarray, window: int, half_life: float, fraction: float, min_assets: int
+) -> np.ndarray:
+    """Return, per row, the share of the exponentially weighted return variance of the last
+    `window` rows taken up by the top `fraction` of eigenvectors (at least one). Only columns
+    with no missing value in the window take part; NaN where fewer than `min_assets` do.
+
+    The weighted sums of x and xx' are carried from row to row (decay, add the new row, drop
+    the one that leaves), so no window is summed twice; rounding errors decay with them."""
+    k = values.shape[1]
+    x = np.nan_to_num(values, nan=0.0)
+    missing = np.cumsum(np.isnan(values), axis=0)
+    decay = 0.5 ** (1.0 / half_life)
+    leaving = decay**window
+    total = float((decay ** np.arange(window)).sum())
+    cross, first = np.zeros((k, k)), np.zeros(k)
+    out = np.full(len(x), np.nan)
+    for i in range(len(x)):
+        cross = decay * cross + np.multiply.outer(x[i], x[i])
+        first = decay * first + x[i]
+        if i >= window:
+            old = x[i - window]
+            cross -= leaving * np.multiply.outer(old, old)
+            first -= leaving * old
+        elif i < window - 1:
+            continue
+        ok = missing[i] == (missing[i - window] if i >= window else 0)
+        n = int(ok.sum())
+        if n < min_assets:
+            continue
+        mean = first[ok] / total
+        eig = np.linalg.eigvalsh(cross[np.ix_(ok, ok)] / total - np.multiply.outer(mean, mean))
+        variance = float(eig.sum())
+        if variance > 0.0:
+            out[i] = float(eig[-max(1, round(fraction * n)) :].sum()) / variance
+    return out
 
 
 def absorption_shift(
@@ -210,15 +242,7 @@ def absorption_shift(
     `long` (a z-score; 15 and 252 days in the paper). Unitless.
     """
     values = panel.to_numpy(dtype="float64")
-    age = np.arange(window - 1, -1, -1, dtype="float64")
-    weights = 0.5 ** (age / half_life)
-    weights /= weights.sum()
-    ratio = np.full(len(values), np.nan)
-    for i in range(window - 1, len(values)):
-        block = values[i - window + 1 : i + 1]
-        block = block[:, ~np.isnan(block).any(axis=0)]
-        if block.shape[1] >= min_assets:
-            ratio[i] = _weighted_absorption(block, weights, fraction)
+    ratio = _absorption_ratios(values, window, half_life, fraction, min_assets)
     ar = pd.Series(ratio, index=panel.index)
     recent = ar.rolling(short, min_periods=short).mean()
     base = ar.rolling(long, min_periods=long)
@@ -623,17 +647,19 @@ def avg_correlation(panel: pd.DataFrame, window: int, min_assets: int) -> pd.Ser
     """
     values = panel.to_numpy(dtype="float64")
     out = np.full(len(values), np.nan)
-    for i in range(window - 1, len(values)):
-        block = values[i - window + 1 : i + 1]
-        block = block[:, ~np.isnan(block).any(axis=0)]
-        sd = block.std(axis=0, ddof=1)
-        block = block[:, sd > 0]
-        n = block.shape[1]
-        if n < max(min_assets, 2):
-            continue
-        z = (block - block.mean(axis=0)) / block.std(axis=0, ddof=1)
-        total = float(np.sum(z.sum(axis=1) ** 2)) / (window - 1)
-        out[i] = (total - n) / (n * (n - 1))
+    if len(values) < window:
+        return pd.Series(out, index=panel.index)
+    windows = np.lib.stride_tricks.sliding_window_view(values, window, axis=0)
+    for a in range(0, len(windows), 512):  # in blocks, to bound memory
+        block = windows[a : a + 512]  # dates x columns x window
+        dev = block - block.mean(axis=2, keepdims=True)
+        sd = np.sqrt((dev**2).sum(axis=2) / (window - 1))
+        ok = sd > 0  # False where a return is missing
+        n = ok.sum(axis=1)
+        z = np.where(ok[:, :, None], dev / np.where(ok, sd, 1.0)[:, :, None], 0.0)
+        total = (z.sum(axis=1) ** 2).sum(axis=1) / (window - 1)
+        enough = np.flatnonzero(n >= max(min_assets, 2))
+        out[window - 1 + a + enough] = ((total - n) / np.maximum(n * (n - 1), 1))[enough]
     return pd.Series(out, index=panel.index)
 
 
