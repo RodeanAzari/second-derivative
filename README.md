@@ -178,9 +178,6 @@ uv run sd portfolio outlook --as-of 1999-12-31   # simulated drawdowns of the mo
 The repository contains no market data. The owner's store is 0.9 GB, plus 2.3 GB of raw downloads.
 `sd ingest` stores what it can and exits with an error if any dataset failed.
 
-**Known problem:** the five EIA energy datasets currently fail because the site blocks the
-downloader (HTTP 403). The other sources are not affected.
-
 ## Commands
 
 Everything runs through `uv run sd <command>`; add `--help` for options. Log lines are JSON mixed

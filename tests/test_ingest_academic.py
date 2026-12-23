@@ -311,7 +311,7 @@ def test_eia_crude_stocks_weekly_on_the_friday() -> None:
 HEATING_OIL_SERIES = "EER_EPD2F_PF4_Y35NY_DPG"  # an EIA series code, not a credential
 
 
-def test_eia_spot_and_mer_rig_counts() -> None:
+def test_eia_spot_prices_on_the_trading_day() -> None:
     sheet = _sheet([["Back to Contents", "Data 1: ..."], ["Sourcekey", HEATING_OIL_SERIES],
                     ["Date", "New York Harbor No. 2 Heating Oil ..."],
                     [pd.Timestamp("1986-06-02"), 0.42]])  # fmt: skip
@@ -321,18 +321,27 @@ def test_eia_spot_and_mer_rig_counts() -> None:
     }
     with pytest.raises(DataError, match="EER_EPMRU"):
         academic.parse_eia_spot_sheet(sheet, sid, "EER_EPMRU_PF4_Y35NY_DPG")
-    csv = (b'"MSN","YYYYMM","Value","Column_Order","Description","Unit"\n'
-           b'"OGNRPUS","197301","1200","8","Rigs","Number"\n'
-           b'"OGNRPUS","197313","1194","8","Rigs","Number"\n'
-           b'"NGNRPUS","197301","500","1","Gas rigs","Number"\n'
-           b'"OGNRPUS","197302","1180","8","Rigs","Number"\n')  # fmt: skip
-    rigs = academic.parse_mer_rigs(csv)["eia:rig_count"]
-    assert rigs.to_dict() == {
-        pd.Timestamp("1973-01-01"): 1200.0,
-        pd.Timestamp("1973-02-01"): 1180.0,
-    }
-    with pytest.raises(DataError, match="OGNRPUS"):
-        academic.parse_mer_rigs(csv.replace(b"OGNRPUS", b"XXXXXXX"))
+
+
+def _rigs_sheet(september_1982: float) -> pd.DataFrame:
+    return _sheet([["Back to Contents", "Data 1: ..."], ["Sourcekey", "E_ERTRR0_XR0_NUS_C"],
+                   ["Date", "U.S. Crude Oil and Natural Gas Rotary Rigs in Operation (Count)"],
+                   [pd.Timestamp("1982-08-15"), 2620],
+                   [pd.Timestamp("1982-09-15"), september_1982],
+                   [pd.Timestamp("1982-10-15"), 4283]])  # fmt: skip
+
+
+def test_eia_rig_counts_correct_the_one_known_misprint() -> None:
+    """EIA's file prints 4,283 rigs for 1982-09; its Monthly Energy Review has 2,483. Only that
+    month with that value is touched, so a correction by EIA passes through."""
+    aug, sep, octo = (pd.Timestamp(f"1982-{m}-01") for m in ("08", "09", "10"))
+    rigs = academic.parse_eia_rigs_sheet(_rigs_sheet(4283))["eia:rig_count"]
+    assert rigs.to_dict() == {aug: 2620.0, sep: 2483.0, octo: 4283.0}
+    assert academic.parse_eia_rigs_sheet(_rigs_sheet(2490))["eia:rig_count"][sep] == 2490.0
+    wrong = _rigs_sheet(4283)
+    wrong.iloc[1, 1] = "E_ERTRRG_XR0_NUS_C"  # gas rigs only
+    with pytest.raises(DataError, match="E_ERTRR0_XR0_NUS_C"):
+        academic.parse_eia_rigs_sheet(wrong)
 
 
 def test_wsts_worldwide_rows_by_year_block() -> None:

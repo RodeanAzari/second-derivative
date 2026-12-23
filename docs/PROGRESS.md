@@ -33,16 +33,14 @@ margin reads and the gate report are left.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
 - In flight: nothing running. Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- Daily job: red on 2026-12-18 and 2026-12-21 (EIA, below). The live log's first entry is 2026-12-18; it
+- Daily job: red from 2026-12-18 to 2026-12-22 because of one EIA file, now replaced (`spec/decisions.md` 2026-12-23).
+  Check that the 2026-12-23 daily and 2026-12-26 weekly runs are green. The live log's first entry is 2026-12-18; it
   includes the 93-day range, written before that was withheld.
 
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **EIA first: the daily job has been red since 2026-12-18.** The owner says `EIA_API_KEY` is now in `.env` (2026-12-23; not
-   tested). www.eia.gov blocks our client (HTTP 403): move the five EIA series to api.eia.gov v2, and check the API values
-   equal the stored rows before merging. Never print the key.
 1. **Repair 2, simulated markets for price-based indicators** (evidence §1.8; prototype
    `research/simulations/2026-12-improvements/round2/sim.py`). Proposed: redraw S&P 500 and French industry days together
    (stationary bootstrap, mean block 21 days, from 1950), rerun the real transforms and labels on each path, and take
