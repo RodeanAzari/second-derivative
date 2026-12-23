@@ -37,14 +37,16 @@ margin reads and the gate report are left.
 ## Handoff
 **First, at the start of the next session: finish the improvement research** (owner, 2026-12-22: "dig deep, be
 creative and ambitious"). Branch `docs/research-improvements`, worktree `/home/rodea/SecondDerivative-research`.
-1. Read `research/researchimprovements.md`. Part 1 (diagnosis, first recommendations) is done. §2.1 fixes experiments
-   A-F on pre-2000 data; **none has been run**. Scripts and the export: `research/simulations/2026-12-improvements/`.
-2. Run A-F as written, report every test, and add the results as §2.2.
-3. Read the six agent reports in `research/agent-reports/` (other sciences, data sources, few-events statistics,
-   cross-section, indicator audit, forecastable targets). Check their main claims, then merge the best ideas into
-   Part 3 with a ranked plan, and give the owner a short summary.
+1. Read `research/researchimprovements.md` (Part 1 with its corrections in §1.7, then the design in §2.1) and the six
+   reports in `research/agent-reports/`.
+2. **Check two reported faults first,** in the code and with your own numbers: the surrogate test passes price-based
+   Bottoming/Rebound indicators in markets with no skill (`few-events-statistics.md`), and on/off flags are ranked
+   by drift, which would cost `coppock_curve` its A (`indicator-audit.md`). Then the recession-week labels and the
+   75-day industry lag. Report to the owner; a fix changes graded results, so it needs their yes.
+3. Amend §2.1 with the simulated-market null, commit, then run experiments A-F (**none has been run**). Report every
+   test as §2.2. Then write Part 3: the best ideas from the reports, ranked, with a plan. Short summary to the owner.
 4. **Freeze: recommended on hold.** The pipeline has about 0% power (`reports/m7_v1.md`) and only two graded
-   indicators would enter the one opening. The owner has not answered; ask, don't run the ~22 h dry run before.
+   indicators would enter the one opening, both now in doubt (point 2). The owner has not answered; ask, don't run the ~22 h dry run before.
    If they go ahead anyway, settle the open questions in the phase-4 file first.
 5. **EIA key.** Ask the owner to register the free key (https://www.eia.gov/opendata/register.php) and add
    `EIA_API_KEY=...` to `.env`. The daily job is red because www.eia.gov blocks our client site-wide (HTTP 403).

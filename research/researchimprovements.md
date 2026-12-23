@@ -90,6 +90,26 @@ The eight held-out countries (CA, CH, FR, IE, IT, NL, NO, NZ) must be filtered o
   volatility-timed momentum.
 - Paid option chains, for now: their history is too short for pre-2000 training.
 
+### 1.7 Corrections to round one, from the second-round reports (2026-12-22)
+
+Found by agents, **not yet checked by a second reader**. They come before any new experiment.
+
+1. **The surrogate test looks invalid for price-based Bottoming and Rebound indicators,** and so does the closed form
+   of §1.5. Indicator and label come from the same price path. In 32 simulated markets with no skill the test passed
+   12 to 25 of them at the 5% level, against about 2 expected (`agent-reports/few-events-statistics.md`). This casts
+   doubt on six of the 15 survivors in §1.1: `coppock_curve`, `mood_momentum`, `mood_safe_haven`, `retrace_half`,
+   `follow_through_day`, `spx_drawdown`. It also undercuts recommendation 6 of §1.3 (focus on Bottoming and Rebound).
+   My size check used indicators unrelated to price, so it could not see this.
+2. **On/off flags are ranked by drift** (`agent-reports/indicator-audit.md`). A true `coppock_curve` flag scores AUC
+   0.69, not 0.87, with p about 0.0008 against a hurdle of 0.00023: its grade A would not survive.
+3. **Recession weeks count as "no recession coming".** Said to cut the recession composite's 1970-89 AUC from 0.82 to
+   0.64, so §1.1 is wrong to blame dilution alone for the 0.58.
+4. **Industry prices are read about 75 days late,** which weakens every signal built on them.
+5. **Composite-first must not be a gate** (§1.3, point 3): it could hide a strong single signal such as the curve.
+   Composites chosen after seeing the 15 survivors are contaminated by that choice.
+
+The six reports are in `research/agent-reports/`. Their literature claims rest largely on abstracts and search extracts.
+
 ## Part 2. Experiments on data the project already holds but does not use
 
 ### 2.1 Design, written and committed before any of it was run (2026-12-22)
@@ -138,3 +158,8 @@ R3 = mean percentile of tms, dfy6 and stock return. AUC by era; walk-forward log
 refitted each January. HAR on own 5-, 21- and 252-day variance; the same with coefficients pooled over the 49
 industries; plus mean industry variance; plus drawdown; and the equal average of the four. QLIKE against EWMA and HAR, one-sided
 Diebold-Mariano.
+
+**Known before the run (added 2026-12-22; nothing above was changed and nothing had been run):** (1) An agent has
+already counted dip outcomes for 1950-99 (17 of 47 dips of 5% reached 10%), so Wave C is partly previewed. (2) After
+§1.7 point 1, a p-value for a price-based signal in Waves A-C needs a second null: simulated markets with no
+predictability, same rules. Write that amendment here and commit it before running.
