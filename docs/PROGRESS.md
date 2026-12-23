@@ -51,7 +51,8 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    pooled-country inputs are handled, and the path count tier C needs (0.00023).
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
-   **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `uv_recession_classifier`) are to be graded
+   **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
+   `uv_recession_classifier`) are to be graded
    on how fast they detect a recession (owner, 2026-12-23). Write the test and its null in `spec/decisions.md` first:
    today the hurdle p is the leading AUC (`validation/scorecard.py`, `run_card`), and `statistic: detection_speed` is not read.
 3. Rerun the power study, then regrade everything. Expect no graded Bottoming or Rebound indicator.
