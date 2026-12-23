@@ -138,10 +138,12 @@ any skill to find. 417 markets, 178 (a) and 239 (b).
 4. **Confirmed: the 75-day industry lag.** At one day instead, Bottoming AUC in 1970-89 goes from 0.433 to 0.594
    (`avg_correlation`) and 0.446 to 0.703 (`industry_drawdown_breadth`). Both are price-based, so point 1 applies: this
    shows lost information, not skill.
+   Not checked: the one sector grade (C, `sector_drawdown_52_week_high`, Sector Bottoming) is price-based too, so point 1
+   probably applies to it.
 5. **New: the closed form of §1.5 does not hold for Bottoming and Rebound.** Their labels exist only inside episodes; for
    `coppock_curve` it gives 0.013 against the surrogate test's 0.00023. Use it only where every week has a label.
 
-Scripts: `research/simulations/2026-12-improvements/null_*.py`.
+Scripts: `research/simulations/2026-12-improvements/round2/`.
 
 ## Part 2. Experiments on data the project already holds but does not use
 
@@ -211,3 +213,73 @@ predictability, same rules. Write that amendment here and commit it before runni
 - *Waves D-F* compare forecasts or ranks and keep their own tests.
 - *Fixed readings:* daily signals need a full window; industry returns count from the next trading day; percentiles use weekly
   values. Any other choice the text leaves open is listed with the results.
+
+### 2.2 Results (2026-12-23)
+
+[measured] Null B: 1,048 paths. Null G: 680 paths. Every test of waves A-C is in `round2/waveAB.csv` and `round2/waveC.csv`.
+
+| Wave | Tests | Pass at 10% false discovery | Reading |
+|---|---|---|---|
+| A, single signals | 92 | **0** (best q 0.17) | drawdown, breadth, trend and volatility lead at 21-63 days |
+| B, composites, AUC | 24 | **0** (best q 0.22) | Stress at 21-63 days and All at 252 days come closest |
+| B, composite added to volatility | 24 | **0** | Stress at 21 days p = 0.008, about 0.19 after correction |
+| C, dip triage | 60 | **0** (best q 0.99) | nothing separates dips that deepen from dips that recover |
+| C, walk-forward models | 10 | **0** | best p = 0.049 (three composites, 39 dips from -10%) |
+| D, industry risk ranking | 20 | not corrected; t up to 31 | **own volatility and current drawdown rank industries' later falls** |
+| E, recessions | 3 models | not corrected | **the curve beats the base rate (p = 0.002); nothing improves on it** |
+| F, volatility | 5 models, 2 horizons | not corrected | **HAR beats EWMA (p < 0.005); no addition beats HAR** |
+
+**A and B.** The leaders show no more than volatility clustering: against Null G no signal has p below 0.05 (`dd` 0.41, `breadth`
+0.61 and `vol` 0.94 at 21 days). Separation fades with the horizon: volatility has AUC 0.73 at 21 days, 0.64 at 63 and
+0.57 at 252. The project's headline target sits at the weak end. The signals from other sciences and `cape` showed nothing.
+
+**C.** 166 dips of 5% since 1928, 80 of which reached 10%; 65 dips of 10%, 30 of which reached 20%. Plain historical odds are the
+honest forecast once a dip starts.
+
+**D.** Mean monthly rank correlation with the worst fall relative to the market over the next year: volatility 0.26 (t 10.8), relative
+drawdown 0.25 (t 16.0), beta 0.11, momentum -0.14, run-up -0.11. Volatility's is positive in every decade (0.11 to 0.38). 30% of the
+most volatile fifth fell 20% against the market within a year, against 6% of the least volatile fifth. **The run-up sign was
+wrong:** past winners fell less. That does not test the published claim, which is about run-ups of 100% or more.
+
+**E.** 14 recession starts, 737 months outside recessions. AUC of the curve: 0.73 (1922-49), 0.74 (1950-69), 0.94 (1970-99). Walk-forward
+log loss 1950-99: base rate 0.506, curve 0.398, three-part average 0.408, both 0.398.
+
+**F.** QLIKE at 21 days: EWMA 0.295, HAR 0.259, HAR with industry variance or drawdown 0.260, pooled 0.264, average 0.260. At 63 days: 0.326
+against 0.231 for HAR, and nothing better. EWMA and HAR are the only comparison; option prices are not in this test.
+
+**Limits.** Exploratory, on training data. The placebos: 8 of 48 tests had p < 0.05, all from 3 of 12 series, one at p < 0.001. Checked on
+419 more useless series, the random-phase test rejected 1-8% at the 5% level and none at 0.1%, so this looks like luck.
+**Choices the design left open:** 41 industries with full history in waves A-C and F; EWMA decay 0.94; drawdown and
+percentile windows of 252 days and all history; first factor of the correlation matrix; `slowing` detrended by a 50-day average;
+defensive = Food, Beer, Smoke, Hshld, Drugs, Util; cyclical = Autos, Steel, Mach, BldMt, Cnstr, ElcEq, Txtls; a light ridge in every logit.
+
+## Part 3. What to do, ranked (2026-12-23)
+
+**Conclusion.** The project tests most hard at what is least forecastable: a 10% fall within 12 months. On 72 years of data, no signal or
+composite tried here gets there. Four things do hold up: which industries are riskier, the yield curve for recessions, the size
+of moves over 1-3 months, and plain historical odds. Build the product on those.
+
+| # | Change | Evidence | Needs |
+|---|---|---|---|
+| 1 | **Repair the test** (below) and regrade | §1.8, measured | owner's yes: grades change |
+| 2 | **Recession Risk from the curve alone,** recession weeks left out of the label | wave E; §1.8 point 3 | owner's yes: target and score |
+| 3 | **Sector risk ranking:** which sectors tend to fall most, from volatility and current drawdown | wave D | new score; pre-register for the 15 sectors |
+| 4 | **Horizon ladder:** 1-3 months from volatility, 12 months from the curve, no 12-month correction forecast beyond its base rate | waves A, B, E | owner's yes: headline target |
+| 5 | **Dip tracker:** historical odds and recovery times from -5%, no signal | wave C | small; display only |
+| 6 | **Loss budget** in Portfolio Risk, after widening the equity tails that are known to be too narrow | `reports/phase3c_gate.md` | tail fix, then its gate again |
+| 7 | **Volatility: keep the simple models.** One last pre-registered try: an equal average of a few single-signal forecasts | wave F; `agent-reports/cross-section.md` | none until 1 is done |
+| 8 | **Public score sheet** of every logged forecast against a naive rule | few products checked publish one | the live log |
+| 9 | **Longer history for existing indicators:** policy uncertainty from 1900, vacancies from 1919, utility output from 1939, broker margin from 1945, auction yields from 1979 | `agent-reports/data-sources.md` | free; licence checks |
+
+**Repair the test, in this order.** Each is its own pull request with a regression test that fails on today's code.
+1. Null: for an indicator built from the target's own price, compare with simulated markets. Keep surrogates for the rest.
+2. Flags: test on/off indicators as 0/1. Test: a constant "off" stretch must score AUC 0.5.
+3. Recession label: unknown while a recession is under way.
+4. False-discovery families per score; all pre-2000 years in one test (§1.3 point 2).
+5. Industry lag: one day only if a same-day live source exists; otherwise leave it, or backtest and live would differ.
+6. Rerun the power study on the repaired test, then the scorecards. Expect no graded Bottoming or Rebound indicator.
+
+**Stop:** more single indicators for the 12-month score; early-warning signals from other sciences; combinations picked by search.
+
+**Freeze.** Keep `frozen-v1` on hold. Both graded indicators fail the corrected test, so opening the holdout now would spend
+it on nothing.
