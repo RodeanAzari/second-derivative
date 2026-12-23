@@ -40,6 +40,9 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
+0. **EIA first: the daily job has been red since 2026-12-18.** The owner says `EIA_API_KEY` is now in `.env` (2026-12-23; not
+   tested). www.eia.gov blocks our client (HTTP 403): move the five EIA series to api.eia.gov v2, and check the API values
+   equal the stored rows before merging. Never print the key.
 1. **Repair 2, simulated markets for price-based indicators** (evidence §1.8; prototype
    `research/simulations/2026-12-improvements/round2/sim.py`). Proposed: redraw S&P 500 and French industry days together
    (stationary bootstrap, mean block 21 days, from 1950), rerun the real transforms and labels on each path, and take
@@ -48,14 +51,12 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    pooled-country inputs are handled, and the path count tier C needs (0.00023).
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
+   **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `uv_recession_classifier`) are to be graded
+   on how fast they detect a recession (owner, 2026-12-23). Write the test and its null in `spec/decisions.md` first:
+   today the hurdle p is the leading AUC (`validation/scorecard.py`, `run_card`), and `statistic: detection_speed` is not read.
 3. Rerun the power study, then regrade everything. Expect no graded Bottoming or Rebound indicator.
-4. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered. Ask the owner whether coincident
-   indicators (`sahm` and others) should be judged on detection instead of the leading label.
+4. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
-5. **EIA key.** Ask the owner to register the free key (https://www.eia.gov/opendata/register.php) and add
-   `EIA_API_KEY=...` to `.env`. The daily job is red because www.eia.gov blocks our client site-wide (HTTP 403).
-   Fix: move the five EIA series to api.eia.gov v2, and check the API values equal the stored rows before merging.
-
 **Then, if the freeze goes ahead:**
 6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
    10:00. After it, the freeze steps of the phase file.
