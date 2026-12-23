@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from second_derivative.conventions.calendar import trading_days
@@ -96,6 +96,16 @@ def test_window_outside_data_is_nan_and_edges_count() -> None:
     assert math.isnan(_one(daily, date(2024, 1, 5), 9, "trailing"))
     # A window holding no session at all is unknown, never zero.
     assert math.isnan(_one(daily, date(2024, 1, 5), 2, "forward"))
+
+
+def test_window_ignores_the_size_of_values_outside_it() -> None:
+    """A huge day outside a window must not change one digit of the window's variance."""
+    daily = _ordinal_variance(date(2024, 1, 2), date(2024, 3, 28))
+    shocked = daily.copy()
+    shocked.iloc[0] = 1e12
+    for side in ("forward", "trailing"):
+        as_of = date(2024, 2, 16)
+        assert _one(shocked, as_of, 9, side) == _one(daily, as_of, 9, side)
 
 
 def test_log_returns_dated_by_later_close() -> None:
@@ -201,6 +211,8 @@ SESSIONS = trading_days(date(2019, 1, 2), date(2020, 12, 31))
     days=st.sampled_from([9, 30, 93]),
     weekend_shift=st.integers(0, 2),
 )
+# A difference of running sums let rounding from outside the window in (relative 7e-11).
+@example(seed=1358091, position=360, days=9, weekend_shift=2)
 def test_no_look_ahead(seed: int, position: int, days: int, weekend_shift: int) -> None:
     """Target sees only days after A; a trailing input only days on or before A."""
     rng = np.random.default_rng(seed)
