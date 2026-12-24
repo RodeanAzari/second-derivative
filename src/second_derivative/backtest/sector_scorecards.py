@@ -232,6 +232,7 @@ class PanelJob:
     panel: pn.Panel
     settings: sc.Settings
     seed: int
+    sim: pn.PanelNull | None = None  # simulated markets, if the indicator reads their prices
 
 
 def run_one(job: PanelJob) -> sc.Card:
@@ -239,7 +240,7 @@ def run_one(job: PanelJob) -> sc.Card:
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     rng = np.random.default_rng(job.seed)
     try:
-        return pn.run_panel_card(job.card, job.panel, job.settings, rng)
+        return pn.run_panel_card(job.card, job.panel, job.settings, rng, job.sim)
     except DataError as exc:
         c = job.card
         return sc.Card(c.indicator, c.score, c.tier, c.primary, c.timing, c.lookahead_risk,
@@ -319,12 +320,14 @@ def panel_jobs(
     surrogates_by_tier: Mapping[str, int],
     seed: int,
     control_scores: Sequence[str] = CONTROL_SCORES,
+    nulls: Mapping[tuple[str, str], pn.PanelNull] | None = None,
 ) -> tuple[list[sc.Card], list[PanelJob]]:
     """Return the cards that cannot be run (with why) and one job per (indicator, score) in
     `panels` with a panel and per control (on `control_scores`). Seeds come from one
     SeedSequence over the sorted tests (and their own stream for the controls), so results do
     not depend on `workers`; each test uses its tier's frozen surrogate count (tier N uses tier
-    A's)."""
+    A's). `nulls`: simulated markets by (indicator, score) (`backtest.simulated_sector_run`); the
+    controls have none."""
     tests = sorted(panels)
     seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
     jobs: list[PanelJob] = []
@@ -340,7 +343,7 @@ def panel_jobs(
             cards.append(card)
             continue
         own = replace(settings, surrogates=surrogates_by_tier[spec.tier])
-        jobs.append(PanelJob(card, p, own, int(sd)))
+        jobs.append(PanelJob(card, p, own, int(sd), (nulls or {}).get((ind, score))))
         real.setdefault(score, {})[ind] = p
     build_seed, run_seed = np.random.SeedSequence([seed, CONTROL_STREAM]).spawn(2)
     templates = {s: template(s, inputs, dates) for s in control_scores}
@@ -364,10 +367,11 @@ def run_all(
     workers: int,
     checkpoint: Path | None = None,
     control_scores: Sequence[str] = CONTROL_SCORES,
+    nulls: Mapping[tuple[str, str], pn.PanelNull] | None = None,
 ) -> list[sc.Card]:
     """Return one card per (indicator, score) in `panels` and per control (`panel_jobs`)."""
     cards, jobs = panel_jobs(panels, specs, inputs, dates, settings, surrogates_by_tier, seed,
-                             control_scores)  # fmt: skip
+                             control_scores, nulls)  # fmt: skip
     cards.extend(scs.run_jobs(jobs, workers, checkpoint, runner=run_one))
     return sorted(cards, key=lambda c: (c.control, c.indicator, c.score))
 

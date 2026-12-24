@@ -55,18 +55,23 @@ def sector_level(con: duckdb.DuckDBPyConnection, cfg: SectorConfig, as_of: date)
     daily = _frame(con, DAILY, cfg.industries, as_of)
     if daily.empty:
         raise DataError(f"{cfg.id}: no daily industry returns as of {as_of}")
-    weights = hist.monthly_weights(
-        _frame(con, FIRMS, cfg.industries, as_of), _frame(con, SIZE, cfg.industries, as_of)
-    )
+    firms, size = (_frame(con, d, cfg.industries, as_of) for d in (FIRMS, SIZE))
+    return level_from(daily, firms, size).rename(cfg.id)
+
+
+def level_from(daily: pd.DataFrame, firms: pd.DataFrame, size: pd.DataFrame) -> pd.Series:
+    """Return the total-return index (1.0 before its first return) of the industries in the
+    frames: daily returns in percent, and each month's firm counts and average sizes."""
+    weights = hist.monthly_weights(firms, size)
     if weights.empty:
-        raise DataError(f"{cfg.id}: no industry weights as of {as_of}")
+        raise DataError(f"no industry weights for {list(firms.columns)}")
     # French's daily file can run into a month its monthly firm and size files do not cover
     # yet (the 2026-12 release had 2026-10-01 and 02 daily, monthly to 2026-09): those days
     # are not usable until the month's weights are known. A gap before the last weighted
     # month still raises in `sector_returns`.
     next_month = weights.index.max() + pd.offsets.MonthBegin(1)
     daily = daily.loc[daily.index < next_month]
-    return hist.total_return_index(hist.sector_returns(daily, weights)).rename(cfg.id)
+    return hist.total_return_index(hist.sector_returns(daily, weights))
 
 
 def market_level(con: duckdb.DuckDBPyConnection, as_of: date) -> pd.Series:

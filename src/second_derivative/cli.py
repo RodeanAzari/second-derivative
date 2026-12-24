@@ -13,7 +13,7 @@ import structlog
 
 from second_derivative import __version__
 from second_derivative.conventions.calendar import NEW_YORK
-from second_derivative.provenance import git_hash
+from second_derivative.provenance import code_key, git_hash
 
 if TYPE_CHECKING:
     import duckdb
@@ -580,9 +580,9 @@ def _scorecards(args: argparse.Namespace) -> int:
     settings, by_tier = scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, args.seed, by_tier)
-    code = git_hash()
-    # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
-    checkpoint = None if "-dirty" in code or " " in code else (
+    code = code_key()
+    # Saved work is reused only by the same code; uncommitted code saves nothing.
+    checkpoint = None if code is None else (
         Settings().data_dir / "checkpoints" / "scorecards" / code
     )  # fmt: skip
     con = connect(db)
@@ -1311,6 +1311,7 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
 
     from second_derivative.backtest import scorecards as scs
     from second_derivative.backtest import sector_scorecards as ss
+    from second_derivative.backtest import simulated_sector_run as sr
     from second_derivative.backtest.scorecards_report import to_csv_frame
     from second_derivative.backtest.sector_scorecards_report import build_report
     from second_derivative.indicators.registry import SECTOR, load_indicators
@@ -1319,6 +1320,7 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     from second_derivative.store.schema import connect
     from second_derivative.validation import scorecard as sc
     from second_derivative.validation.panel import Panel
+    from second_derivative.validation.simulated_null import check_sizes
 
     db = Settings().data_dir / "second_derivative.duckdb"
     sectors = load_sectors()
@@ -1332,25 +1334,31 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     con.close()
     specs = load_indicators(scopes=SECTOR)
     feats = ss.features(str(db), specs, sectors, g, args.workers)
-    panels: dict[tuple[str, str], Panel | str] = {
+    every: dict[tuple[str, str], Panel | str] = {
         (i, str(score)): ss.build_panel(spec, score, feats, inputs, dates)
         for i, spec in specs.items()
         for score in sorted({k for signs in spec.sector_feeds.values() for k in signs})
-        if ss.in_batch(i, str(score), args.batch)
     }
+    panels = {k: p for k, p in every.items() if ss.in_batch(*k, args.batch)}
     settings, by_tier = scs.frozen_settings()
     # Owner, 2026-12-03: both sector batches stop the LOEO check at the first breaking window.
     import dataclasses
 
     settings = dataclasses.replace(settings, loeo_first_break=True)
-    code = git_hash()
-    # Saved cards are reused only by the same commit; a dirty or unknown tree saves nothing.
+    code = code_key()
+    # Saved work is reused only by the same code; uncommitted code saves nothing.
     name = "sector_scorecards" if args.batch == 1 else f"sector_scorecards_v{args.batch}"
-    checkpoint = None if "-dirty" in code or " " in code else (
-        Settings().data_dir / "checkpoints" / name / code
-    )  # fmt: skip
-    cards = ss.run_all(panels, specs, inputs, dates, settings, by_tier, args.seed,
-                       args.workers, checkpoint, ss.BATCH_CONTROL_SCORES[args.batch])  # fmt: skip
+    saved = Settings().data_dir / "checkpoints"
+    checkpoint = None if code is None else saved / name / code
+    # One set of paths for both batches: the second batch finds the first one's saved.
+    con = connect(db)
+    study = sr.build_study(con, every, specs, tested, thresholds, by_tier, settings, args.seed)
+    con.close()
+    paths = None if code is None else saved / "simulated_sectors" / code
+    nulls = sr.run_study(study, args.workers, paths)
+    check_sizes({k: n.aucs for k, n in nulls.items()})  # before a real card is compared with a path
+    cards = ss.run_all(panels, specs, inputs, dates, settings, by_tier, args.seed, args.workers,
+                       checkpoint, ss.BATCH_CONTROL_SCORES[args.batch], nulls)  # fmt: skip
     frame = sc.finish(cards)
     notes = {k: (v if isinstance(v, str) else v[2]) for k, v in feats.items()}
     text = build_report(

@@ -22,7 +22,7 @@ market is in the market pool (`validation.scorecard`). What is measured, in the 
   score).
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -34,6 +34,8 @@ from second_derivative.errors import DataError
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.metrics import auc
 from second_derivative.validation.pooled_study import _spells, pooled_auc
+from second_derivative.validation.simulated_null import DISCOVERY as DISC
+from second_derivative.validation.simulated_null import LOEO, SimulatedNull
 from second_derivative.validation.surrogates import iaaft
 
 Floats = NDArray[np.float64]
@@ -42,6 +44,8 @@ Bools = NDArray[np.bool_]
 DISCOVERY = (1970, 1989)
 TRAINING = (1970, 1999)
 REPLICATION = (("1990s", 1990, 1999), ("pre1970", 0, 1969))
+# The replication years that simulated markets redraw (before 1950 they hold the real data).
+REDRAWN = {"1990s": (1990, 1999), "pre1970": (1950, 1969)}
 DECADES = tuple(range(1930, 2000, 10))
 
 
@@ -76,6 +80,11 @@ def _years(dates: pd.DatetimeIndex, first: int, last: int) -> Bools:
 
 def _has(p: Panel) -> Bools:
     return np.asarray(~np.isnan(p.x) & ~np.isnan(p.y), dtype=bool)
+
+
+def window_name(code: str, w: sc.Window) -> str:
+    """Return the name of the simulated sample that leaves out window `w` of sector `code`."""
+    return f"{LOEO}{code} {w.name}"
 
 
 def spells(p: Panel, rows: Bools) -> int:
@@ -234,14 +243,16 @@ def _stability_aucs(p: Panel, span: tuple[int, int] | None = None) -> list[float
 
 
 def loeo(
-    p: Panel, settings: sc.Settings, rng: np.random.Generator, cells: Bools | None = None
-) -> tuple[bool, str, float]:
+    p: Panel, settings: sc.Settings, rng: np.random.Generator, cells: Bools | None = None,
+    sim: SimulatedNull | None = None,
+) -> tuple[bool, str, float]:  # fmt: skip
     """Return (rests on one episode, worst window, its p): each sector's own episode windows are
     dropped from that sector in turn and the discovery p recomputed; a window that misses the
     sector's discovery weeks cannot change p and is skipped. With `settings.loeo_first_break`
     the windows are tried in order of their discovery positive weeks (most first, ties in the
     usual order) and the check stops at the first p >= LOEO_P, which is the window returned.
-    `cells`: the tested cells (default: the discovery weeks; the holdout cells in the holdout)."""
+    `cells`: the tested cells (default: the discovery weeks; the holdout cells in the holdout).
+    `sim`: p is the larger of the surrogate one and that of the same weeks on simulated markets."""
     disc = _rows(p, *DISCOVERY) if cells is None else cells
     order: list[tuple[int, int, sc.Window, Bools]] = []
     for j in range(len(p.codes)):
@@ -257,7 +268,9 @@ def loeo(
         masks = disc.copy()
         masks[out, j] = False
         try:
-            pv = pooled_m3(p, masks, settings, rng)[1]
+            a, pv = pooled_m3(p, masks, settings, rng)
+            if sim is not None:
+                pv = max(pv, sim.p(window_name(p.codes[j], w), a))
         except DataError:
             pv = 1.0  # nothing left to test: the result rested on this episode
         if pv > worst_p:
@@ -310,11 +323,71 @@ def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> flo
     return float(np.percentile(scores, 95))
 
 
+@dataclass(frozen=True)
+class ScoredDraw:
+    """One simulated market scored as a real panel, for the noise line: its skill, stability
+    and {replication sample: (AUC, surrogate p)}. `path` is its position in the AUC arrays."""
+
+    path: int
+    skill: sc.Skill
+    stability: float
+    replication: dict[str, tuple[float, float]]
+
+
+@dataclass(frozen=True)
+class PanelNull:
+    """A panel test on simulated markets (`backtest.simulated_sector_run`)."""
+
+    aucs: SimulatedNull
+    draws: tuple[ScoredDraw, ...]
+
+
+def month_end_auc(p: Panel, masks: Bools) -> float:
+    """Return the event-weighted AUC of the selected cells at month ends (as `pooled_m3`)."""
+    return pooled_auc(p.x, p.y, masks & _has(p) & month_ends(p.dates)[:, None])
+
+
+def _simulated_replication(
+    p: Panel, rep: Mapping[str, tuple[float, float]], sim: SimulatedNull
+) -> dict[str, tuple[float, float]]:
+    """Return `rep` with each p the larger of itself and the simulated one, over the years the
+    paths redraw (before 1950 every path holds the real data). Years that cannot be scored give
+    p = 1: nothing there confirms the result."""
+    out: dict[str, tuple[float, float]] = {}
+    for name, (a, pv) in rep.items():
+        try:
+            p_sim = sim.p(name, month_end_auc(p, _rows(p, *REDRAWN[name])))
+        except DataError:
+            p_sim = 1.0
+        out[name] = (a, max(pv, p_sim))
+    return out
+
+
+def simulated_noise_line(sim: PanelNull) -> float:
+    """Return the 95th percentile of the raw Accuracy Score of the simulated markets, each
+    one's replication p the larger of its surrogate p and its rank among the other paths."""
+    scores = []
+    for d in sim.draws:
+        rep = {}
+        for name, (a, pv) in d.replication.items():
+            known = not np.isnan(sim.aucs.aucs[name][d.path])
+            rep[name] = (a, max(pv, sim.aucs.p_of_path(name, d.path)) if known else 1.0)
+        scores.append(sc.raw_score(d.skill, d.stability, sc._replication_share(rep)[0]))
+    if not scores:
+        raise DataError("no noise draw could be scored")
+    return float(np.percentile(scores, 95))
+
+
 def run_panel_card(
-    card: sc.Card, p: Panel, settings: sc.Settings, rng: np.random.Generator
+    card: sc.Card,
+    p: Panel,
+    settings: sc.Settings,
+    rng: np.random.Generator,
+    sim: PanelNull | None = None,
 ) -> sc.Card:
     """Measure one panel test (everything except BH, the hurdle and the grade, which
-    `scorecard.finish` applies across tests)."""
+    `scorecard.finish` applies across tests). `sim`: simulated markets, for an indicator made
+    from the same prices as its labels."""
     if card.timing != "leading":
         raise DataError(f"{card.indicator}: panel tests score leading indicators only")
     train = _years(p.dates, *TRAINING)
@@ -331,8 +404,16 @@ def run_panel_card(
     card.auc_disc, card.p_disc_us = pooled_m3(p, _rows(p, *DISCOVERY), settings, rng)
     card.auc_pooled, card.p_pooled = card.auc_disc, card.p_disc_us
     card.p_hurdle = card.p_disc_us
+    if sim is not None:
+        null = sim.aucs
+        card.p_sim, card.sim_paths = null.p(DISC, card.auc_disc), null.used(DISC)
+        card.sim_left_out = len(null.aucs[DISC]) - card.sim_paths
+        card.sim_size = null.size()
+        card.p_hurdle = max(card.p_disc_us, card.p_sim)
     # Replication.
     rep = replication(p, settings, rng)
+    if sim is not None:
+        rep = _simulated_replication(p, rep, sim.aucs)
     if "1990s" in rep:
         card.auc_rep_1990s, card.p_rep_1990s = rep["1990s"]
     if "pre1970" in rep:
@@ -350,8 +431,10 @@ def run_panel_card(
     card.stability, card.stability_n = sc._stability(aucs), len(aucs)
     if card.p_hurdle < sc.LOEO_CHECK_BELOW:
         card.loeo_run = True
-        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(p, settings, rng)
-    card.noise_line = noise_line(p, settings, rng)
+        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
+            p, settings, rng, sim=None if sim is None else sim.aucs
+        )
+    card.noise_line = noise_line(p, settings, rng) if sim is None else simulated_noise_line(sim)
     return card
 
 

@@ -15,7 +15,7 @@ from second_derivative.backtest.labels import add_months
 from second_derivative.errors import DataError
 from second_derivative.validation import bootstrap as bs
 from second_derivative.validation import cv
-from second_derivative.validation.metrics import auc
+from second_derivative.validation.metrics import auc, warning_quality
 
 # --- Bootstraps -------------------------------------------------------------------------------
 
@@ -99,6 +99,59 @@ def test_bootstrap_records_undefined_draws_as_nan() -> None:
     assert np.nanmin(out) >= 0.0
     lo, hi = bs.interval(out)
     assert 0 <= lo <= hi <= 1
+
+
+def _plain_parts(
+    x: np.ndarray, y: np.ndarray, prob: np.ndarray, base: np.ndarray, flag: np.ndarray,
+    calm: np.ndarray, reps: int, min_block: float, rng: np.random.Generator,
+) -> tuple[np.ndarray, int]:  # fmt: skip
+    """`bs.pessimistic_parts` from the metric functions, draw by draw; and the undefined draws."""
+    block = bs.block_length(x, min_block)
+    eps, quiet = bs.segments(y == 1)
+    draws = []
+    for whole_episodes in (False, True):
+        vals = np.full((reps, 3), np.nan)
+        for b in range(reps):
+            i = (
+                bs.episode_indices(eps, quiet, rng)
+                if whole_episodes
+                else bs.stationary_indices(len(y), block, rng)
+            )
+            try:
+                j = warning_quality(y[i][calm[i]], flag[i][calm[i]]).j
+                a = auc(y[i], x[i])
+            except DataError:
+                continue
+            err, ref = np.mean((prob[i] - y[i]) ** 2), np.mean((base[i] - y[i]) ** 2)
+            vals[b] = a, 1.0 - err / ref, j
+        draws.append(vals)
+    p10 = [min(bs.pessimistic(d[:, k]) for d in draws) for k in range(3)]
+    undefined = sum(int(np.isnan(d[:, 0]).sum()) for d in draws)
+    return np.r_[p10, bs.interval(draws[0][:, 0]), bs.interval(draws[1][:, 0])], undefined
+
+
+@pytest.mark.parametrize("case", ["ties", "few events", "a missing flag"])
+def test_pessimistic_parts_equal_the_metrics_on_every_draw(case: str) -> None:
+    rng = np.random.default_rng(5)
+    n = 300
+    x = np.round(np.cumsum(rng.normal(size=n)), 1)  # rounding gives ties
+    y = np.zeros(n)
+    y[40:60] = y[200:215] = 1.0
+    if case == "few events":
+        y[40:60] = 0.0
+    calm = rng.random(n) < 0.7
+    flag = (x > np.quantile(x, 0.6)).astype(float)
+    flag[np.flatnonzero(~calm)[:20]] = np.nan  # never read: not an early-warning row
+    if case == "a missing flag":
+        flag[np.flatnonzero(calm)[7]] = np.nan  # draws holding this row are undefined
+    prob, base = 1 / (1 + np.exp(-x / 5)), np.full(n, 0.1)
+    args = (x, y, prob, base, flag, calm, 200, 10.0)
+    want, undefined = _plain_parts(*args, np.random.default_rng(1))
+    got = bs.pessimistic_parts(*args, np.random.default_rng(1))
+    np.testing.assert_array_equal(
+        np.r_[got.auc10, got.bss10, got.j10, got.auc_block, got.auc_episode], want
+    )
+    assert 0 < undefined < 390  # some draws hold one class only; most cases must not
 
 
 def test_interval_pessimistic_and_wider() -> None:

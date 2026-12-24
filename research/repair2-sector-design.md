@@ -1,7 +1,7 @@
 # Repair 2 for the sector cards: design, open points settled (2026-12-24)
 
-**Not yet a pre-registration.** The code is on branch `feat/simulated-sectors` (worktree `~/sd-sector-sim`), work in progress. No
-AUC of a real sector card has been compared with a path. The final version goes in `spec/decisions.md` before that happens.
+**Superseded by the pre-registration in `spec/decisions.md` (2026-12-24, repair 2 for the sector cards).** Kept for the reasoning
+behind it. Built, wired into `sd sector-scorecards` and tested; the paths run once, in the regrade.
 Known beforehand: the surrogate p of every sector card (`reports/sector_scorecards_v1.csv`, `_v2.csv`). Four passed their
 hurdle: `sector_drawdown_52_week_high` x Bottoming (p 0.0002, the only grade, C) and `dividend_yield_vs_market` x Relative
 Opportunity, Relative Risk and Long-run Opportunity (p 0.002-0.004, all grade U).
@@ -42,16 +42,3 @@ for the market cards.
   reits for the generic ones) agree: the same missing weeks, values within about 1e-10, every percentile equal.
 - **The real days give the real data back,** except Software, whose one missing day gets filled (0.9%).
 - `vol_paradox` made faster: values within 1e-16 and ranks unchanged on four series.
-
-## Left, in this order
-1. Time a noise path: it did not finish in 110 s on a busy machine, and 200 are needed. A path without it takes about 10 s of
-   CPU, so 10,000 take about 2 h on 14 free cores.
-2. Compare each indicator's correlation with past returns on paths and in the real data. Compare path labels with the pipeline's.
-3. Write the entry in `spec/decisions.md`.
-4. Wire `sd sector-scorecards`: one study for both batches, saved in one shared folder; `check_sizes`; pass each `PanelNull`
-   through `panel_jobs` to `run_one`; the report section. Not started.
-5. Tests on made-up data, as `tests/test_simulated_markets.py`, for both new modules and the new parts of `validation/panel.py`;
-   inject bugs. Not started. Then review, PR.
-
-Helper scripts, not in git: `~/sd-sector-sim/data/handoff/`. `setup.py` (one path and its store) and `check1.py` are check 1;
-`mkstudy.py` and `noise.py` time paths. They read a copy of the store from the folder given as first argument.

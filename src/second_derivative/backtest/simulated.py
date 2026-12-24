@@ -286,16 +286,18 @@ def build_path(real: RealMarket, drawn: Ints, r: Floats, rng: np.random.Generato
     )  # fmt: skip
 
 
-def industries(path: MarketPath) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return the path's industry returns and (Mkt-RF, RF), percent: real before 1950, drawn
-    after. An industry is missing before its real first day; a drawn day on which it did not
-    exist gives that day's market return plus its residual from a random day it did."""
+def industry_draws(path: MarketPath) -> tuple[Floats, Ints]:
+    """Return the path's industry returns (percent, redrawn days x industries) and the pool day
+    whose industry each came from: the drawn day, or the day of the residual where the industry
+    did not exist on it (that day's market return plus the residual). Missing before the
+    industry's real first day."""
     real = path.real
     rng = np.random.default_rng(path.industry_seed)
     days = real.days[real.first : real.first + real.pool]
     drawn = path.drawn[: real.pool]
     market = real.r_mkt + real.r_rf
     out = real.r_ind[drawn]
+    source = np.repeat(drawn[:, None], out.shape[1], axis=1)
     real_days = pd.DatetimeIndex(real.panel.index)
     for j, name in enumerate(real.panel.columns):
         start = real_days[int(np.argmax(real.panel[name].notna().to_numpy()))]
@@ -305,7 +307,23 @@ def industries(path: MarketPath) -> tuple[pd.DataFrame, pd.DataFrame]:
             known = np.flatnonzero(~np.isnan(col))
             pick = rng.choice(known, len(lost))
             out[lost, j] = market[drawn[lost]] + col[pick] - market[pick]
+            source[lost, j] = pick
         out[: int(days.searchsorted(start)), j] = np.nan
+    return out, source
+
+
+def industries(path: MarketPath) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the path's industry returns and (Mkt-RF, RF), percent: real before 1950, drawn
+    after (`industry_draws`)."""
+    return french_frames(path, industry_draws(path)[0])
+
+
+def french_frames(path: MarketPath, out: Floats) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the industry returns `out` of the redrawn days after the real ones before 1950,
+    and (Mkt-RF, RF), percent."""
+    real = path.real
+    days = real.days[real.first : real.first + real.pool]
+    drawn = path.drawn[: real.pool]
     before = np.asarray(pd.DatetimeIndex(real.panel.index) < days[0])
     panel = pd.concat(
         [real.panel[before], pd.DataFrame(out, index=days, columns=real.panel.columns)]
