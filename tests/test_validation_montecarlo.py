@@ -120,6 +120,34 @@ def test_iaaft_keeps_values_and_spectrum_and_is_seeded() -> None:
     np.testing.assert_array_equal(s, sg.iaaft(x, 30, np.random.default_rng(2)))
 
 
+def test_iaaft_stops_when_the_rank_order_settles_and_not_before() -> None:
+    """Against the algorithm written out plainly, one draw and one column at a time, on values
+    with ties; some draws settle before the last round and some do not."""
+    rng = np.random.default_rng(6)
+    x = np.column_stack([np.round(ar1(60, 0.9, rng), 1) for _ in range(2)])
+    spec = np.fft.rfft(x, axis=0)
+    settled_early = 0
+    for seed in range(12):
+        got = sg.iaaft(x, 1, np.random.default_rng(seed), max_iter=25)[0]
+        g = np.random.default_rng(seed)
+        cur = np.column_stack([g.permutation(x[:, j]) for j in range(2)])
+        for _ in range(25):
+            f = np.fft.rfft(cur, axis=0)
+            turn = np.angle((f * np.exp(-1j * np.angle(spec))).sum(axis=1))
+            wave = np.fft.irfft(np.abs(spec) * np.exp(1j * (np.angle(spec) + turn[:, None])),
+                                n=60, axis=0)  # fmt: skip
+            new = np.empty_like(cur)
+            for j in range(2):
+                for place, row in enumerate(sorted(range(60), key=lambda i: (wave[i, j], i))):
+                    new[row, j] = np.sort(x[:, j])[place]
+            if np.array_equal(new, cur):
+                settled_early += 1
+                break
+            cur = new
+        np.testing.assert_array_equal(got, cur)
+    assert 0 < settled_early < 12
+
+
 def test_multivariate_iaaft_keeps_cross_correlation() -> None:
     rng = np.random.default_rng(3)
     a = ar1(600, 0.95, rng)

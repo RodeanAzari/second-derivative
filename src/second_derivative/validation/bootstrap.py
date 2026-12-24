@@ -14,7 +14,6 @@ from arch.bootstrap import optimal_block_length
 from numpy.typing import ArrayLike, NDArray
 
 from second_derivative.errors import DataError
-from second_derivative.validation.metrics import auc, warning_quality
 
 Ints = NDArray[np.int64]
 Floats = NDArray[np.float64]
@@ -176,19 +175,41 @@ def pessimistic_parts(
     rows) and `reps` episode draws, resampling all rows jointly. Draws where a statistic is
     undefined (one class) are skipped."""
 
-    def stat(idx: NDArray[np.int64]) -> NDArray[np.float64]:
-        yy = y[idx]
-        a = auc(yy, x[idx])
-        ref = np.mean((base[idx] - yy) ** 2)
-        bss = 1.0 - np.mean((prob[idx] - yy) ** 2) / ref
-        c = calm[idx]
-        j = warning_quality(yy[c], flag[idx][c]).j
+    if not np.isin(y, (0.0, 1.0)).all():
+        raise DataError("labels must be 0 or 1")
+    # A draw only changes how often each row counts, so AUC and J (`metrics.auc`,
+    # `metrics.warning_quality`) are counted from codes made once instead of sorting every draw.
+    event = y == 1
+    values, level = np.unique(x, return_inverse=True)
+    level_event = 2 * level + event
+    # 0 = not an early-warning row, 1-4 = no event / event (+2) without / with a flag (+1),
+    # 5 = no usable flag.
+    usable = np.isin(flag, (0.0, 1.0))
+    cell = np.where(calm, np.where(usable, 1 + 2 * event + (flag == 1), 5), 0)
+    err_ref, err = (base - y) ** 2, (prob - y) ** 2
+
+    def stat(idx: Ints) -> Floats:
+        _, no_quiet, no_flagged, ev_quiet, ev_flagged, unusable = np.bincount(
+            cell[idx], minlength=6
+        ).tolist()
+        n1, n0 = ev_quiet + ev_flagged, no_quiet + no_flagged
+        if unusable or n1 == 0 or n0 == 0:
+            raise DataError("needs flags, events and non-events on early-warning rows")
+        j = ev_flagged / n1 - no_flagged / n0
+        count = np.bincount(level_event[idx], minlength=2 * len(values)).reshape(-1, 2)
+        ends = np.cumsum(count.sum(axis=1))
+        starts = np.r_[0, ends[:-1]]
+        events = count[:, 1]
+        m1 = float(events.sum())
+        rank_sum = np.sum(events * ((starts + ends + 1) / 2.0))
+        a = (rank_sum - m1 * (m1 + 1) / 2) / (m1 * (len(idx) - m1))
+        bss = 1.0 - np.mean(err[idx]) / np.mean(err_ref[idx])
         return np.array([a, bss, j])
 
     mean_block = block_length(x, min_block)
     n = len(y)
     draws: dict[str, NDArray[np.float64]] = {}
-    eps, calm_spells = segments(y == 1)
+    eps, calm_spells = segments(event)
     for name in ("block", "episode"):
         vals = np.full((reps, 3), np.nan)
         for b in range(reps):

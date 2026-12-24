@@ -32,9 +32,10 @@ def _columns(x: ArrayLike) -> Floats:
 
 def _rank_remap(cur: Floats, sorted_x: Floats) -> Floats:
     """Give each column of each draw the original values, in the order of `cur`'s values."""
-    order = np.argsort(np.argsort(cur, axis=1, kind="stable"), axis=1, kind="stable")
-    # order[b, t, m] = rank of cur[b, t, m] within column m of draw b.
-    return np.take_along_axis(np.broadcast_to(sorted_x, cur.shape), order, axis=1)
+    order = np.argsort(cur, axis=1, kind="stable")
+    out = np.empty_like(cur)
+    np.put_along_axis(out, order, np.broadcast_to(sorted_x, cur.shape), axis=1)
+    return out
 
 
 def iaaft(
@@ -73,8 +74,8 @@ def iaaft(
     cur = np.stack(
         [np.stack([rng.permutation(a[:, j]) for j in range(m)], axis=1) for _ in range(reps)]
     )
-    order = np.argsort(cur, axis=1)
     for _ in range(max_iter):
+        before = cur
         f = np.fft.rfft(cur, axis=1)
         # New phases = original phases turned by one common angle per frequency, the angle
         # closest to the current phases, each column weighted by its current amplitude
@@ -87,10 +88,9 @@ def iaaft(
         ph = phase0[None] + alpha[:, :, None]
         cur = np.fft.irfft(amp[None] * np.exp(1j * ph), n=n, axis=1)
         cur = _rank_remap(cur, sorted_x)
-        new_order = np.argsort(cur, axis=1)
-        if np.array_equal(new_order, order):
+        # Every column always holds the same values, so equal arrays mean an unchanged rank order.
+        if np.array_equal(cur, before):
             break
-        order = new_order
     if differences:
         cur = first + np.concatenate([np.zeros((reps, 1, m)), np.cumsum(cur, axis=1)], axis=1)
     return np.asarray(cur[:, :, 0] if one else cur, dtype="float64")
