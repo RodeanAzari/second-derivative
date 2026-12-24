@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from second_derivative.backtest import features as ft
 from second_derivative.backtest import sector_scorecards as ss
 from second_derivative.backtest.sector_features import _live_one, sector_feature
 from second_derivative.conventions.calendar import weekly_grid
@@ -114,6 +115,40 @@ def test_the_weekly_sector_feature_equals_the_live_path_on_every_week(
         v, p = _live_one(con, spec, cfg, d)  # type: ignore[arg-type]
         for got, want in ((f.value.iloc[i], v), (f.pct.iloc[i], p)):
             assert (np.isnan(got) and np.isnan(want)) or got == pytest.approx(want, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    "spec_id", ["sg__sector_drawdown_52_week_high", "sg__dividend_yield_vs_market"]
+)
+def test_a_revised_release_is_read_only_from_the_week_it_came_out(
+    spec_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (2026-12-24): the French release of 12 December 2026 revised past returns;
+    computing once then used them on every earlier week and the check refused the sector."""
+    monkeypatch.setattr(ft, "LATE_REVISIONS_FROM", date(1990, 1, 1))
+    con = _store()
+    spec = _spec(spec_id)
+    if spec_id in ss.BATCH2_INDICATORS and hasattr(spec.transform, "window"):
+        short = spec.transform.model_copy(update={"window": WindowSpec(periods=12)})
+        spec = spec.model_copy(update={"transform": short})
+    old = sector_feature(con, spec, CFG, GRID)  # type: ignore[arg-type]  # in-memory store
+    out = date(1993, 9, 1)
+    rows = []
+    for ind in INDUSTRIES:
+        for sid, when in ((si.DAILY, DAYS), (si.EX_DIV_MONTHLY, MONTHS)):
+            again = when[(when.year == 1992) | ((when.year == 1993) & (when.month <= 5))]
+            r = _rows(f"{sid}:{ind}", pd.Series(-2.0, index=again))
+            rows.append(r.assign(available_at=pd.Timestamp(out, tz=UTC)))
+    write_observations(con, pd.concat(rows), datetime(2026, 1, 2, tzinfo=UTC))  # type: ignore[arg-type]
+    f = sector_feature(con, spec, CFG, GRID)  # type: ignore[arg-type]
+    before = np.array([d < out for d in GRID])
+    np.testing.assert_array_equal(f.value[before], old.value[before])
+    assert not np.allclose(f.value[~before], old.value[~before], equal_nan=True)
+    for i, d in enumerate(GRID):
+        if before[i] and i % 8:
+            continue
+        v, p = _live_one(con, spec, CFG, d)  # type: ignore[arg-type]
+        np.testing.assert_allclose((f.value.iloc[i], f.pct.iloc[i]), (v, p), rtol=1e-9)
 
 
 def replace_id(cfg: SectorConfig, sector_id: str) -> SectorConfig:
