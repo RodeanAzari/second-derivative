@@ -10,7 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from second_derivative.errors import ConfigError, DataError
-from second_derivative.ingest.config import lag_floors
+from second_derivative.ingest.config import lag_floors, load_datasets
 from second_derivative.store import asof as asof_module
 from second_derivative.store import schema
 from second_derivative.store.asof import asof, write_observations
@@ -459,3 +459,35 @@ def test_lag_floors_lists_only_flagged_datasets(tmp_path: Path) -> None:
 def test_configured_lag_floors_load_from_the_repo_config() -> None:
     floors = asof_module._configured_floors()
     assert all(days > 0 for days in floors.values())
+
+
+# Surveys taken and released inside the period they are dated by: public before it ends.
+WITHIN_PERIOD = {
+    "fred:CEFDFSA066MSFRBPHI", "fred:GAFDFSA066MSFRBPHI", "nahb:hmi", "philly_fed:anxious_index",
+    "fred:DRTSCILM", "fred:SUBLPDRCSN", "fred:DRTSCREL",
+}  # fmt: skip
+# Dated by the period's last day, by the game, or (BE/ME) made from the year before.
+NOT_DATED_BY_THE_START = {
+    "fed_fci:fci_g_1yr", "sports:super_bowl", "french:49_Industry_Portfolios_be_me",
+}  # fmt: skip
+
+
+def test_no_period_counts_before_it_has_ended() -> None:
+    """A month's average dated by its first day and read 10 days later is look-ahead (found
+    2026-12-24 in gold, copper, IPO and policy-surprise data). A new dataset must wait for its
+    period to end or be named above with the reason."""
+    ends_after = {"monthly": 31, "quarterly": 92, "annual": 366}
+    early = {
+        f"{d.source}:{d.dataset}"
+        for d in load_datasets()
+        if d.lag_days < ends_after.get(d.frequency, 0)
+    }
+    assert early == WITHIN_PERIOD | NOT_DATED_BY_THE_START
+
+
+def test_a_months_gold_price_stored_under_the_old_lag_counts_only_after_the_month() -> None:
+    con = connect(":memory:")
+    row = obs("1980-01-01", "1980-01-11 18:00", 675.0, series="worldbank:gold")
+    write_observations(con, frame(row), NOW)
+    assert asof(con, "worldbank:gold", date(1980, 2, 10)).empty
+    assert asof(con, "worldbank:gold", date(1980, 2, 11))["value"].tolist() == [675.0]

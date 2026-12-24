@@ -8,7 +8,7 @@ source:
   series: first_day_return
   frequency: monthly
   vintages: false
-  publication_lag_days: 10
+  publication_lag_days: 41
   history_start: '1960-01-01'
 transform:
   type: custom

@@ -8,7 +8,7 @@ source:
   series: mps
   frequency: monthly
   vintages: false
-  publication_lag_days: 5
+  publication_lag_days: 36
   history_start: '1988-02-01'
 transform:
   type: custom
