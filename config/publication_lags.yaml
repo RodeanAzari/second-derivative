@@ -166,8 +166,8 @@ datasets:
   - {source: goyal, dataset: cay, frequency: quarterly, releases: annual, lag_days: 120, note: "Lettau-Ludvigson cay, full-sample estimate (lookahead_risk); needs NIPA and Z.1 for the quarter; Goyal's file is updated yearly"}
   - {source: goyal, dataset: eqis, frequency: annual, lag_days: 455, note: "Baker-Wurgler equity share in new issues for the calendar year, dated Jan 1; Fed and SIFMA totals out by spring"}
   - {source: barnichon, dataset: vacancy_rate, frequency: monthly, releases: ended, lag_days: 40, note: "composite help-wanted index, vacancies per 100 in the labour force, 1951-2021 (JOLTS-based after 2000); the authors' file ends 2021"}
-  - {source: ritter, dataset: first_day_return, frequency: monthly, lag_days: 10, note: "average first-day IPO return, % (Ritter, IPOALL.xlsx)"}
-  - {source: ritter, dataset: ipo_count, frequency: monthly, lag_days: 10, note: "IPOs in the month: net count (gross before 1975)"}
+  - {source: ritter, dataset: first_day_return, frequency: monthly, lag_days: 41, lag_floor: true, note: "average first-day IPO return, % (Ritter, IPOALL.xlsx), dated the 1st; the month is over at day 31"}
+  - {source: ritter, dataset: ipo_count, frequency: monthly, lag_days: 41, lag_floor: true, note: "IPOs in the month: net count (gross before 1975), dated the 1st; the month is over at day 31"}
   - {source: frbsf, dataset: news_sentiment, frequency: daily, calendar: every_day, lag_days: 7, note: "SF Fed daily news sentiment (trailing weighted average), posted about weekly"}
   - {source: fed_fci, dataset: fci_g_1yr, frequency: monthly, lag_days: 30, note: "Fed FCI-G, one-year lookback; dated month-end, posted the next month"}
 
@@ -177,8 +177,8 @@ datasets:
   - {source: fred, dataset: OECD_SHARE_PRICES, frequency: monthly, lag_days: 93, lag_floor: true, note: "OECD MEI share price indexes (monthly averages) for 28 non-US markets, 1950s- for most", members: [SPASTT01AUM661N, SPASTT01ATM661N, SPASTT01BEM661N, SPASTT01CAM661N, SPASTT01DKM661N, SPASTT01FIM661N, SPASTT01FRM661N, SPASTT01DEM661N, SPASTT01GRM661N, SPASTT01IEM661N, SPASTT01ITM661N, SPASTT01JPM661N, SPASTT01KRM661N, SPASTT01LUM661N, SPASTT01NLM661N, SPASTT01NZM661N, SPASTT01NOM661N, SPASTT01PTM661N, SPASTT01ESM661N, SPASTT01SEM661N, SPASTT01CHM661N, SPASTT01GBM661N, SPASTT01ZAM661N, SPASTT01INM661N, SPASTT01MXM661N, SPASTT01BRM661N, SPASTT01ILM661N, SPASTT01TRM661N]}
   - {source: fred, dataset: WPU081, frequency: monthly, lag_days: 45, note: "PPI lumber, mid next month"}
   - {source: fred, dataset: IPN32221S, frequency: monthly, lag_days: 137, lag_floor: true, note: "Fed G.17: paperboard containers, mid next month"}
-  - {source: frbsf, dataset: mps, frequency: monthly, releases: ended, lag_days: 5, note: "Bauer-Swanson monetary policy surprise summed by month, 1988-2023 (the authors' 2023 update; not maintained live)"}
-  - {source: worldbank, dataset: gold, frequency: monthly, lag_days: 10, note: "Pink Sheet gold, monthly average $/oz, 1960-; posted early the next month"}
+  - {source: frbsf, dataset: mps, frequency: monthly, releases: ended, lag_days: 36, lag_floor: true, note: "Bauer-Swanson monetary policy surprise summed by month, dated the 1st, 1988-2023 (the authors' 2023 update; not maintained live)"}
+  - {source: worldbank, dataset: gold, frequency: monthly, lag_days: 41, lag_floor: true, note: "Pink Sheet gold, monthly average $/oz, 1960-; dated the 1st, posted early the next month"}
   - {source: eia, dataset: distillate_supplied, frequency: monthly, lag_days: 60, note: "EIA Petroleum Supply Monthly: distillate product supplied, 1945-; about 2 months after the month"}
   - {source: noaa, dataset: central_park_tmean, frequency: daily, calendar: every_day, lag_days: 14, note: "GHCN-Daily Central Park, mean of TMAX and TMIN (deg C), 1869-; the file runs 9-11 days behind (on 2026-11-26 its newest day was 11-15), so 14 days (was 2 until 2026-11-26; rows stored before then keep the 2-day stamps)"}
   - {source: dol, dataset: ar539, frequency: weekly, lag_days: 14, note: "ETA 539 state initial claims by reflected week (Saturday), 50 states and DC, 1986-"}
@@ -204,7 +204,7 @@ datasets:
   - {source: fred, dataset: HOUST, frequency: monthly, lag_days: 50, note: "Census new residential construction, about the 17th of the next month"}
   - {source: fred, dataset: MSACSR, frequency: monthly, lag_days: 60, note: "Census new residential sales, about the 25th of the next month"}
   - {source: fred, dataset: BOGZ1FL075035503Q, frequency: quarterly, lag_days: 173, lag_floor: true, note: "Z.1 commercial real estate price index, about 10 weeks after the quarter; history revised (vintages from 2019)"}
-  - {source: worldbank, dataset: copper, frequency: monthly, lag_days: 10, note: "Pink Sheet copper, monthly average $/mt, 1960-; posted early the next month"}
+  - {source: worldbank, dataset: copper, frequency: monthly, lag_days: 41, lag_floor: true, note: "Pink Sheet copper, monthly average $/mt, 1960-; dated the 1st, posted early the next month"}
   - {source: eia, dataset: crude_stocks, frequency: weekly, lag_days: 7, note: "EIA weekly US crude stocks excluding SPR (WCESTUS1), week ending Friday, out the next Wednesday; 1982-08-"}
 
   # --- Sector layer, second batch (phase 3b step 3, owner 2026-12-01) --------------------------
