@@ -43,13 +43,13 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-1. **Repair 2, simulated markets, market cards: built, tested and reviewed; no simulated p of a real card seen yet.**
-   Design: the four 2026-12-23 entries on it in `spec/decisions.md`. `sd scorecards` now draws the paths, stops if the
-   simulated p is off on held-back paths (check 2), then grades. The paths take about 4 h on 14 workers and are
-   saved per commit, so run them once, in the regrade (item 3). `complexity_timing` and `cay` cannot be simulated; the
-   run stops if one passes its hurdle. **Sector cards: start here.** Paths and run code are written, not wired to the CLI and
-   without tests of their own, on branch `feat/simulated-sectors` (worktree `~/sd-sector-sim`). What is settled, checked
-   and left, in order: `research/repair2-sector-design.md`. Then the holdout version with its own entry.
+1. **Repair 2, simulated markets: built and tested for market and sector cards; no simulated p of a real card seen yet.**
+   Designs: the four 2026-12-23 entries and the 2026-12-24 one in `spec/decisions.md`. `sd scorecards` and
+   `sd sector-scorecards` draw the paths, stop if the simulated p is off on held-back paths (check 2), then grade. Paths are
+   saved per version of `src/`, `config/` and `uv.lock`, so run them once, in the regrade (item 3): about 4 h for the market cards and 6 h for the sector cards
+   (both batches share one set) on 14 workers. `complexity_timing` and `cay` cannot be simulated; the run stops if one passes
+   its hurdle. **Start here:** the holdout version of both, with its own entry first
+   (paths redrawn over the holdout years, built and dry-run on 1975-1999 only). It changes `src/`, so before the regrade.
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,

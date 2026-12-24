@@ -1,5 +1,6 @@
 """Provenance stamped on every generated report: git hash and library versions (§15.6)."""
 
+import hashlib
 import importlib.metadata
 import platform
 import subprocess
@@ -7,6 +8,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 REPORT_LIBRARIES = ("duckdb", "pandas", "numpy", "requests", "yfinance", "python-calamine")
+# What a computed result depends on besides its data: code, settings, library versions.
+CODE_PATHS = ("src", "config", "uv.lock")
 
 
 def git_hash() -> str:
@@ -23,6 +26,24 @@ def git_hash() -> str:
     except (OSError, subprocess.CalledProcessError):
         return "unknown (not a git checkout)"
     return f"{head}-dirty" if dirty else head
+
+
+def code_key(root: Path = Path()) -> str | None:
+    """Return a name for the committed `CODE_PATHS` of the checkout at `root`, or None if they have
+    uncommitted changes or there is no checkout. Saved parts of a long run go in a folder of this
+    name: unlike `git_hash` it stays the same when a run rewrites its report."""
+    try:
+        changed = subprocess.run(  # noqa: S603  # constant arguments
+            ["git", "status", "--porcelain", "--", *(f":/{p}" for p in CODE_PATHS)],  # noqa: S607
+            capture_output=True, text=True, check=True, cwd=root,
+        ).stdout.strip()  # fmt: skip
+        trees = subprocess.run(  # noqa: S603  # constant arguments
+            ["git", "rev-parse", *(f"HEAD:{p}" for p in CODE_PATHS)],  # noqa: S607
+            capture_output=True, text=True, check=True, cwd=root,
+        ).stdout  # fmt: skip
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return None if changed else hashlib.sha256(trees.encode()).hexdigest()[:16]
 
 
 def library_versions(names: tuple[str, ...] = REPORT_LIBRARIES) -> dict[str, str]:

@@ -35,6 +35,7 @@ from second_derivative.indicators.compute import input_refs
 from second_derivative.indicators.custom import bsadf_stats
 from second_derivative.indicators.registry import SECTOR, load_indicators, series_key
 from second_derivative.indicators.schema import IndicatorSpec, WindowSpec
+from second_derivative.provenance import code_key
 from second_derivative.sectors import inputs as si
 from second_derivative.sectors import registry as sector_registry
 from second_derivative.sectors.registry import FRENCH_49, SectorConfig
@@ -717,6 +718,36 @@ def test_the_report_shows_both_p_values() -> None:
     assert simulated_section(pd.DataFrame([vars(other)])) == []
 
 
+def _git(repo: Path, *args: str) -> None:
+    who = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    subprocess.run(["git", *who, *args], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
+
+
+def test_saved_work_is_named_by_the_committed_code_alone(tmp_path: Path) -> None:
+    assert code_key(tmp_path) is None  # no checkout
+    for name in ("src/a.py", "config/b.yaml", "uv.lock", "reports/r.md"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("1")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "one")
+    keys = [code_key(tmp_path)]
+    assert keys[0] is not None
+    (tmp_path / "reports/r.md").write_text("2")
+    assert code_key(tmp_path) == keys[0]
+    _git(tmp_path, "commit", "-qam", "a new report")
+    assert code_key(tmp_path) == keys[0]
+    for name in ("src/a.py", "config/b.yaml", "uv.lock", "src/new.py"):
+        (tmp_path / name).write_text("2")
+        assert code_key(tmp_path) is None, name
+        assert code_key(tmp_path / "src") is None, name  # also from a folder inside it
+        _git(tmp_path, "add", ".")
+        _git(tmp_path, "commit", "-q", "-m", name)
+        keys.append(code_key(tmp_path))
+    assert None not in keys
+    assert len(set(keys)) == 5
+
+
 # --- The command --------------------------------------------------------------------------------
 
 
@@ -728,8 +759,7 @@ def test_the_command_checks_the_paths_before_any_card_is_compared(
     both batches ask for the same paths in the same folder, each card is handed its own, and a
     simulated p that is off on held-back paths stops the run before any card."""
     _write(tmp_path / "second_derivative.duckdb", made_up).close()
-    out = tmp_path / "reports"
-    out.mkdir()
+    out = tmp_path / "repo" / "reports"
     monkeypatch.setattr(cli, "SECTOR_SCORECARDS_REPORT", out / "v{batch}.md")
     monkeypatch.setattr(cli, "SECTOR_SCORECARDS_CSV", out / "v{batch}.csv")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -737,7 +767,18 @@ def test_the_command_checks_the_paths_before_any_card_is_compared(
     monkeypatch.setattr(registry, "load_indicators", lambda **_: specs)
     monkeypatch.setattr(sector_registry, "load_sectors", lambda: list(CFGS))
     monkeypatch.setattr(sector_registry, "load_thresholds", lambda: T_S)
-    monkeypatch.setattr(cli, "git_hash", lambda: "abc123")
+    # A checkout that tracks the reports: batch 1 rewrites its own, and batch 2 must still find
+    # the saved paths.
+    repo = tmp_path / "repo"
+    for name in ("src/a.py", "config/b.yaml", "uv.lock", "reports/v1.md", "reports/v1.csv"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("before")
+    _git(repo, "init", "-q")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "x")
+    monkeypatch.setattr(cli, "code_key", lambda: code_key(repo))
+    key = code_key(repo)
+    assert key is not None
     rng = np.random.default_rng(1)
     asked: list[tuple[str, Path | None, set[sr.Key]]] = []
     handed: list[tuple[set[sr.Key], set[sr.Key]]] = []
@@ -768,10 +809,10 @@ def test_the_command_checks_the_paths_before_any_card_is_compared(
         assert (out / f"v{batch}.md").exists()
     if not fair:
         assert handed == []
-        assert list(out.iterdir()) == []
+        assert {f.read_text() for f in out.iterdir()} == {"before"}
         return
     assert asked[0] == asked[1]
-    assert asked[0][1] == tmp_path / "checkpoints" / "simulated_sectors" / "abc123"
+    assert asked[0][1] == tmp_path / "checkpoints" / "simulated_sectors" / key
     first, second = (panels for panels, _ in handed)
     assert first
     assert second
