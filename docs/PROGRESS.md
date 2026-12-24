@@ -26,8 +26,9 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards (PR #155). Full pytest, ruff, format and
-  mypy passed on the head of the repair 2 PR.
+- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards (PR #155), and the month-average lag fix
+  (PR #158: gold, copper, IPO and policy-surprise data were read before their month ended; seven indicators, none
+  graded). Full pytest (1,470), ruff, format and mypy passed on the head of PR #158.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
@@ -46,9 +47,9 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    Design: the four 2026-12-23 entries on it in `spec/decisions.md`. `sd scorecards` now draws the paths, stops if the
    simulated p is off on held-back paths (check 2), then grades. The paths take about 4 h on 14 workers and are
    saved per commit, so run them once, in the regrade (item 3). `complexity_timing` and `cay` cannot be simulated; the
-   run stops if one passes its hurdle. **Left:** the sector cards (**start
-   here:** draft design in `research/repair2-sector-design.md`; settle its open points, write the entry, time a pilot,
-   build), then the holdout version with its own entry.
+   run stops if one passes its hurdle. **Sector cards: start here.** Paths and run code are written, not wired to the CLI and
+   without tests of their own, on branch `feat/simulated-sectors` (worktree `~/sd-sector-sim`). What is settled, checked
+   and left, in order: `research/repair2-sector-design.md`. Then the holdout version with its own entry.
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
