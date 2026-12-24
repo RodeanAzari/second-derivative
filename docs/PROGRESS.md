@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-23
+# Progress — updated 2026-12-24
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -46,7 +46,9 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    Design: the four 2026-12-23 entries on it in `spec/decisions.md`. `sd scorecards` now draws the paths, stops if the
    simulated p is off on held-back paths (check 2), then grades. The paths take about 4 h on 14 workers and are
    saved per commit, so run them once, in the regrade (item 3). `complexity_timing` and `cay` cannot be simulated; the
-   run stops if one passes its hurdle. **Left:** the sector cards and the holdout version, each with its own entry first.
+   run stops if one passes its hurdle. **Left:** the sector cards (**start
+   here:** draft design in `research/repair2-sector-design.md`; settle its open points, write the entry, time a pilot,
+   build), then the holdout version with its own entry.
 2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
