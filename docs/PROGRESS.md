@@ -26,9 +26,9 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards (PR #155), and the month-average lag fix
-  (PR #158: gold, copper, IPO and policy-surprise data were read before their month ended; seven indicators, none
-  graded). Full pytest (1,470), ruff, format and mypy passed on the head of PR #158.
+- `main` holds test repairs 1 (PR #149), 3 (PR #150) and 2 for the market cards (PR #155) and the sector cards (PR #160), and
+  the month-average lag fix (PR #158: seven indicators, none graded). Full pytest (1,509), ruff, format and mypy passed on
+  the head of PR #160. `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
