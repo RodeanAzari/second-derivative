@@ -1,5 +1,5 @@
 """Run every price-based scorecard test on simulated markets (repair 2, spec/decisions.md
-2026-12-23) and return, per test, its AUC on each path and sample.
+2026-12-23; on a holdout window, 2026-12-24) and return, per test, its AUC on each path and sample.
 
 Path i is drawn from its own seed, so results do not depend on the number of workers, and tests
 with fewer paths use the first ones of those with more.
@@ -7,9 +7,9 @@ with fewer paths use the first ones of those with more.
 
 import hashlib
 import pickle
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeVar, cast
 
@@ -39,6 +39,7 @@ Floats = NDArray[np.float64]
 Bools = NDArray[np.bool_]
 
 GARCH_PATHS = 2000
+DESCRIPTIVE_PATHS = 1000  # holdout tests that can earn no grade
 CHUNK = 50
 _KIND_SEED: dict[sm.Kind, int] = {"bootstrap": 0, "garch": 1}
 
@@ -52,11 +53,13 @@ class SimTest:
     sign: int
     paths: int
     garch: bool  # reads no industry data, so GARCH paths cover it
+    noise: bool = True  # keeps its first paths for the noise line
 
 
 @dataclass(frozen=True)
 class Study:
-    """Everything a worker needs. `samples`: name -> weeks of that sample."""
+    """Everything a worker needs. `samples`: name -> weeks of that sample. `skipped`: holdout
+    indicators made from stock or option prices that have no paths, and why."""
 
     real: sm.RealMarket
     plans: Mapping[str, sm.FeaturePlan]
@@ -65,6 +68,7 @@ class Study:
     samples: Mapping[str, Bools]
     noise_paths: int
     seed: int
+    skipped: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -75,16 +79,22 @@ class Chunk:
     noise: dict[tuple[str, str], list[NoiseDraw]]
 
 
-def study_samples(common: scs.Common) -> dict[str, Bools]:
+def study_samples(common: scs.Common, window: Window = TRAINING) -> dict[str, Bools]:
     """Return the weeks of discovery, both replication samples, and discovery without each
-    leave-one-out window that touches it: the samples `scorecard.run_card` tests."""
+    leave-one-out window that touches it: the samples `scorecard.run_card` tests. On a holdout
+    window its scored weeks stand in for discovery and there is no replication sample, as in
+    `scorecard.holdout_card`."""
     d = pd.DatetimeIndex(common.grid)
-    disc = np.asarray((d.year >= 1970) & (d.year <= 1989))
-    out = {
-        DISCOVERY: disc,
-        "1990s": np.asarray((d.year >= 1990) & (d.year <= 1999)),
-        "pre1970": np.asarray((d.year >= 1950) & (d.year <= 1969)),
-    }
+    if window.frozen_fit:
+        disc = np.asarray(d.year >= window.first_test_year)
+        out = {DISCOVERY: disc}
+    else:
+        disc = np.asarray((d.year >= 1970) & (d.year <= 1989))
+        out = {
+            DISCOVERY: disc,
+            "1990s": np.asarray((d.year >= 1990) & (d.year <= 1999)),
+            "pre1970": np.asarray((d.year >= 1950) & (d.year <= 1969)),
+        }
     for w in common.windows:
         inside = np.asarray((d >= w.start) & (d <= w.end))
         if (inside & disc).any():
@@ -100,15 +110,24 @@ def build_study(
     noise_paths: int,
     seed: int,
     window: Window = TRAINING,
+    full: Collection[tuple[str, str]] | None = None,
 ) -> Study:
     """Return the study of every prepared indicator that reads a market price, for the scores
     labelled by prices and with enough real events to be tested. Negative controls (tier N)
-    keep the surrogate test alone."""
+    keep the surrogate test alone. `full` (holdout only): the tests with a full card; the others
+    get `DESCRIPTIVE_PATHS` and no noise line, and an indicator that cannot be simulated is
+    named in `skipped` instead of stopping the run, which has been opened by then."""
     plans: dict[str, sm.FeaturePlan] = {}
     tests: list[SimTest] = []
-    samples = study_samples(common)
+    skipped: dict[str, str] = {}
+    samples = study_samples(common, window)
     for ind, p in sorted(prepared.items()):
-        if not isinstance(p, scs.Prepared) or p.spec.tier == "N" or not sm.needs_simulation(p.spec):
+        if not isinstance(p, scs.Prepared) or p.spec.tier == "N":
+            continue
+        if full is not None and (why := sm.no_paths(p.spec)) is not None:
+            skipped[ind] = why
+            continue
+        if not sm.needs_simulation(p.spec):
             continue
         if p.value is None:
             raise DataError(f"{ind}: prepared without its weekly value")
@@ -121,11 +140,20 @@ def build_study(
         ]
         if not scores:
             continue
-        plans[ind] = sm.plan_feature(con, p.spec, p.value, window)
+        try:
+            plans[ind] = sm.plan_feature(con, p.spec, p.value, window)
+        except DataError as exc:
+            if full is None:
+                raise
+            skipped[ind] = str(exc)
+            continue
         spx_only = not any(sm.reads_industries(k) for k in plans[ind].keys)
-        tests += [SimTest(ind, s, sign, paths_by_tier[p.spec.tier], spx_only) for s, sign in scores]
+        for s, sign in scores:
+            whole = full is None or (ind, s) in full
+            n = paths_by_tier[p.spec.tier] if whole else DESCRIPTIVE_PATHS
+            tests.append(SimTest(ind, s, sign, n, spx_only, whole))
     return Study(sm.load_market(con, window), plans, tuple(tests), sm.training_weeks(window),
-                 samples, noise_paths, seed)  # fmt: skip
+                 samples, noise_paths, seed, skipped)  # fmt: skip
 
 
 def _path_aucs(x: Floats, y: Floats, samples: Mapping[str, Bools]) -> Floats:
@@ -166,7 +194,7 @@ def run_paths(study: Study, kind: sm.Kind, start: int, stop: int) -> Chunk:
             x = f.tested if test.sign == 1 else 100.0 - f.tested
             y = labels[test.score]
             out[i - start, t] = _path_aucs(x, y, study.samples)
-            if kind == "bootstrap" and i < study.noise_paths:
+            if kind == "bootstrap" and i < study.noise_paths and test.noise:
                 spec = plans[test.indicator].spec
                 calm = near if test.score in ("correction_risk", "bear_risk") else near | True
                 flag = scs.flag_from(spec, test.sign, pd.Series(f.value), pd.Series(f.pct))

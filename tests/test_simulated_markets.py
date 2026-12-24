@@ -209,8 +209,10 @@ def test_filled_days_follow_the_market_of_the_day_drawn() -> None:
     panel.iloc[0] = 0.0  # starts on day one, so nothing is masked again
     zero = np.zeros(n)
     r = sm.RealMarket(
-        days=days, first=0, pool=n, close=np.ones(n), open_=np.ones(n), volume_first=1.0,
-        nasdaq_days=days, nasdaq_first=1.0, r_spx=zero, r_ndx=zero, r_open=zero, r_volume=zero,
+        days=days, first=0, pool=n, close=np.ones(n), open_=np.ones(n),
+        volume_before=pd.Series(dtype="float64"), volume_first=1.0,
+        nasdaq_before=pd.Series(dtype="float64"), nasdaq_days=days, nasdaq_first=1.0,
+        r_spx=zero, r_ndx=zero, r_open=zero, r_volume=zero,
         r_ind=ind, r_mkt=excess, r_rf=rf, panel=panel, factors=pd.DataFrame(
             {sm.MKT: excess, sm.RF: rf}, index=days),
         month_mean=pd.Series(dtype="float64"), month_last=pd.Series(dtype="float64"),
@@ -756,7 +758,7 @@ def test_only_price_based_tests_with_enough_events_are_simulated(
     }  # fmt: skip
     # SMALL has no 1970-1989 weeks: take the whole window as discovery.
     study_samples = sr.study_samples
-    sr.study_samples = lambda _: {DISCOVERY: np.ones(n, dtype=bool)}  # type: ignore[assignment]
+    sr.study_samples = lambda *_: {DISCOVERY: np.ones(n, dtype=bool)}
     try:
         study = sr.build_study(store, ready, common, {"A": 10}, 2, 1, SMALL)
     finally:

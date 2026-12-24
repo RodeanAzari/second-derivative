@@ -4,7 +4,9 @@ label (repair 2, spec/decisions.md 2026-12-23).
 A path keeps the real data to 1949 and redraws 1950 onwards on the real S&P 500 calendar: whole
 days (S&P 500, Nasdaq, volume, industries, factors) in blocks of 21 days on average, drawn from
 1950-1999 only. The project's own transforms and label functions then run on the path, so an
-AUC on it shows what the indicator scores when returns cannot be predicted.
+AUC on it shows what the indicator scores when returns cannot be predicted. On a holdout window
+(2026-12-24) the real data run to its first scored year and the days from there are redrawn from
+the window's own.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -37,7 +39,7 @@ Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
 Kind = Literal["bootstrap", "garch"]
 
-FIRST_DAY = pd.Timestamp("1950-01-01")  # days before this stay real
+FIRST_DAY = pd.Timestamp("1950-01-01")  # days before this stay real in training
 MEAN_BLOCK_DAYS = 21
 # GJR-GARCH(1,1) of the check beside the bootstrap (research prototype, 2026-12-23): shock,
 # extra weight of negative shocks, persistence.
@@ -58,6 +60,7 @@ NOT_SIMULATED = {
     "cay": "the share holdings inside household wealth are not stored",
 }
 VIX = "fred:VIXCLS"
+VIX_OPTIONAL = "vol_touch_prob"  # has its own fallback for the years without the VIX
 PRICE_SCORES = frozenset({"correction_risk", "bear_risk", "bottoming", "rebound"})
 
 
@@ -75,21 +78,41 @@ def needs_simulation(spec: IndicatorSpec) -> bool:
     return any(_is_simulated(series_key(r)) for r in input_refs(spec))
 
 
+def no_paths(spec: IndicatorSpec) -> str | None:
+    """Return why an indicator made from stock or option prices has no simulated markets, None
+    if it has them or needs none."""
+    if spec.id in NOT_SIMULATED:
+        return NOT_SIMULATED[spec.id]
+    options = any(k == VIX or k.startswith("cboe:") for k in map(series_key, input_refs(spec)))
+    if options and spec.id != VIX_OPTIONAL:
+        return "a real option price does not fit a simulated market"
+    return None
+
+
+def first_redrawn(window: Window) -> pd.Timestamp:
+    """Return the day from which `window`'s paths are redrawn."""
+    return pd.Timestamp(window.first_test_year, 1, 1) if window.frozen_fit else FIRST_DAY
+
+
 @dataclass(frozen=True)
 class RealMarket:
     """The real data paths are drawn from. `days`: S&P 500 trading days to the label date;
     `first`: position of the first redrawn day; `pool`: number of days that can be drawn (from
-    `first`, all before 2000). Per drawable day: log returns of the S&P 500 and the Nasdaq (NaN
-    before it exists), log open over the previous close (a day before `OPEN_FROM` has that of the
-    later day with the closest S&P 500 return), log volume change, and percent returns
-    of the industries (NaN where missing), Mkt-RF and RF, French-only days compounded in."""
+    `first` to the window's grid end or the last industry return known). `volume_before`,
+    `nasdaq_before`: the real days before the first redrawn one. Per drawable day: log returns of
+    the S&P 500 and the Nasdaq (NaN before it exists), log open over the previous close (a day
+    before `OPEN_FROM` has that of the later day with the closest S&P 500 return), log volume
+    change, and percent returns of the industries (NaN where missing), Mkt-RF and RF, French-only
+    days compounded in."""
 
     days: pd.DatetimeIndex
     first: int
     pool: int
     close: Floats
     open_: Floats
+    volume_before: pd.Series
     volume_first: float
+    nasdaq_before: pd.Series
     nasdaq_days: pd.DatetimeIndex
     nasdaq_first: float
     r_spx: Floats
@@ -140,45 +163,55 @@ def _real_opens(r_open: Floats, r_spx: Floats, real: NDArray[np.bool_]) -> Float
     return np.where(real, r_open, r_open[days[nearest]])
 
 
-def load_market(con: duckdb.DuckDBPyConnection, window: Window = TRAINING) -> RealMarket:
+def load_market(
+    con: duckdb.DuckDBPyConnection, window: Window = TRAINING, french_as_of: date | None = None
+) -> RealMarket:
     """Return the real data for paths over `window` (features to its grid end, labels to its
-    label date). Only days before the window's grid end are ever drawn."""
+    label date). Only days before the window's grid end are ever drawn. `french_as_of`: the
+    industry and market returns are those known on this date (default: the label date)."""
     end = window.grid_end
+    known = french_as_of or window.label_as_of
     label_spx = _series(con, "yahoo:^GSPC:close", window.label_as_of)
     days = pd.DatetimeIndex(label_spx.index)
-    first = int(days.searchsorted(FIRST_DAY))
-    pool = int(days.searchsorted(pd.Timestamp(end), side="right")) - first
-    drawable = days[first : first + pool]
+    first = int(days.searchsorted(first_redrawn(window)))
     close = _series(con, "yahoo:^GSPC:close", end).to_numpy(dtype="float64")
-    open_ = _series(con, "yahoo:^GSPC:open", end).reindex(days[: first + pool]).to_numpy()
-    volume = _series(con, "yahoo:^GSPC:volume", end).reindex(drawable).to_numpy(dtype="float64")
-    ndx = _series(con, "yahoo:^IXIC:close", end)
-    prev = close[first - 1 : first - 1 + pool]
-    steps = np.r_[np.nan, np.diff(np.log(ndx.to_numpy(dtype="float64")))]
-    r_ndx = pd.Series(steps, index=ndx.index).reindex(drawable).to_numpy(dtype="float64")
     # French files come out about 75 days late: read them on the label date, or the last days of
     # the pool would have no industries. Only days to the grid end are kept.
-    panel = load_input(con, SeriesRef(provider="french", series=PANEL_KEY[7:]), window.label_as_of)
+    panel = load_input(con, SeriesRef(provider="french", series=PANEL_KEY[7:]), known)
     if not isinstance(panel, pd.DataFrame):
         raise DataError("the industry panel is not a panel")
     panel = panel.loc[: pd.Timestamp(end)]
-    factors = pd.DataFrame({k: _series(con, k, window.label_as_of) for k in (MKT, RF)})
+    factors = pd.DataFrame({k: _series(con, k, known) for k in (MKT, RF)})
     factors = factors.loc[: pd.Timestamp(end)]
+    last = min(pd.Timestamp(end), panel.index[-1], factors.index[-1])
+    pool = int(days.searchsorted(last, side="right")) - first
+    if pool < 1:
+        raise DataError(f"no industry return from {first_redrawn(window):%Y-%m-%d} is known")
+    drawable = days[first : first + pool]
     since = drawable[0]
+    prev = close[first - 1 : first - 1 + pool]
+    open_ = _series(con, "yahoo:^GSPC:open", end).reindex(days[: first + pool]).to_numpy()
+    volumes = _series(con, "yahoo:^GSPC:volume", end)
+    volume = volumes.reindex(drawable).to_numpy(dtype="float64")
+    ndx = _series(con, "yahoo:^IXIC:close", end)
+    steps = np.r_[np.nan, np.diff(np.log(ndx.to_numpy(dtype="float64")))]
+    r_ndx = pd.Series(steps, index=ndx.index).reindex(drawable).to_numpy(dtype="float64")
+    nasdaq_days = days[(days >= ndx.index[0]) & (days >= since)]
     if np.isnan(volume).any() or np.isnan(open_[first:]).any():
-        raise DataError("an S&P 500 day from 1950 has no open or volume")
+        raise DataError("an S&P 500 day that can be drawn has no open or volume")
     fac = _onto_days(factors[factors.index >= since], drawable)
     if np.isnan(fac).any():
         raise DataError("a day that can be drawn has no market return")
-    spx = pd.Series(close, index=days[: first + pool])
-    r_spx = np.log(close[first:] / prev)
+    spx = pd.Series(close, index=days[: len(close)])
+    r_spx = np.log(close[first : first + pool] / prev)
     r_open = _real_opens(
         np.log(open_[first:] / prev), r_spx, np.asarray(drawable >= OPEN_FROM, dtype=bool)
     )
     return RealMarket(
         days=days, first=first, pool=pool, close=close, open_=np.asarray(open_, dtype="float64"),
-        volume_first=float(volume[0]),
-        nasdaq_days=days[days >= ndx.index[0]], nasdaq_first=float(ndx.iloc[0]),
+        volume_before=volumes[volumes.index < since], volume_first=float(volume[0]),
+        nasdaq_before=ndx[ndx.index < since], nasdaq_days=nasdaq_days,
+        nasdaq_first=float(ndx.iloc[0]),
         r_spx=r_spx, r_ndx=r_ndx, r_open=r_open,
         r_volume=np.r_[0.0, np.diff(np.log(volume))],
         r_ind=_onto_days(panel[panel.index >= since], drawable), r_mkt=fac[:, 0], r_rf=fac[:, 1],
@@ -276,14 +309,24 @@ def build_path(real: RealMarket, drawn: Ints, r: Floats, rng: np.random.Generato
     extra[lost] = gap[rng.choice(known, int(lost.sum()))]
     m = len(real.nasdaq_days)
     steps = (r + extra)[len(r) - m :]
-    steps[0] = 0.0
-    nasdaq = real.nasdaq_first * np.exp(np.cumsum(steps))
+    start = real.nasdaq_first
+    if len(real.nasdaq_before):
+        start = float(real.nasdaq_before.iloc[-1])
+    else:
+        steps[0] = 0.0  # its first day has a close and no return
+    nasdaq = start * np.exp(np.cumsum(steps))
     days = real.days
     return MarketPath(
-        real, pd.Series(close, index=days), pd.Series(nasdaq, index=real.nasdaq_days),
-        pd.Series(open_, index=days), pd.Series(volume, index=days[k:]), drawn,
+        real, pd.Series(close, index=days),
+        _joined(real.nasdaq_before, pd.Series(nasdaq, index=real.nasdaq_days)),
+        pd.Series(open_, index=days),
+        _joined(real.volume_before, pd.Series(volume, index=days[k:])), drawn,
         int(rng.integers(0, 2**63)),
     )  # fmt: skip
+
+
+def _joined(before: pd.Series, after: pd.Series) -> pd.Series:
+    return pd.concat([before, after]) if len(before) else after
 
 
 def industry_draws(path: MarketPath) -> tuple[Floats, Ints]:
@@ -313,13 +356,13 @@ def industry_draws(path: MarketPath) -> tuple[Floats, Ints]:
 
 
 def industries(path: MarketPath) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return the path's industry returns and (Mkt-RF, RF), percent: real before 1950, drawn
-    after (`industry_draws`)."""
+    """Return the path's industry returns and (Mkt-RF, RF), percent: real before the first
+    redrawn day, drawn after (`industry_draws`)."""
     return french_frames(path, industry_draws(path)[0])
 
 
 def french_frames(path: MarketPath, out: Floats) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return the industry returns `out` of the redrawn days after the real ones before 1950,
+    """Return the industry returns `out` of the redrawn days after the real ones before them,
     and (Mkt-RF, RF), percent."""
     real = path.real
     days = real.days[real.first : real.first + real.pool]
@@ -376,14 +419,18 @@ class FeaturePlan:
 
 
 def _lag_days(con: duckdb.DuckDBPyConnection, ref: SeriesRef, last: date) -> int:
-    lags: set[int] = set()
+    """Return the days from a period to its first publication: one delay for every period of an
+    input that paths redraw, the most common one for an input that stays real."""
+    lags: list[pd.Series] = []
     for sid in ft._store_ids(con, ref):
         frame = asof(con, sid, last)
-        usable = ft._counts_from(frame["available_at"])
-        lags |= set((usable - pd.DatetimeIndex(frame.index)).dt.days.unique().tolist())
-    if len(lags) != 1:
-        raise DataError(f"{series_key(ref)}: published after different delays {sorted(lags)[:5]}")
-    return lags.pop()
+        usable = ft._counts_from(frame["first_available_at"])
+        lags.append((usable - pd.DatetimeIndex(frame.index)).dt.days)
+    counts = pd.concat(lags).value_counts()
+    if len(counts) != 1 and _is_simulated(series_key(ref)):
+        seen = sorted(counts.index)[:5]
+        raise DataError(f"{series_key(ref)}: published after different delays {seen}")
+    return int(counts.index[0])
 
 
 ADDITIVE_LATE = "stock_bond_gap"  # price part minus bond part: a late yield moves the bond part

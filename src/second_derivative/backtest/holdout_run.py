@@ -32,6 +32,9 @@ from second_derivative.backtest import scores_report as sr
 from second_derivative.backtest import sector_gate as sg
 from second_derivative.backtest import sector_scorecards as sec
 from second_derivative.backtest import sector_scores_report as ssr
+from second_derivative.backtest import simulated as sm
+from second_derivative.backtest import simulated_run as sim_run
+from second_derivative.backtest import simulated_sector_run as sim_sec
 from second_derivative.backtest.controls import drawdown_from_high
 from second_derivative.backtest.events_v1_report import grid_of
 from second_derivative.backtest.scorecards import score_labels
@@ -599,6 +602,7 @@ class Scorecards:
     frame: pd.DataFrame
     surrogates_by_tier: dict[str, int]
     boot_reps: int
+    descriptive_paths: int = sim_run.DESCRIPTIVE_PATHS
 
 
 def scorecards(
@@ -630,8 +634,16 @@ def scorecards(
     settings, by_tier = scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, seed, by_tier)
+    con = connect(db)
+    try:
+        study = sim_run.build_study(con, prepared, common, by_tier, settings.noise_reps, seed,
+                                    window, {k for k, v in hurdles.items() if v})  # fmt: skip
+    finally:
+        con.close()
+    nulls = sim_run.run_study(study, workers, garch_paths=0)
+    no_paths = {(i, s): why for i, why in study.skipped.items() for s in sm.PRICE_SCORES}
     jobs, idle = scs.holdout_jobs(prepared, specs, common, settings, seed, by_tier, controls,
-                                  hurdles)  # fmt: skip
+                                  hurdles, nulls, no_paths)  # fmt: skip
     run = partial(scs.run_holdout_job, first_test_year=window.first_test_year)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         cards = list(pool.map(run, jobs, chunksize=1))
@@ -691,10 +703,15 @@ def scorecards_report(
         "block and episode bootstrap draws; seed "
         f"{seed}; training hurdles from {hurdles_from}.",
         "",
+        "- Simulated markets (spec/decisions.md 2026-12-24): real data to "
+        f"{w.first_test_year - 1}, then days redrawn from the window; as many paths as "
+        f"surrogates for a full card, {sc_.descriptive_paths} for the others.",
+        "",
         f"Design: `spec/decisions.md` {design}. Full card (Accuracy Score, noise "
         "line, LOEO, grade with the holdout Monte Carlo p) for the tests that passed their "
         "tier hurdle in training; every other test is capped at 20 by §10c.7 gate 2 and shows "
-        "the descriptive part only.",
+        "the descriptive part only. p is the larger of the surrogate p and, for an indicator made "
+        "from the same prices as its label, the p against simulated markets (`p sim.`).",
         "",
         "## Result",
         "",
@@ -706,17 +723,18 @@ def scorecards_report(
         "",
         "## Full cards",
         "",
-        "| Indicator | Score | Events | AUC (interval) | p | AUC10 | BSS10 | J10 | S | R "
+        "| Indicator | Score | Events | AUC (interval) | p | p sim. | AUC10 | BSS10 | J10 | S | R "
         "| Noise line | LOEO | Accuracy | Grade | Gates |",
-        "|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|",
+        "|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|",
     ]
     for r in full.itertuples(index=False):
         lo = "rests on one episode" if r.rests_on_one_episode else ("survives" if r.loeo_run
                                                                      else "not run")  # fmt: skip
         lines.append(
             f"| `{r.indicator}` | {r.score} | {r.n_events} | {_num(r.auc)} ({_num(r.auc_lo)} - "
-            f"{_num(r.auc_hi)}) | {_num_p(r.p)} | {_num(r.auc10)} | {_num(r.bss10, '+.3f')} "
-            f"| {_num(r.j10, '+.3f')} | {_num(r.stability, '.2f')} | {_num(r.replication, '.0f')} "
+            f"{_num(r.auc_hi)}) | {_num_p(r.p)} | {_num_p(r.p_sim)} | {_num(r.auc10)} "
+            f"| {_num(r.bss10, '+.3f')} | {_num(r.j10, '+.3f')} | {_num(r.stability, '.2f')} "
+            f"| {_num(r.replication, '.0f')} "
             f"| {_num(r.noise_line, '.1f')} | {lo} | {_num(r.accuracy, '.1f')} | {r.grade} "
             f"| {r.gates} |"
         )
@@ -724,15 +742,32 @@ def scorecards_report(
         "",
         "## Descriptive part (capped by training)",
         "",
-        "| Indicator | Score | Events | AUC (interval) | p | BSS | Hit rate | False alarms |",
-        "|---|---|---:|---|---:|---:|---:|---:|",
+        "| Indicator | Score | Events | AUC (interval) | p | p sim. | BSS | Hit rate "
+        "| False alarms |",
+        "|---|---|---:|---|---:|---:|---:|---:|---:|",
     ]
     for r in tested[~tested["full"].astype(bool)].itertuples(index=False):
         lines.append(
             f"| `{r.indicator}` | {r.score} | {r.n_events} | {_num(r.auc)} ({_num(r.auc_lo)} - "
-            f"{_num(r.auc_hi)}) | {_num_p(r.p)} | {_num(r.bss, '+.3f')} "
+            f"{_num(r.auc_hi)}) | {_num_p(r.p)} | {_num_p(r.p_sim)} | {_num(r.bss, '+.3f')} "
             f"| {_num(r.hit_rate, '.2f')} | {_num(r.false_alarm, '.2f')} |"
         )
+    lenient = tested[tested["no_paths"] != ""]
+    if len(lenient):
+        lines += [
+            "", "## Price-based without simulated markets", "",
+            "Their p is the surrogate p alone, which is too small for an indicator made from the "
+            "label's own prices.", "",
+        ]  # fmt: skip
+        rows = zip(lenient["indicator"], lenient["score"], lenient["no_paths"], strict=True)
+        lines += [f"- `{i}` ({s}): {why}" for i, s, why in rows]
+    out = tested["sim_left_out"].to_numpy(dtype="int64")
+    if out.any():
+        k = int(np.argmax(out / np.maximum(out + tested["sim_paths"].to_numpy(dtype="int64"), 1)))
+        name, score = str(tested["indicator"].iloc[k]), str(tested["score"].iloc[k])
+        total = int(out[k]) + int(tested["sim_paths"].iloc[k])
+        lines += ["", f"Simulated paths with fewer than {sc.MIN_EVENTS} events are left out: at "
+                  f"most {out[k]} of {total} (`{name}`, {score})."]  # fmt: skip
     idle = f[f["status"] != "tested"]
     if len(idle):
         lines += ["", "## Not scored", ""]
@@ -922,15 +957,22 @@ def sector_scorecards(
     settings = replace(settings, loeo_first_break=True)  # owner, 2026-12-03 (both batches)
     jobs: list[sec.HoldoutPanelJob] = []
     idle: list[sc.HoldoutCard] = []
+    every = {
+        (i, str(score)): sec.build_panel(spec, score, feats, inputs, dates)
+        for i, spec in sector_specs.items()
+        for score in sorted({k for signs in spec.sector_feeds.values() for k in signs})
+    }
+    con = connect(db)
+    try:
+        study = sim_sec.build_study(con, every, sector_specs, tested, thresholds, by_tier, settings,
+                                    seed, window, {k for k, v in hurdles.items() if v})  # fmt: skip
+    finally:
+        con.close()
+    nulls = sim_sec.run_study(study, workers)
     for batch, control_scores in sec.BATCH_CONTROL_SCORES.items():
-        panels = {
-            (i, str(score)): sec.build_panel(spec, score, feats, inputs, dates)
-            for i, spec in sector_specs.items()
-            for score in sorted({k for signs in spec.sector_feeds.values() for k in signs})
-            if sec.in_batch(i, str(score), batch)
-        }
+        panels = {k: p for k, p in every.items() if sec.in_batch(*k, batch)}
         cards, pj = sec.panel_jobs(panels, sector_specs, inputs, dates, settings, by_tier, seed,
-                                   control_scores)  # fmt: skip
+                                   control_scores, nulls)  # fmt: skip
         j, rest = sec.holdout_jobs(cards, pj, hurdles)
         jobs += j
         idle += rest

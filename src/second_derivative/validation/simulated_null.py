@@ -16,7 +16,7 @@ Floats = NDArray[np.float64]
 
 SIZE_LEVEL = 0.05
 SIZE_RANGE = (0.03, 0.07)  # share of held-back paths allowed below SIZE_LEVEL (check 2)
-DISCOVERY = "discovery"
+DISCOVERY = "discovery"  # the sample of the main p; on a holdout window, its scored weeks
 LOEO = "loeo:"  # + the window's name: discovery without that window's weeks
 
 
@@ -60,6 +60,13 @@ class SimulatedNull:
             raise DataError("no simulated path could be scored")
         p = (1 + len(null) - np.searchsorted(null, held, side="left")) / (1 + len(null))
         return float(np.mean(p < SIZE_LEVEL))
+
+    def size_fault(self) -> str:
+        """Return what is wrong if `size` is outside SIZE_RANGE (check 2), else ""."""
+        v = self.size()
+        if SIZE_RANGE[0] <= v <= SIZE_RANGE[1]:
+            return ""
+        return f"simulated p off on held-back paths ({v:.1%})"
 
     def used(self, sample: str) -> int:
         """Return how many paths `sample`'s p rests on."""

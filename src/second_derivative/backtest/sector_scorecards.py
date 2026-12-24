@@ -387,6 +387,7 @@ class HoldoutPanelJob:
     panel: pn.Panel
     settings: sc.Settings
     seed: int
+    sim: pn.PanelNull | None = None  # simulated markets, if the indicator reads their prices
 
 
 def _holdout_card(c: sc.Card, passed: bool) -> sc.HoldoutCard:
@@ -398,10 +399,13 @@ def holdout_jobs(
     idle: Sequence[sc.Card], jobs: Sequence[PanelJob], hurdles: Mapping[tuple[str, str], bool]
 ) -> tuple[list[HoldoutPanelJob], list[sc.HoldoutCard]]:
     """Return `panel_jobs`' jobs and idle cards as holdout ones: a test is measured in full
-    when it passed its tier hurdle in training (`hurdles`), same panel, settings and seed."""
+    when it passed its tier hurdle in training (`hurdles`), same panel, settings, seed and
+    simulated markets."""
     out = [
-        HoldoutPanelJob(_holdout_card(j.card, hurdles.get((j.card.indicator, j.card.score),
-                                                          False)), j.panel, j.settings, j.seed)
+        HoldoutPanelJob(
+            _holdout_card(j.card, hurdles.get((j.card.indicator, j.card.score), False)),
+            j.panel, j.settings, j.seed, j.sim,
+        )
         for j in jobs
     ]  # fmt: skip
     rest = []
@@ -417,7 +421,8 @@ def run_holdout_job(job: HoldoutPanelJob, first_test_year: int) -> sc.HoldoutCar
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     rng = np.random.default_rng(job.seed)
     try:
-        return pn.holdout_panel_card(job.card, job.panel, job.settings, rng, first_test_year)
+        return pn.holdout_panel_card(job.card, job.panel, job.settings, rng, first_test_year,
+                                     job.sim)  # fmt: skip
     except DataError as exc:
         job.card.status = f"could not be scored: {exc}"
         return job.card
