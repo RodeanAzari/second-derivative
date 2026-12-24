@@ -10,9 +10,12 @@ date and each period's value is read from the day it was public. Transforms use 
 observations dated on or before each period (tested), so this gives the same numbers; every
 run also recomputes a sample of weeks through the live path and stops on any difference.
 Indicators with a revised input (ALFRED vintages), or inputs published with different delays,
-always take the live path.
+always take the live path. Where the first revision came after 2000 (a new release of a file
+that never changed before), only the weeks from that release on do.
 """
 
+import bisect
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date
 from typing import Literal
@@ -36,7 +39,12 @@ from second_derivative.store.asof import asof
 
 VERIFY_WEEKS = 8
 _RTOL = 1e-9
+# A series first revised before this is read live on every week; a panel is then refused (three
+# are, `docs/phases/04-freeze-and-holdout.md` open questions).
+LATE_REVISIONS_FROM = date(2000, 1, 1)
 MAX_TIED_SHARE = 0.30  # one value in more of the weeks than this needs a declared resting value
+
+Path = Literal["live", "once", "replay"]
 
 
 @dataclass(frozen=True)
@@ -44,11 +52,12 @@ class WeeklyFeature:
     """`value`: the transformed value known on each grid date. `pct`: where it sits (0-100)
     among every value of the indicator's history known that day (newest counts as half a tie,
     §6), NaN until the history spans `min_history_months`. Both NaN where nothing is known or
-    the main source is stale (§5). `path` says how it was computed."""
+    the main source is stale (§5). `path` says how it was computed (weeks from a revision after
+    2000 on are always live)."""
 
     value: pd.Series
     pct: pd.Series
-    path: Literal["live", "once", "replay"]
+    path: Path
     resting_value: float | None = None
 
     @property
@@ -129,6 +138,26 @@ def revision_free(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, last: dat
     )
 
 
+def late_revision_week(
+    con: duckdb.DuckDBPyConnection, series_ids: Sequence[str], grid: list[date]
+) -> int:
+    """Return the position of the first grid date that sees a revised value of any of the series:
+    before it each period has one value in every as-of view. `len(grid)` if there is none, or if
+    the first revision came before `LATE_REVISIONS_FROM`."""
+    first = con.execute(
+        "SELECT min(available_at) FROM (SELECT available_at, row_number() OVER "
+        "(PARTITION BY series_id, period_date ORDER BY available_at) AS n "
+        "FROM observations WHERE list_contains(?, series_id)) WHERE n = 2",
+        [list(series_ids)],
+    ).fetchone()
+    if first is None or first[0] is None:
+        return len(grid)
+    revised = pd.Timestamp(first[0]).tz_localize("UTC")
+    if revised < pd.Timestamp(asof_cutoff(LATE_REVISIONS_FROM)):
+        return len(grid)
+    return bisect.bisect_left(grid, revised, key=lambda d: pd.Timestamp(asof_cutoff(d)))
+
+
 def computable_once(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, last: date) -> bool:
     """Return True if the indicator can be computed once and read week by week with the same
     result as the live path: no input is revised (`revision_free`), and every value of every
@@ -175,12 +204,15 @@ def _live(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, d: date) -> tuple
 
 
 def _main_fresh(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, d: date) -> bool:
-    """Whether the main source is fresh on `d`; with `source.splice`, before the main series
-    starts, the older series stands in (as in `compute.weekly_values`)."""
+    """Whether the main source is fresh on `d` (a panel: its newest period of any member).
+    With `source.splice`, before the main series starts, the older series stands in (as in
+    `compute.weekly_values`)."""
     main = SeriesRef(provider=spec.source.provider, series=spec.source.series)
     sid = store_series_id(main)
-    if sid is None or sid.endswith(PANEL):
-        raise DataError(f"{spec.id}: the live path needs a single stored main series")
+    if sid is None:
+        raise DataError(f"{spec.id}: source not ingested")
+    if sid.endswith(PANEL):
+        return bool(_fresh_once(con, spec, [d], d)[0])
     frame = asof(con, sid, d)
     if frame.empty and spec.source.splice is not None:
         old = store_series_id(splice_ref(spec.source.splice))
@@ -322,8 +354,6 @@ def _replay_path(
 
 def _expanding_pct(values: np.ndarray) -> np.ndarray:
     """Percentile of each value among all values up to it (newest counts as half a tie)."""
-    import bisect
-
     out = np.empty(len(values))
     seen: list[float] = []
     for i, v in enumerate(values):
@@ -408,7 +438,32 @@ def weekly_feature(
     """Return the indicator's weekly value and expanding percentile (module docstring)."""
     if not grid:
         raise DataError("empty grid")
-    path: Literal["live", "once", "replay"]
+    late = len(grid)
+    if spec.source.splice is None:
+        ids = [sid for r in input_refs(spec) for sid in _store_ids(con, r)]
+        late = late_revision_week(con, ids, grid)
+    path: Path = "live"
+    value, pct = np.empty(0), np.empty(0)
+    if late > 0:
+        value, pct, path = _unrevised_weeks(con, spec, grid[:late], verify_weeks)
+    if late < len(grid):
+        tail = _live_path(con, spec, grid[late:])
+        value, pct = np.r_[value, tail[0]], np.r_[pct, tail[1]]
+    if np.isnan(value).all():
+        raise DataError(f"{spec.id}: no value on any grid date")
+    idx = pd.DatetimeIndex(grid)
+    return WeeklyFeature(
+        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path,
+        spec.resting_value,
+    )  # fmt: skip
+
+
+def _unrevised_weeks(
+    con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, grid: list[date], verify_weeks: int
+) -> tuple[np.ndarray, np.ndarray, Path]:
+    """Return (value, pct, path) by the fastest path that equals the live one on `grid`, which
+    ends before any late revision."""
+    path: Path
     if spec.source.splice is not None:
         # The once and replay paths read the main series' publication times, which a splice
         # lacks before the main series starts: use the live path itself.
@@ -422,13 +477,9 @@ def weekly_feature(
         value, pct = _replay_path(con, spec, grid)
         _verify(con, spec, grid, value, pct, verify_weeks)
         path = "replay"
+    elif (store_series_id(input_refs(spec)[0]) or "").endswith(PANEL):
+        raise DataError(f"{spec.id}: a panel revised before {LATE_REVISIONS_FROM} is not read")
     else:
         value, pct = _live_path(con, spec, grid)
         path = "live"
-    if np.isnan(value).all():
-        raise DataError(f"{spec.id}: no value on any grid date")
-    idx = pd.DatetimeIndex(grid)
-    return WeeklyFeature(
-        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path,
-        spec.resting_value,
-    )  # fmt: skip
+    return value, pct, path

@@ -10,9 +10,10 @@ import pytest
 from second_derivative.backtest import features as ft
 from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
+from second_derivative.indicators.compute import history_as_of
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.indicators.schema import IndicatorSpec
-from second_derivative.store.asof import write_observations
+from second_derivative.store.asof import asof, write_observations
 from second_derivative.store.schema import connect
 from second_derivative.validation.metrics import auc
 
@@ -97,6 +98,71 @@ def test_a_revision_forces_the_live_path(store: duckdb.DuckDBPyConnection) -> No
     grid = _grid()
     assert not ft.computable_once(store, spec, grid[-1])
     assert ft.weekly_feature(store, spec, grid).path == "live"
+
+
+def _industries(revised_on: date | None) -> duckdb.DuckDBPyConnection:
+    """Twelve industries' daily returns, out 75 days late; from `revised_on` a new release holds
+    other values for half of 1999-2001 (as Ken French's of December 2026)."""
+    con = connect(":memory:")
+    rng = np.random.default_rng(3)
+    days = pd.bdate_range("1998-01-01", "2002-06-28")
+    name = "french:49_Industry_Portfolios_daily:I"
+    rows = [_rows(f"{name}{j:02d}", days, rng.normal(0, 1, len(days)), 75) for j in range(12)]
+    if revised_on is not None:
+        again = days[(days.year >= 1999) & (days.year <= 2001)][::2]
+        at = pd.Timestamp(revised_on, tz=UTC) + pd.Timedelta(hours=15)
+        rows += [r.assign(available_at=at, value=rng.normal(0, 3, len(again)))
+                 for r in (_rows(rows[j]["series_id"].iloc[0], again, np.zeros(len(again)), 75)
+                           for j in range(12))]  # fmt: skip
+    stored = datetime(2026, 1, 1, tzinfo=UTC)
+    write_observations(con, pd.concat(rows, ignore_index=True), stored)
+    return con
+
+
+def test_a_panel_revised_after_2000_is_read_as_known_each_week() -> None:
+    """Regression (2026-12-24): the French release of 12 December 2026 revised past returns, and
+    every industry indicator was then refused on any window reaching that date."""
+    spec = load_indicators()["return_dispersion"].model_copy(update={"min_history_months": 12})
+    grid = weekly_grid(date(2002, 3, 1), date(2002, 6, 30))
+    grid += weekly_grid(date(2002, 12, 1), date(2002, 12, 31))  # the last days go stale
+    revised = date(2002, 5, 17)  # a Friday, so that week's own grid date already sees it
+    con = _industries(revised)
+    f = ft.weekly_feature(con, spec, grid)
+    before = np.array([d < revised for d in grid])
+    assert f.path == "once"
+    # The definition: the whole history recomputed on each date from what was public.
+    for i, d in enumerate(grid):
+        frame = asof(con, "french:49_Industry_Portfolios_daily:I00", d)
+        newest = ft._utc([frame["first_available_at"].iloc[-1]])[0].date()
+        want = (np.nan, np.nan)
+        if (d - newest).days <= spec.max_staleness_days:
+            h = history_as_of(con, spec, d)
+            want = (h.iloc[-1], ft._pct_of_last(h))
+        np.testing.assert_allclose((f.value.iloc[i], f.pct.iloc[i]), want, rtol=1e-9)
+    assert np.isnan(f.value.iloc[-1])  # stale at the end, also on the live weeks
+    assert (f.value.notna().to_numpy() & ~before).sum() > 5
+    # The new release changes no week before it, and some after.
+    old = ft.weekly_feature(_industries(None), spec, grid)
+    np.testing.assert_array_equal(f.pct[before], old.pct[before])
+    assert not np.allclose(f.pct[~before], old.pct[~before], equal_nan=True)
+
+
+def test_only_a_week_that_can_see_the_revision_is_read_live() -> None:
+    con = _industries(date(2002, 5, 17))
+    ids = [f"french:49_Industry_Portfolios_daily:I{j:02d}" for j in range(12)]
+    grid = [date(2002, 5, 10), date(2002, 5, 16), date(2002, 5, 17), date(2002, 5, 24)]
+    assert ft.late_revision_week(con, ids, grid) == 2
+    assert ft.late_revision_week(con, ids, grid[:2]) == 2  # none of them
+    assert ft.late_revision_week(con, ids, grid[2:]) == 0  # all of them
+    assert ft.late_revision_week(_industries(None), ids, grid) == 4
+
+
+def test_a_panel_revised_before_2000_is_still_refused() -> None:
+    # Whether to test the three such panels is the owner's open question (phase 4).
+    spec = load_indicators()["return_dispersion"].model_copy(update={"min_history_months": 12})
+    con = _industries(date(1999, 12, 17))
+    with pytest.raises(DataError, match="revised before 2000"):
+        ft.weekly_feature(con, spec, weekly_grid(date(2001, 6, 1), date(2001, 7, 31)))
 
 
 def test_verification_stops_on_a_difference(

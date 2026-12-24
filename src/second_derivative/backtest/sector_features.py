@@ -11,11 +11,11 @@ with another source (published with a different delay), or whose transform is no
 period (the once path then fails its check), are replayed: inputs built once, the transform
 reapplied on each date to the periods public by then;
 indicators that do not read the sector provider are the market code path
-(`features.weekly_feature`).
+(`features.weekly_feature`). Weeks from the first revised release of the French files on (the
+first came in December 2026) are read through the live path itself.
 """
 
 from datetime import date
-from typing import Literal
 
 import duckdb
 import numpy as np
@@ -191,8 +191,42 @@ def sector_feature(
     sector_refs = [r.provider == "sector" for r in input_refs(spec)]
     if not any(sector_refs):
         return ft.weekly_feature(con, spec, grid, verify_weeks)
-    path: Literal["once", "replay"] = "replay"
-    if all(sector_refs):
+    late = ft.late_revision_week(con, _all_ids(con, spec), grid)
+    path: ft.Path = "live"
+    value, pct = np.empty(0), np.empty(0)
+    if late > 0:
+        value, pct, path = _unrevised_weeks(con, spec, cfg, grid[:late], verify_weeks)
+    if late < len(grid):
+        tail = np.array([_live_one(con, spec, cfg, d) for d in grid[late:]])
+        value, pct = np.r_[value, tail[:, 0]], np.r_[pct, tail[:, 1]]
+    if np.isnan(value).all():
+        raise DataError(f"{spec.id} ({cfg.id}): no value on any grid date")
+    idx = pd.DatetimeIndex(grid)
+    return ft.WeeklyFeature(
+        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path
+    )
+
+
+def _all_ids(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec) -> list[str]:
+    """Return every stored series the indicator can read: all the French files for the `sector`
+    provider (a revision in one it does not read only makes more weeks live)."""
+    ids = [i for r in input_refs(spec) if r.provider != "sector" for i in ft._store_ids(con, r)]
+    rows = con.execute(
+        "SELECT DISTINCT series_id FROM observations WHERE starts_with(series_id, 'french:')"
+    ).fetchall()
+    return ids + sorted(r[0] for r in rows)
+
+
+def _unrevised_weeks(
+    con: duckdb.DuckDBPyConnection,
+    spec: IndicatorSpec,
+    cfg: SectorConfig,
+    grid: list[date],
+    verify_weeks: int,
+) -> tuple[np.ndarray, np.ndarray, ft.Path]:
+    """Return (value, pct, path) on `grid`, which ends before any late revision."""
+    path: ft.Path = "replay"
+    if all(r.provider == "sector" for r in input_refs(spec)):
         value, pct = _once_path(con, spec, cfg, grid)
         try:
             _verify(con, spec, cfg, grid, value, pct, verify_weeks)
@@ -202,9 +236,4 @@ def sector_feature(
     if path == "replay":
         value, pct = _replay_path(con, spec, cfg, grid)
         _verify(con, spec, cfg, grid, value, pct, verify_weeks)
-    if np.isnan(value).all():
-        raise DataError(f"{spec.id} ({cfg.id}): no value on any grid date")
-    idx = pd.DatetimeIndex(grid)
-    return ft.WeeklyFeature(
-        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path
-    )
+    return value, pct, path
