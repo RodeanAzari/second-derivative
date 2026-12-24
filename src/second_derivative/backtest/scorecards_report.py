@@ -225,6 +225,22 @@ def build_report(
     return "\n".join(lines) + "\n"
 
 
+def simulated_table(sim: pd.DataFrame, garch: bool) -> list[str]:
+    """Return the rows of the tests in `sim`, all with a simulated p, with or without the
+    GARCH column."""
+    lines = ["| Indicator | Score | AUC disc. | Surrogate p | Simulated p | Used for the hurdle "
+             "| Paths | Left out | Size |" + (" GARCH p |" if garch else ""),
+             "|" + "---|" * (10 if garch else 9)]  # fmt: skip
+    for _, r in sim.sort_values(["indicator", "score"]).iterrows():
+        left = r.sim_left_out / (r.sim_paths + r.sim_left_out)
+        lines.append(
+            f"| {r.indicator} | {SCORE_NAMES[r.score]} | {_f(r.auc_disc)} | {_p(r.p_disc_us)} | "
+            f"{_p(r.p_sim)} | {_p(r.p_hurdle)} | {int(r.sim_paths)} | {left:.1%} | "
+            f"{r.sim_size:.1%} |" + (f" {_p(r.p_sim_garch)} |" if garch else "")
+        )
+    return lines
+
+
 def simulated_section(tested: pd.DataFrame) -> list[str]:
     """Return the table of the tests also run on simulated markets (repair 2)."""
     sim = tested[tested.p_sim.notna()]
@@ -237,17 +253,8 @@ def simulated_section(tested: pd.DataFrame) -> list[str]:
              "/ (1 + paths). Left out = paths with fewer than 3 discovery events. Size = share of "
              "the second half of the paths with p < 0.05 against the first half (must be 3-7%). "
              "GARCH p = against 2,000 GJR-GARCH paths, shown for comparison and never used.",
-             "",
-             "| Indicator | Score | AUC disc. | Surrogate p | Simulated p | Used for the hurdle "
-             "| Paths | Left out | Size | GARCH p |",
-             "|" + "---|" * 10]  # fmt: skip
-    for _, r in sim.sort_values(["indicator", "score"]).iterrows():
-        left = r.sim_left_out / (r.sim_paths + r.sim_left_out)
-        lines.append(
-            f"| {r.indicator} | {SCORE_NAMES[r.score]} | {_f(r.auc_disc)} | {_p(r.p_disc_us)} | "
-            f"{_p(r.p_sim)} | {_p(r.p_hurdle)} | {int(r.sim_paths)} | {left:.1%} | "
-            f"{r.sim_size:.1%} | {_p(r.p_sim_garch)} |"
-        )
+             ""]  # fmt: skip
+    lines += simulated_table(sim, garch=True)
     why = "; ".join(f"`{k}` ({v})" for k, v in NOT_SIMULATED.items())
     lines += ["", f"Made from stock prices but not simulated, so judged on the surrogate p: {why}. "
               "The run stops if one of them passes its hurdle."]  # fmt: skip

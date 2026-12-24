@@ -14,6 +14,7 @@ from second_derivative.backtest.scorecards_report import (
     _score,
     _surrogate_text,
     controls_section,
+    simulated_table,
 )
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.sectors.registry import SectorConfig
@@ -31,6 +32,26 @@ PATHS = ("once", "replay", "live")
 
 def _short(name: str) -> str:
     return name.removeprefix("sg__")
+
+
+def simulated_section(tested: pd.DataFrame) -> list[str]:
+    """Return the table of the tests also run on simulated markets (repair 2)."""
+    sim = tested[tested.p_sim.notna()]
+    if sim.empty:
+        return []
+    return ["", "## Simulated markets", "",
+            "For indicators built from the industry files the labels come from. Paths redraw the "
+            "49 industries and the market from 1950 in blocks of whole days (21 on average); firm "
+            "size, book-to-market, dividend yields and gold move with the path's prices, firm "
+            "counts, book equity and dividends in dollars stay real. So an indicator and its label "
+            "stay linked through prices while returns cannot be forecast. Simulated p = (1 + paths "
+            "with an AUC at least as high) / (1 + paths). Left out = paths with fewer than 3 "
+            "discovery events. Size = share of the second half of the paths with p < 0.05 against "
+            "the first half (must be 3-7%). Hurdle, replication and leave-one-episode-out use the "
+            "larger of the surrogate and the simulated p (before 1970 the simulated one covers "
+            "1950-1969 only), and the noise line comes from simulated markets. Every other sector "
+            "indicator holds no stock price and keeps the surrogate p alone.",
+            "", *simulated_table(sim, garch=False)]  # fmt: skip
 
 
 def build_report(
@@ -183,6 +204,7 @@ def build_report(
             cells = [_f(r.market_aucs.get(c, float("nan"))) for c in codes]
             lines.append(f"| {_short(r.indicator)} | {SCORE_NAMES[r.score]} | "
                          + " | ".join(cells) + " |")  # fmt: skip
+    lines += simulated_section(tested)
     nt = frame[frame.status != "tested"]
     if not nt.empty:
         lines += ["", "## Not tested", "", "| Indicator | Score | Why |", "|---|---|---|"]
