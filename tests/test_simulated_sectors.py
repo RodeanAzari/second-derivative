@@ -3,6 +3,7 @@ spec/decisions.md 2026-12-24): what a path does to the industry files, that an i
 path reads exactly as the pipeline would read that market, the runner, and how the counted p enters
 a sector scorecard. All data are made up."""
 
+import argparse
 import os
 import pickle
 import subprocess
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from second_derivative import cli
 from second_derivative.backtest import sector_scorecards as ss
 from second_derivative.backtest import simulated as sm
 from second_derivative.backtest import simulated_run as mr
@@ -28,11 +30,13 @@ from second_derivative.backtest.sector_scorecards_report import simulated_sectio
 from second_derivative.backtest.window import Window
 from second_derivative.conventions.calendar import asof_cutoff, trading_days
 from second_derivative.errors import DataError
+from second_derivative.indicators import registry
 from second_derivative.indicators.compute import input_refs
 from second_derivative.indicators.custom import bsadf_stats
 from second_derivative.indicators.registry import SECTOR, load_indicators, series_key
 from second_derivative.indicators.schema import IndicatorSpec, WindowSpec
 from second_derivative.sectors import inputs as si
+from second_derivative.sectors import registry as sector_registry
 from second_derivative.sectors.registry import FRENCH_49, SectorConfig
 from second_derivative.store.asof import write_observations
 from second_derivative.store.schema import connect
@@ -711,3 +715,66 @@ def test_the_report_shows_both_p_values() -> None:
     assert "GARCH" not in text
     assert "| rate |" not in text
     assert simulated_section(pd.DataFrame([vars(other)])) == []
+
+
+# --- The command --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fair", [True, False])
+def test_the_command_checks_the_paths_before_any_card_is_compared(
+    fair: bool, made_up: dict[str, pd.Series], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`sd sector-scorecards` on the made-up market, with stand-ins for the paths and the cards:
+    both batches ask for the same paths in the same folder, each card is handed its own, and a
+    simulated p that is off on held-back paths stops the run before any card."""
+    _write(tmp_path / "second_derivative.duckdb", made_up).close()
+    out = tmp_path / "reports"
+    out.mkdir()
+    monkeypatch.setattr(cli, "SECTOR_SCORECARDS_REPORT", out / "v{batch}.md")
+    monkeypatch.setattr(cli, "SECTOR_SCORECARDS_CSV", out / "v{batch}.csv")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    specs = {i: _spec(i) for i, _ in TESTED}
+    monkeypatch.setattr(registry, "load_indicators", lambda **_: specs)
+    monkeypatch.setattr(sector_registry, "load_sectors", lambda: list(CFGS))
+    monkeypatch.setattr(sector_registry, "load_thresholds", lambda: T_S)
+    monkeypatch.setattr(cli, "git_hash", lambda: "abc123")
+    rng = np.random.default_rng(1)
+    asked: list[tuple[str, Path | None, set[sr.Key]]] = []
+    handed: list[tuple[set[sr.Key], set[sr.Key]]] = []
+
+    def run_study(
+        study: sr.SectorStudy, workers: int, checkpoint: Path | None
+    ) -> dict[sr.Key, pn.PanelNull]:
+        keys = {(t.indicator, t.score) for t in study.tests}
+        asked.append((sr.study_key(study), checkpoint, keys))
+        aucs = rng.normal(0.5, 0.1, 10_000)
+        if not fair:
+            aucs[5_000:] += 0.1
+        return {k: pn.PanelNull(SimulatedNull({DISCOVERY: aucs}), ()) for k in keys}
+
+    def run_all(panels: dict[sr.Key, Any], *args: Any) -> list[sc.Card]:
+        handed.append((set(panels), set(args[-1])))
+        return [sc.Card(i, s, "B", True, "leading", False, status="stand-in") for i, s in panels]
+
+    monkeypatch.setattr(sr, "run_study", run_study)
+    monkeypatch.setattr(ss, "run_all", run_all)
+    for batch in (1, 2):
+        args = argparse.Namespace(batch=batch, workers=2, seed=1)
+        if not fair:
+            with pytest.raises(DataError, match="check 2"):
+                cli._sector_scorecards(args)
+            break
+        assert cli._sector_scorecards(args) == 0
+        assert (out / f"v{batch}.md").exists()
+    if not fair:
+        assert handed == []
+        assert list(out.iterdir()) == []
+        return
+    assert asked[0] == asked[1]
+    assert asked[0][1] == tmp_path / "checkpoints" / "simulated_sectors" / "abc123"
+    first, second = (panels for panels, _ in handed)
+    assert first
+    assert second
+    assert not first & second
+    assert all(keys == asked[0][2] for _, keys in handed)
+    assert asked[0][2] <= first | second

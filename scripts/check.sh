@@ -5,7 +5,7 @@
 # Test files are spread over SHARDS processes; each prints its output only if it fails.
 SHARDS=8
 
-# Tests of 4 s or more in a serial run (measured 2026-12-22). They run in the full suite only.
+# Tests of 4 s or more in a serial run (measured 2026-12-22, simulated sectors 2026-12-24). They run in the full suite only.
 SLOW=(
   tests/test_analog_forecast.py::test_truncating_data_after_the_match_date_changes_nothing
   tests/test_analog_sector.py::test_sector_analogs_do_not_look_ahead
@@ -29,6 +29,10 @@ SLOW=(
   tests/test_sector_indicators.py::test_truncating_data_after_the_as_of_date_changes_nothing
   tests/test_sector_scorecards.py::test_a_shared_signal_passes_and_a_null_does_not
   tests/test_sector_scorecards.py::test_the_weekly_sector_feature_equals_the_live_path_on_every_week
+  tests/test_simulated_sectors.py::test_a_card_takes_the_larger_p_everywhere
+  tests/test_simulated_sectors.py::test_a_path_reads_as_the_pipeline_reads_that_market
+  tests/test_simulated_sectors.py::test_later_days_change_no_earlier_reading
+  tests/test_simulated_sectors.py::test_the_command_checks_the_paths_before_any_card_is_compared
   tests/test_simulation_study.py::test_small_study_holds_size_coverage_and_fdr
   tests/test_validation_montecarlo.py::test_pooled_surrogate_test_holds_its_size_with_a_constant_sample
   tests/test_validation_montecarlo.py::test_positive_controls_pass_and_negative_controls_fail
