@@ -14,6 +14,10 @@ from second_derivative.indicators import custom
 from second_derivative.indicators.transforms import CUSTOM
 
 
+def _trend_last(y: np.ndarray, lam: float) -> float:
+    return float(custom._hp_last_weights(len(y), lam) @ y)
+
+
 def monthly(values: Sequence[float], start: str = "2000-01-01") -> pd.Series:
     return pd.Series(
         values, index=pd.date_range(start, periods=len(values), freq="MS"), dtype=float
@@ -101,10 +105,10 @@ def test_new_customs_are_registered() -> None:
 
 def test_hp_trend_hand_solution_and_properties() -> None:
     # n = 3, lambda = 1, y = (0, 0, 3): (I + D'D) tau = y gives tau_3 = 18/7 (solved by hand).
-    assert custom._hp_trend_last(np.array([0.0, 0.0, 3.0]), 1.0) == pytest.approx(18 / 7)
+    assert _trend_last(np.array([0.0, 0.0, 3.0]), 1.0) == pytest.approx(18 / 7)
     # A straight line has no curvature, so the trend is the line itself, whatever lambda.
     line = np.arange(10.0) * 0.3 + 2.0
-    assert custom._hp_trend_last(line, 5000.0) == pytest.approx(line[-1])
+    assert _trend_last(line, 5000.0) == pytest.approx(line[-1])
     # The trend minimises sum (y - tau)^2 + lambda * sum (second difference of tau)^2.
     rng = np.random.default_rng(7)
     y = rng.normal(size=12)
@@ -112,7 +116,7 @@ def test_hp_trend_hand_solution_and_properties() -> None:
     n = len(y)
     d = np.diff(np.eye(n), 2, axis=0)
     tau = np.linalg.solve(np.eye(n) + lam * d.T @ d, y)
-    assert tau[-1] == pytest.approx(custom._hp_trend_last(y, lam))
+    assert tau[-1] == pytest.approx(_trend_last(y, lam))
 
     def objective(t: np.ndarray) -> float:
         return float(((y - t) ** 2).sum() + lam * ((d @ t) ** 2).sum())
@@ -139,8 +143,8 @@ def test_hp_trend_last_solves_the_filters_equations() -> None:
     y = np.random.default_rng(2).normal(size=30)
     d = np.diff(np.eye(30), 2, axis=0)
     trend = np.linalg.solve(np.eye(30) + 5000.0 * d.T @ d, y)
-    assert custom._hp_trend_last(y, 5000.0) == pytest.approx(trend[-1], rel=1e-9)
-    assert custom._hp_trend_last(y, 1.0) != pytest.approx(trend[-1], rel=1e-3)
+    assert _trend_last(y, 5000.0) == pytest.approx(trend[-1], rel=1e-9)
+    assert _trend_last(y, 1.0) != pytest.approx(trend[-1], rel=1e-3)
 
 
 def test_vol_paradox_hand_values() -> None:
@@ -156,7 +160,7 @@ def test_vol_paradox_hand_values() -> None:
     for j in range(5):
         end = len(chain) - j
         ys = np.array([sigma[d] for d in chain[:end]])
-        trend = custom._hp_trend_last(ys, 5000.0)
+        trend = _trend_last(ys, 5000.0)
         lows.append(max(trend - ys[-1], 0.0))
     assert out.loc[t] == pytest.approx(np.mean(lows))
     assert out.loc[t] > 0.01  # calm years sit well below the slow trend

@@ -7,10 +7,11 @@ with fewer paths use the first ones of those with more.
 
 import hashlib
 import pickle
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypeVar, cast
 
 import duckdb
 import numpy as np
@@ -175,29 +176,54 @@ def run_paths(study: Study, kind: sm.Kind, start: int, stop: int) -> Chunk:
     return Chunk(out, noise)
 
 
-_STUDY: Study | None = None
+S = TypeVar("S")
+J = TypeVar("J", bound=tuple[str | int, ...])
+R = TypeVar("R")
+_STUDY: object = None
 
 
 def _start(blob: bytes) -> None:
-    global _STUDY  # set once per worker: the study is too large to send with each chunk
+    global _STUDY  # set once per worker: the study is too large to send with each job
     _STUDY = pickle.loads(blob)  # noqa: S301  # our own bytes, from the parent process
 
 
-def _work(job: tuple[sm.Kind, int, int, str | None]) -> Chunk:
-    kind, start, stop, folder = job
+def _work(args: tuple[Callable[[S, J], R], J, str | None]) -> R:
+    runner, job, folder = args
     if _STUDY is None:
         raise DataError("worker started without a study")
-    file = None if folder is None else Path(folder) / f"{kind}_{start}_{stop}.pkl"
+    file = None if folder is None else Path(folder) / ("_".join(map(str, job)) + ".pkl")
     if file is not None and file.exists():
-        saved = pickle.loads(file.read_bytes())  # noqa: S301  # written below by this code version
-        if isinstance(saved, Chunk):
-            return saved
-    out = run_paths(_STUDY, kind, start, stop)
+        saved: R = pickle.loads(file.read_bytes())  # noqa: S301  # written below by this code version
+        return saved
+    out = runner(cast(S, _STUDY), job)
     if file is not None:
         part = file.with_suffix(".part")
         part.write_bytes(pickle.dumps(out, protocol=5))
         part.replace(file)
     return out
+
+
+def map_jobs(
+    study: S, jobs: Sequence[J], runner: Callable[[S, J], R], workers: int, folder: Path | None
+) -> list[R]:
+    """Return `runner(study, job)` for each job, in order, from worker processes that each get
+    the study once. With `folder` (one per code version and study) every result is saved there
+    under the job's name and read back instead of run again."""
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+    where = None if folder is None else str(folder)
+    blob = pickle.dumps(study, protocol=5)
+    done: list[R] = []
+    with ProcessPoolExecutor(workers, initializer=_start, initargs=(blob,)) as pool:
+        for k, r in enumerate(pool.map(_work, [(runner, j, where) for j in jobs])):
+            done.append(r)
+            if k % 20 == 0:
+                log.info("simulated_paths", chunk=k + 1, of=len(jobs))
+    return done
+
+
+def _run_chunk(study: Study, job: tuple[sm.Kind, int, int]) -> Chunk:
+    return run_paths(study, *job)
 
 
 def _chunks(n: int) -> list[tuple[int, int]]:
@@ -233,23 +259,13 @@ def run_study(
     finished chunks are saved and reused if the study's inputs are the same."""
     if not study.tests:
         return {}
-    blob = pickle.dumps(study, protocol=5)
-    folder = None
-    if checkpoint is not None:
-        folder = checkpoint / study_key(study)[:16]
-        folder.mkdir(parents=True, exist_ok=True)
-    where = None if folder is None else str(folder)
+    folder = None if checkpoint is None else checkpoint / study_key(study)[:16]
     n = max(t.paths for t in study.tests)
-    jobs: list[tuple[sm.Kind, int, int, str | None]] = [
-        *(("bootstrap", a, b, where) for a, b in _chunks(n)),
-        *(("garch", a, b, where) for a, b in _chunks(garch_paths)),
+    jobs: list[tuple[sm.Kind, int, int]] = [
+        *(("bootstrap", a, b) for a, b in _chunks(n)),
+        *(("garch", a, b) for a, b in _chunks(garch_paths)),
     ]
-    with ProcessPoolExecutor(workers, initializer=_start, initargs=(blob,)) as pool:
-        done = []
-        for k, c in enumerate(pool.map(_work, jobs)):
-            done.append(c)
-            if k % 20 == 0:
-                log.info("simulated_paths", chunk=k + 1, of=len(jobs))
+    done = map_jobs(study, jobs, _run_chunk, workers, folder)
     boot = np.concatenate([c.aucs for c, j in zip(done, jobs, strict=True) if j[0] == "bootstrap"])
     garch = [c.aucs for c, j in zip(done, jobs, strict=True) if j[0] == "garch"]
     names = list(study.samples)

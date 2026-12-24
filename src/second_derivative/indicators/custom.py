@@ -112,11 +112,6 @@ def _hp_last_weights(n: int, lam: float) -> np.ndarray:
     return np.asarray(np.linalg.solve(np.eye(n) + lam * d.T @ d, last))
 
 
-def _hp_trend_last(y: np.ndarray, lam: float) -> float:
-    """Return the last point of the Hodrick-Prescott trend of y (the one-sided filter's value)."""
-    return float(_hp_last_weights(len(y), lam) @ y)
-
-
 def vol_paradox(x: pd.Series, lam: float, years: int, min_years: int) -> pd.Series:
     """Return Danielsson, Valenzuela & Zer's (2018) "low volatility": how far annual volatility
     sat below its trend, averaged over the last `years` annual points (annualised fraction).
@@ -145,18 +140,14 @@ def vol_paradox(x: pd.Series, lam: float, years: int, min_years: int) -> pd.Seri
             break
         chains.append(back)
     chain = np.column_stack(chains)  # column j = position of t - 12j months, or -1
+    past = np.where(chain >= 0, sigma[np.clip(chain, 0, None)], np.nan)  # newest first
+    have = ~np.isnan(past)
+    points = np.where(have.any(axis=1), have.shape[1] - np.argmax(have[:, ::-1], axis=1), 0)
+    usable = (points >= min_years) & (have.sum(axis=1) == points)  # no gap since the oldest
     trend = np.full(len(dates), np.nan)
-    for i in range(len(dates)):
-        pos = chain[i][chain[i] >= 0][::-1]  # oldest first
-        ys = sigma[pos]
-        valid = ~np.isnan(ys)
-        if not valid.any():
-            continue
-        first = int(np.argmax(valid))
-        ys = ys[first:]
-        if np.isnan(ys).any() or len(ys) < min_years:
-            continue
-        trend[i] = _hp_trend_last(ys, lam)
+    for n in np.unique(points[usable]):
+        rows = usable & (points == n)
+        trend[rows] = past[rows, :n][:, ::-1] @ _hp_last_weights(int(n), lam)
     low = np.maximum(trend - sigma, 0.0)
     low[np.isnan(trend) | np.isnan(sigma)] = np.nan
     last = chain[:, :years] if chain.shape[1] >= years else None
