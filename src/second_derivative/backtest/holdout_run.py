@@ -187,6 +187,9 @@ def market_scores_report(
         "(`reports/scores_v1.md`); gate rule: lower log loss than the base rate and volatility "
         f"only, one-sided Diebold-Mariano p < {gr.GATE_P:.2f} each.",
     ]
+    if ms.gate.filled:
+        gaps = ", ".join(f"`{k}` {v}" for k, v in ms.gate.filled.items())
+        lines += ["", f"Weeks on which a baseline had no feature and stated the base rate: {gaps}."]
     for sample in w.samples:
         for target in bl.TARGETS:
             cards = [c for c in ms.gate.cards if c.sample == sample and c.target == target]

@@ -1,6 +1,7 @@
 """`sd holdout-run` and the holdout components (phase 4 steps 2 and 4)."""
 
 import subprocess
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -89,6 +90,13 @@ def test_market_scores_report_shows_the_window_and_its_sample() -> None:
     assert "## Bear Risk, dry run 1975-1999" in text
     assert "training 1970-1999" not in text
     assert "`nfci`" in text
+    assert "stated the base rate" not in text
+    features.loc["1985-01-01":"1985-03-01", "baa_spread_level"] = np.nan
+    study = bl.run_study(features, labels, rng, boot_reps=10, window=DRY_RUN)
+    text = hr.market_scores_report(replace(ms, gate=study), when, "snap", "x")
+    assert (
+        "base rate: `baa_spread_level:correction_risk` 9, `baa_spread_level:bear_risk` 9." in text
+    )
 
 
 def test_decades_cover_the_window_without_overlap() -> None:

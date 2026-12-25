@@ -84,6 +84,7 @@ class Baseline:
     sign: int
     threshold: float | None = None  # for flag_below: flag = value <= threshold
     stated: bool = False  # the feature is itself a probability: also score it as stated
+    gaps: bool = False  # states the base rate on a scored week without its feature
 
 
 BASELINES: tuple[Baseline, ...] = (
@@ -109,6 +110,7 @@ BASELINES: tuple[Baseline, ...] = (
     Baseline(
         "baa_spread_level", "Baa - 10Y spread",
         {"correction_risk": "baa_spread_level", "bear_risk": "baa_spread_level"}, "level", 1,
+        gaps=True,  # FRED published no Baa yield from October 2016 to March 2017
     ),
     Baseline("yield_curve", "Yield curve (10Y - 3M)", {"recession_risk": "curve_10y3m"},
              "level", -1),
@@ -262,6 +264,7 @@ class Study:
     labels: pd.DataFrame
     features: pd.DataFrame
     flags: dict[str, pd.Series] = field(default_factory=dict)
+    filled: dict[str, int] = field(default_factory=dict)  # weeks a baseline stated the base rate
 
 
 def _spells(y: np.ndarray) -> int:
@@ -341,6 +344,8 @@ def run_study(
     probs: dict[str, np.ndarray] = {}
     slope_years: dict[str, str] = {}
     flags: dict[str, pd.Series] = {}
+    filled: dict[str, int] = {}
+    scored = np.asarray(dates.year >= window.first_test_year)
     for target in targets:
         y = labels[target].to_numpy(dtype="float64")
         for b in baselines:
@@ -350,7 +355,13 @@ def run_study(
             raw = features[key] if key else None
             x = model_input(b, raw, n)
             wf = walk_forward(x, y, dates, window)
-            probs[f"{b.id}:{target}"] = wf.prob
+            prob = wf.prob
+            if b.gaps:
+                gap = scored & np.isnan(x) & ~np.isnan(y)
+                prob = np.where(gap, walk_forward(np.zeros(n), y, dates, window).prob, prob)
+                if gap.any():
+                    filled[f"{b.id}:{target}"] = int(gap.sum())
+            probs[f"{b.id}:{target}"] = prob
             if b.form != "constant":
                 slope_years[f"{b.id}:{target}"] = f"{wf.years_with_slope}/{wf.years}"
             if b.stated and raw is not None:
@@ -392,4 +403,4 @@ def run_study(
                 )
                 # Counted on the whole label: a gap in it ends an event.
                 cards.append(replace(card, spells=event_count(y_all, ok)))
-    return Study(cards, p, labels, features, flags)
+    return Study(cards, p, labels, features, flags, filled)
