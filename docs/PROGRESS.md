@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-25 (night)
+# Progress — updated 2026-12-25 (afternoon)
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -33,9 +33,8 @@ margin reads and the gate report are left.
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
-- In flight: `feat/holdout-simulated-markets` (worktree `~/sd-holdout-paths`, item 1) and `feat/holdout-rehearsal`
-  (worktree `~/sd-rehearsal`, stacked on it, item 2). Every report, scorecard and score cache predates the repairs:
-  stale until the regrade.
+- In flight: items 0, 1 (worktree `~/sd-holdout-paths`) and 2 (`~/sd-rehearsal`, stacked on 1) below. Every report,
+  scorecard and score cache predates the repairs: stale until the regrade.
 - Daily job: red from 2026-12-18 to 2026-12-22 because of one EIA file, now replaced (`spec/decisions.md` 2026-12-23).
   The 2026-12-23 and
   2026-12-24 daily runs were green; check the 2026-12-26 weekly one. The live log's first entry is 2026-12-18; it
@@ -45,17 +44,20 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-1. **Repair 2 on the holdout: built and tested; check (c) is running. Start here.** Branch `feat/holdout-simulated-markets`
-   at 037141c: 46 new tests (31 injected bugs, all caught), full suite passes (1,560), and paths equal the pipeline's own
-   reading on the real store, 1975-1999 (`real_market.txt`, `real_sector.txt`; the differences are explained in the PR notes
-   below). **Running detached since 2026-12-25 03:26:** `dry_run.sh` = market scorecards dry run, then the sector
-   simulation alone. State: `dry_exit.txt` ("exit 0" twice when done), logs `dry_scorecards.log`, `dry_sector.log`; report
-   `data/holdout_dry/scorecards.md` (the old ones: `holdout_dry_before_repair2/`). **Don't edit `~/sd-holdout-paths` until
-   both have ended.** Then: read the report (check 2 on the full cards, paths left out, times), PR, merge.
+0. **Speed-up (owner's request, 2026-12-25): first part done,** PR #163 (worktree `~/sd-perf`; numbers in the PR). Weekly
+   features of revised monthly series 7-24x faster, a sector card's surrogate test 2.2x, its skill 1.6x; same results.
+   No whole run is timed. **Next to profile:** the simulated paths (about 10 h of the regrade), with `build.py` then
+   `ppath.py` in `data/checkpoints/perf/` (on a copy of the store). **Needs the owner, as it changes a pre-registered
+   test:** leave-one-out draws new surrogates for every window; reusing one set could save most of its time.
+1. **Repair 2 on the holdout: built and tested; check (c) has finished. Start here.** Branch
+   `feat/holdout-simulated-markets` at 037141c: full suite passes, paths equal the pipeline's own reading on the real
+   store, 1975-1999. The dry run ended 07:18, both parts exit 0 (scorecards 8,054 s,
+   sector simulation 5,883 s); its report `data/holdout_dry/scorecards.md` is **not read yet.** Then: read it (check 2 on
+   the full cards, paths left out, times), PR, merge.
    PR notes: `sum_of_parts` percentile up to 0.42 points off (training approximation); rounding ties under 0.03 points;
    `vol_touch_prob` differs from 1990 because paths have no VIX. All files are in `data/checkpoints/repair2-holdout/`
    (`pt.py N [tests]` splits tests over N processes).
-   In the regrade the training paths run once per code version: about 4 h market, 6 h sector, 14 workers.
+   In the regrade the training paths run once per code version: about 4 h market, 6 h sector, 14 workers (before the speed-up).
 2. **Holdout rehearsal (owner's yes, 2026-12-25): design committed (585fbc3, `spec/decisions.md` on `feat/holdout-rehearsal`),
    no code yet.** `sd holdout-run --rehearse`: real 2000-2026 dates, values made from pre-2000 history run backwards. To
    build: `backtest/rehearsal.py` (scratch store), a store path passed into `cli._holdout_component`, small counts passed to
