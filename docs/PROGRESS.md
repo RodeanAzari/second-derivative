@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-25 (afternoon)
+# Progress — updated 2026-12-25 (evening)
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -30,11 +30,13 @@ margin reads and the gate report are left.
   fix (PR #158) and the fix for revised industry data (branch `fix/revised-panels`, `spec/decisions.md` 2026-12-24).
   `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
-  `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
+  `--basetemp` each, as `scripts/check.sh` does by file. Script: `data/checkpoints/repair2-holdout/pt.py N`. Other
+  projects share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
-- In flight: items 0, 1 (worktree `~/sd-holdout-paths`) and 2 (`~/sd-rehearsal`, stacked on 1) below. Every report,
-  scorecard and score cache predates the repairs: stale until the regrade.
+- Repair 2 on the holdout is merged (PR #165; full suite, 1,568 tests, on 9ae719e), with a fix: four coincident
+  indicators could not have been scored in the opening. The dry run was not repeated after that fix.
+- Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - Daily job: red from 2026-12-18 to 2026-12-22 because of one EIA file, now replaced (`spec/decisions.md` 2026-12-23).
   The 2026-12-23 and
   2026-12-24 daily runs were green; check the 2026-12-26 weekly one. The live log's first entry is 2026-12-18; it
@@ -44,28 +46,21 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Speed-up (owner's request, 2026-12-25): first part done,** PR #163 (worktree `~/sd-perf`; numbers in the PR). Weekly
-   features of revised monthly series 7-24x faster, a sector card's surrogate test 2.2x, its skill 1.6x; same results.
-   No whole run is timed. **Next to profile:** the simulated paths (about 10 h of the regrade), with `build.py` then
-   `ppath.py` in `data/checkpoints/perf/` (on a copy of the store). **Then,
-   before the regrade: leave-one-out reuses one set of surrogates** (owner's yes): first settle the open points in
-   `spec/decisions.md` (2026-12-25).
-1. **Repair 2 on the holdout: built and tested; check (c) has finished. Start here.** Branch
-   `feat/holdout-simulated-markets` at 037141c: full suite passes, paths equal the pipeline's own reading on the real
-   store, 1975-1999. The dry run ended 07:18, both parts exit 0 (scorecards 8,054 s,
-   sector simulation 5,883 s); its report `data/holdout_dry/scorecards.md` is **not read yet.** Then: read it (check 2 on
-   the full cards, paths left out, times), PR, merge.
-   PR notes: `sum_of_parts` percentile up to 0.42 points off (training approximation); rounding ties under 0.03 points;
-   `vol_touch_prob` differs from 1990 because paths have no VIX. All files are in `data/checkpoints/repair2-holdout/`
-   (`pt.py N [tests]` splits tests over N processes).
-   In the regrade the training paths run once per code version: about 4 h market, 6 h sector, 14 workers (before the speed-up).
-2. **Holdout rehearsal (owner's yes, 2026-12-25): design committed (585fbc3, `spec/decisions.md` on `feat/holdout-rehearsal`),
-   no code yet.** `sd holdout-run --rehearse`: real 2000-2026 dates, values made from pre-2000 history run backwards. To
-   build: `backtest/rehearsal.py` (scratch store), a store path passed into `cli._holdout_component`, small counts passed to
-   `holdout_run.scorecards` and `sector_scorecards`, and a wrapper on `heldout_markets.stored_source`. Main test: changing
-   every value from 2000 on in the source store must not change the scratch store. Details the design needs: S&P return on
-   day k = return of the k-th last day, as in the French files (levels start one period back); open, high, low and close
-   share the close's last level. Run it once when built (without `volatility`: stale score cache), again before the tag.
+0. **Rehearsal: two crashes to fix. Start here.** `sd holdout-run --rehearse` is built on `feat/holdout-rehearsal`
+   (fabb13b, `~/sd-rehearsal`; full suite not run on it, no PR yet). Run on copies of the made-up store by
+   `data/holdout_rehearsal/parallel/go.sh name:workers ...` from `~/sd-rehearsal-run` (detached; move it to the new
+   commit); results in `parallel/out/`, one `RESULT` line per log. Portfolio and held-out markets end cleanly.
+   - `scorecards` stops in `simulated.load_market`: the S&P 500 has no volume on 2023-05-24. The missing day is in the
+     real store, so the opening would stop too. Write the rule for such a day in `spec/decisions.md` first.
+   - `market_scores` stops in `baselines.run_study`: `baa_spread_level` has no probability on some weeks. Cause not
+     found yet: find those weeks on the scratch store, and whether made-up values or real dates cause it.
+   - `analogs` and `sectors` were still running: read their logs. A crash hides what comes after it: run all six again
+     on the fixed commit, then the full suite, PR, merge. `volatility` waits for the regrade's score cache.
+1. **Leave-one-out on one set of surrogates:** design, code and tests on `feat/loeo-shared-surrogates` (f7cebec,
+   `~/sd-perf`). **Not to be merged before** the size check (`data/checkpoints/loeo/size.py STORE market 1000 N` and
+   `sector 500 N`, on free cores), the positive controls and the full suite. If one fails, tell the owner.
+2. **Speed-up,** second part: profile the simulated paths (about 10 h of the regrade: 4 h market, 6 h sector, 14
+   workers) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store.
 3. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
