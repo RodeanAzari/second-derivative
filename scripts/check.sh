@@ -5,7 +5,8 @@
 # Test files are spread over SHARDS processes; each prints its output only if it fails.
 SHARDS=8
 
-# Tests of 4 s or more in a serial run (measured 2026-12-22, simulated sectors 2026-12-24). They run in the full suite only.
+# Tests of 4 s or more in a serial run (measured 2026-12-22, simulated sectors 2026-12-24, simulated
+# holdout 2026-12-25). They run in the full suite only.
 SLOW=(
   tests/test_analog_forecast.py::test_truncating_data_after_the_match_date_changes_nothing
   tests/test_analog_sector.py::test_sector_analogs_do_not_look_ahead
@@ -29,6 +30,11 @@ SLOW=(
   tests/test_sector_indicators.py::test_truncating_data_after_the_as_of_date_changes_nothing
   tests/test_sector_scorecards.py::test_a_shared_signal_passes_and_a_null_does_not
   tests/test_sector_scorecards.py::test_the_weekly_sector_feature_equals_the_live_path_on_every_week
+  tests/test_simulated_holdout.py::test_a_full_card_with_unfair_or_missing_paths_gets_no_grade
+  tests/test_simulated_holdout.py::test_a_holdout_card_takes_the_larger_p_everywhere
+  tests/test_simulated_holdout.py::test_a_path_reads_as_the_pipeline_reads_that_market
+  tests/test_simulated_holdout.py::test_full_tests_get_their_tiers_paths_and_the_others_a_thousand
+  tests/test_simulated_holdout_sectors.py
   tests/test_simulated_sectors.py::test_a_card_takes_the_larger_p_everywhere
   tests/test_simulated_sectors.py::test_a_path_reads_as_the_pipeline_reads_that_market
   tests/test_simulated_sectors.py::test_later_days_change_no_earlier_reading
