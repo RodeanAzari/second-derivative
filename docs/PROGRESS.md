@@ -49,13 +49,13 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
 0. **Rehearsal: two crashes to fix. Start here.** `sd holdout-run --rehearse` is built on `feat/holdout-rehearsal`
    (fabb13b, `~/sd-rehearsal`; full suite not run on it, no PR yet). Run on copies of the made-up store by
    `data/holdout_rehearsal/parallel/go.sh name:workers ...` from `~/sd-rehearsal-run` (detached; move it to the new
-   commit); results in `parallel/out/`, one `RESULT` line per log. Portfolio and held-out markets end cleanly.
-   - `scorecards` stops in `simulated.load_market`: the S&P 500 has no volume on 2023-05-24. The missing day is in the
+   commit); results in `parallel/out/`, one `RESULT` line per log. Portfolio, analogs and held-out
+   markets end cleanly; the other three stop (all ended 2026-12-25 16:42).
+   - `scorecards` and `sectors` stop in `simulated.load_market`: the S&P 500 has no volume on 2023-05-24. The missing day is in the
      real store, so the opening would stop too. Write the rule for such a day in `spec/decisions.md` first.
    - `market_scores` stops in `baselines.run_study`: `baa_spread_level` has no probability on some weeks. Cause not
      found yet: find those weeks on the scratch store, and whether made-up values or real dates cause it.
-   - `analogs` and `sectors` were still running: read their logs. A crash hides what comes after it: run all six again
-     on the fixed commit, then the full suite, PR, merge. `volatility` waits for the regrade's score cache.
+   - A crash hides what comes after it: run all six again on the fixed commit (analogs took 97 min, sharing the cores), then the full suite, PR, merge. `volatility` waits for the regrade's score cache.
 1. **Leave-one-out on one set of surrogates:** design, code and tests on `feat/loeo-shared-surrogates` (f7cebec,
    `~/sd-perf`). **Not to be merged before** the size check (`data/checkpoints/loeo/size.py STORE market 1000 N` and
    `sector 500 N`, on free cores), the positive controls and the full suite. If one fails, tell the owner.
