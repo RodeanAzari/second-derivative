@@ -127,6 +127,17 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
 4. After each completed step rewrite PROGRESS.md; it is never a log. Worktree and subagent
    sessions report back instead of writing it.
 
+**Subagents** (the owner wants them used): use them to speed the build when parts are independent, such as
+separate repairs, or a review by someone who did not write the code. Not for small lookups.
+- Give each one a narrow brief: goal, spec section, files, done-when, and the §2 rules that apply.
+  One that edits gets its own worktree and branch; no two edit the same files.
+- They never merge, tag, open the holdout, touch the live store or holdings, or change a frozen
+  threshold or test design. Agree who may run long jobs: they share this machine's cores and memory.
+- **Verify before using their work:** a report is a claim, not evidence. Read the whole diff
+  against the spec, run the tests and checks yourself on their commit, inject a bug to see their
+  tests catch it, and recompute any number you will quote. The PR says what a subagent did and how
+  it was verified.
+
 **End of each phase**
 5. Go through the phase file's done-when list and show the evidence for each item.
 6. `/code-review` and `/simplify`; `/security-review` if `positions/`, `accounts/`, `alerts/`,
