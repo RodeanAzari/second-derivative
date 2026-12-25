@@ -491,3 +491,70 @@ def test_a_months_gold_price_stored_under_the_old_lag_counts_only_after_the_mont
     write_observations(con, frame(row), NOW)
     assert asof(con, "worldbank:gold", date(1980, 2, 10)).empty
     assert asof(con, "worldbank:gold", date(1980, 2, 11))["value"].tolist() == [675.0]
+
+
+# --- rows kept in memory between reads --------------------------------------------------------
+
+
+def test_a_write_is_seen_by_every_open_connection(tmp_path: Path) -> None:
+    con = connect(tmp_path / "s.duckdb")
+    other = con.cursor()
+    write_observations(con, frame(obs("2020-01-01", "2020-02-07", 1.0)), NOW)
+    for c in (con, other):
+        assert asof(c, "fred:TEST", date(2021, 1, 1))["value"].tolist() == [1.0]
+    revised = frame(obs("2020-01-01", "2020-03-07", 2.0), obs("2020-02-01", "2020-03-07", 3.0))
+    write_observations(con, revised, NOW)
+    for c in (con, other):
+        assert asof(c, "fred:TEST", date(2021, 1, 1))["value"].tolist() == [2.0, 3.0]
+        assert asof(c, "fred:TEST", date(2020, 2, 20))["value"].tolist() == [1.0]
+
+
+def test_changing_a_returned_frame_does_not_change_the_next_read() -> None:
+    con = connect(":memory:")
+    write_observations(con, frame(obs("2020-01-01", "2020-02-07", 1.0)), NOW)
+    for _ in range(3):  # the first read and the repeated ones are returned differently
+        out = asof(con, "fred:TEST", date(2021, 1, 1))
+        assert out["value"].tolist() == [1.0]
+        assert out.index.tolist() == [pd.Timestamp("2020-01-01")]
+        out.loc[:, "value"] = 9.0
+        out.index = pd.DatetimeIndex(["1999-01-01"])
+
+
+def test_reads_do_not_depend_on_the_order_of_dates() -> None:
+    con = connect(":memory:")
+    rows = [obs(f"2020-{m:02d}-01", f"2020-{m + 1:02d}-07", float(m)) for m in range(1, 9)]
+    rows.append(obs("2020-01-01", "2020-06-15", 10.0, vintage="2020-06-15"))
+    write_observations(con, frame(*rows), NOW)
+    dates = [date(2020, m, d) for m in range(1, 12) for d in (1, 7, 15)]
+    ahead = [asof(con, "fred:TEST", d) for d in dates]
+    back = [asof(con, "fred:TEST", d) for d in reversed(dates)][::-1]
+    for a, b in zip(ahead, back, strict=True):
+        pd.testing.assert_frame_equal(a, b)
+    known = [asof_module.rows_known(con, "fred:TEST", d) for d in dates]
+    assert known == sorted(known)
+    assert (known[0], known[-1]) == (0, 9)
+
+
+def test_a_proxy_lag_reports_the_real_time_once_the_publication_is_known() -> None:
+    con = connect(":memory:")
+    write_observations(con, frame(obs("2020-01-01", "2020-03-01", 1.0)), NOW)
+    before = asof(con, "fred:TEST", date(2020, 2, 1), proxy_lag_days=1)
+    after = asof(con, "fred:TEST", date(2020, 4, 1), proxy_lag_days=1)
+    proxy = pd.Timestamp("2020-01-02 18:00", tz="America/New_York")
+    assert before["available_at"].tolist() == [proxy]
+    assert after["available_at"].tolist() == [pd.Timestamp("2020-03-01", tz="America/New_York")]
+    assert after["first_available_at"].tolist() == [proxy]
+
+
+def test_a_row_without_a_vintage_does_not_hide_an_earlier_one() -> None:
+    con = connect(":memory:")
+    rows = frame(
+        obs("2020-01-01", "2020-02-07", 1.0, vintage="2020-02-07"),
+        obs("2020-01-01", "2020-03-07", 2.0),
+        obs("2020-02-01", "2020-03-07", 3.0),
+    )
+    write_observations(con, rows, NOW)
+    out = asof(con, "fred:TEST", date(2021, 1, 1))
+    assert out["value"].tolist() == [2.0, 3.0]
+    assert out["vintage"].iloc[0] == pd.Timestamp("2020-02-07")
+    assert pd.isna(out["vintage"].iloc[1])
