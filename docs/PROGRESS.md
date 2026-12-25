@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-24 (evening)
+# Progress — updated 2026-12-25 (night)
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -33,7 +33,9 @@ margin reads and the gate report are left.
   `--basetemp` each, as `scripts/check.sh` does by file. Check for other projects' jobs first: they share the cores.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
   back on with `gh workflow enable ci` once usage is available.
-- In flight: branch `feat/holdout-simulated-markets` (worktree `~/sd-holdout-paths`, item 1 below). Every report, scorecard and score cache predates the repairs: stale until the regrade.
+- In flight: `feat/holdout-simulated-markets` (worktree `~/sd-holdout-paths`, item 1) and `feat/holdout-rehearsal`
+  (worktree `~/sd-rehearsal`, stacked on it, item 2). Every report, scorecard and score cache predates the repairs:
+  stale until the regrade.
 - Daily job: red from 2026-12-18 to 2026-12-22 because of one EIA file, now replaced (`spec/decisions.md` 2026-12-23).
   The 2026-12-23 and
   2026-12-24 daily runs were green; check the 2026-12-26 weekly one. The live log's first entry is 2026-12-18; it
@@ -43,23 +45,32 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-1. **Repair 2 on the holdout: design committed, code written, not tested. Start here.** Branch
-   `feat/holdout-simulated-markets`; design in its last `spec/decisions.md` entry. Done: lint, types, and training paths
-   bit-identical on the real store (`digest.py` against `digest_before.txt`). **Left:** (a) tests on a made-up market with a
-   frozen window (path reads as the pipeline, before and after the first redrawn day; larger p in card, leave-one-out and
-   noise line; full against descriptive path counts; grade U without paths or on a failed size check; report lines), with
-   injected bugs; (b) the design's checks on the real store at 1975-1999; (c) `sd holdout-run --dry-run --component
-   scorecards`, and the sector simulation alone; (d) full suite, PR, merge. Helpers in `data/checkpoints/repair2-holdout/`
+1. **Repair 2 on the holdout: built and tested; check (c) is running. Start here.** Branch `feat/holdout-simulated-markets`
+   at 037141c: 46 new tests (31 injected bugs, all caught), full suite passes (1,560), and paths equal the pipeline's own
+   reading on the real store, 1975-1999 (`real_market.txt`, `real_sector.txt`; the differences are explained in the PR notes
+   below). **Running detached since 2026-12-25 03:26:** `dry_run.sh` = market scorecards dry run, then the sector
+   simulation alone. State: `dry_exit.txt` ("exit 0" twice when done), logs `dry_scorecards.log`, `dry_sector.log`; report
+   `data/holdout_dry/scorecards.md` (the old ones: `holdout_dry_before_repair2/`). **Don't edit `~/sd-holdout-paths` until
+   both have ended.** Then: read the report (check 2 on the full cards, paths left out, times), PR, merge.
+   PR notes: `sum_of_parts` percentile up to 0.42 points off (training approximation); rounding ties under 0.03 points;
+   `vol_touch_prob` differs from 1990 because paths have no VIX. All files are in `data/checkpoints/repair2-holdout/`
    (`pt.py N [tests]` splits tests over N processes).
-   In the regrade (item 3) the training paths run once per code version: about 4 h market, 6 h sector, 14 workers.
-2. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
+   In the regrade the training paths run once per code version: about 4 h market, 6 h sector, 14 workers.
+2. **Holdout rehearsal (owner's yes, 2026-12-25): design committed (585fbc3, `spec/decisions.md` on `feat/holdout-rehearsal`),
+   no code yet.** `sd holdout-run --rehearse`: real 2000-2026 dates, values made from pre-2000 history run backwards. To
+   build: `backtest/rehearsal.py` (scratch store), a store path passed into `cli._holdout_component`, small counts passed to
+   `holdout_run.scorecards` and `sector_scorecards`, and a wrapper on `heldout_markets.stored_source`. Main test: changing
+   every value from 2000 on in the source store must not change the scratch store. Details the design needs: S&P return on
+   day k = return of the k-th last day, as in the French files (levels start one period back); open, high, low and close
+   share the close's last level. Run it once when built (without `volatility`: stale score cache), again before the tag.
+3. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
    `uv_recession_classifier`) are to be graded
    on how fast they detect a recession (owner, 2026-12-23). Write the test and its null in `spec/decisions.md` first:
    today the hurdle p is the leading AUC (`validation/scorecard.py`, `run_card`), and `statistic: detection_speed` is not read.
-3. Rerun the power study, then regrade everything. Expect no graded Bottoming or Rebound indicator.
-4. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
+4. Rerun the power study, then regrade everything. Expect no graded Bottoming or Rebound indicator.
+5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**
 6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
@@ -73,9 +84,7 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
 ## Waiting on the owner
 - **3c-ii:** about 5 evening margin reads over 2-3 weeks; one live `sd positions fetch` (Flex
   token); whether any ETF held is leveraged or inverse. How-to in the phase file.
-- **Phase 4:** the open questions in the phase file, including the trigger-tag review. **New, 2026-12-24:** the dry run
-  ends in 1999, so it cannot show a crash caused by later data (one was found, now fixed). Suggested: one rehearsal on
-  2000-2026 with the real dates but made-up values, before the opening. Yes or no?
+- **Phase 4:** the open questions in the phase file, including the trigger-tag review.
 - **Price quotes** for sector volume and option data (CRSP, Cboe DataShop): drafts given to the
   owner; nothing sent by Claude.
 - **Upcoming catalysts** (§19.14, phase 5): earnings-date source open; needs sector membership
