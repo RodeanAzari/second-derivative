@@ -41,6 +41,7 @@ def _history() -> dict[str, np.ndarray]:
     return {
         "x:P:close": close, "x:P:open": close, "x:P:high": close * (1 + span[0]),
         "x:P:low": close * (1 - span[1]), "x:R": r, "x:RATE": 5.0 + 0.1 * rng.random(len(OLD)),
+        "fed_gsw:c:TAU1": np.linspace(1.0, 9.0, len(OLD)),
         "x:REC": (np.arange(len(OLD)) > 40).astype(float),
     }  # fmt: skip
 
@@ -119,6 +120,14 @@ def test_the_newest_vintage_is_reversed_and_starts_on_the_first_day_of_2000(
     made: pd.DataFrame,
 ) -> None:
     np.testing.assert_array_equal(_first(made, "x:M"), [17.0, 16.0, 15.0])
+
+
+def test_yield_curve_parameters_are_reversed_by_value_even_when_they_look_like_prices(
+    made: pd.DataFrame,
+) -> None:
+    tau = _history()["fed_gsw:c:TAU1"]
+    assert rh.is_level(tau, len(NEW))
+    np.testing.assert_array_equal(_first(made, "fed_gsw:c:TAU1")[: len(OLD)], tau[::-1])
 
 
 def test_a_made_up_day_keeps_its_prices_in_order(made: pd.DataFrame) -> None:

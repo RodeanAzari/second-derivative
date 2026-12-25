@@ -25,6 +25,8 @@ DRAWS = 99
 SETTINGS = sc.Settings(surrogates=DRAWS, boot_reps=50, noise_reps=5, noise_rep_surrogates=DRAWS,
                        alarm_reps=DRAWS)  # fmt: skip
 GROWTH = 0.5  # an always-positive series whose level moved by more than this share is a level
+# The parameters of one fitted yield curve mean nothing apart: never reversed as levels.
+CURVE = "fed_gsw:"
 REVISION = 0.001  # size of a later vintage's difference from the first
 # While levels run backwards, a day's high comes from the lows and its low from the highs.
 _PARTNER = {"open": "open", "high": "low", "low": "high"}
@@ -56,14 +58,15 @@ def _levels(past: Floats, m: int) -> Floats:
     return np.asarray(past[-1] * np.exp(np.cumsum(changes[_backwards(len(changes), m)])))
 
 
-def _values(past: Floats, m: int, rng: np.random.Generator) -> Floats:
+def _values(series_id: str, past: Floats, m: int, rng: np.random.Generator) -> Floats:
     """Return m made-up values that follow `past`."""
     if len(past) < 2:  # a positive walk around 1 that returns to its mean
         x = np.zeros(m)
         for t in range(1, m):
             x[t] = 0.98 * x[t - 1] + 0.05 * rng.standard_normal()
         return np.asarray(np.exp(x))
-    return _levels(past, m) if is_level(past, m) else np.asarray(past[_backwards(len(past), m)])
+    level = is_level(past, m) and not series_id.startswith(CURVE)
+    return _levels(past, m) if level else np.asarray(past[_backwards(len(past), m)])
 
 
 def _with_revisions(
@@ -99,7 +102,7 @@ def _made_up(series_id: str, periods: NDArray[np.datetime64], past: dict[str, Fl
         source[-1] = close[-1]
         first = _levels(source, m)
     else:
-        first = _values(own, m, rng)
+        first = _values(series_id, own, m, rng)
     return _with_revisions(first, periods, own, rng)
 
 
