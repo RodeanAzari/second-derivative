@@ -47,8 +47,9 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
 0. **Speed-up (owner's request, 2026-12-25): first part done,** PR #163 (worktree `~/sd-perf`; numbers in the PR). Weekly
    features of revised monthly series 7-24x faster, a sector card's surrogate test 2.2x, its skill 1.6x; same results.
    No whole run is timed. **Next to profile:** the simulated paths (about 10 h of the regrade), with `build.py` then
-   `ppath.py` in `data/checkpoints/perf/` (on a copy of the store). **Needs the owner, as it changes a pre-registered
-   test:** leave-one-out draws new surrogates for every window; reusing one set could save most of its time.
+   `ppath.py` in `data/checkpoints/perf/` (on a copy of the store). **Then,
+   before the regrade: leave-one-out reuses one set of surrogates** (owner's yes): first settle the open points in
+   `spec/decisions.md` (2026-12-25).
 1. **Repair 2 on the holdout: built and tested; check (c) has finished. Start here.** Branch
    `feat/holdout-simulated-markets` at 037141c: full suite passes, paths equal the pipeline's own reading on the real
    store, 1975-1999. The dry run ended 07:18, both parts exit 0 (scorecards 8,054 s,
