@@ -41,7 +41,12 @@ def test_the_dry_run_never_opens_the_holdout(
     seen = []
 
     def fake(
-        component: str, window: object, workers: int, command: str, dry_run: bool = False
+        component: str,
+        window: object,
+        workers: int,
+        command: str,
+        dry_run: bool = False,
+        scratch: object = None,
     ) -> str:
         seen.append((component, window, command))
         return "# fake\n"

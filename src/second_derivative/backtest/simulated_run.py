@@ -150,7 +150,8 @@ def build_study(
         spx_only = not any(sm.reads_industries(k) for k in plans[ind].keys)
         for s, sign in scores:
             whole = full is None or (ind, s) in full
-            n = paths_by_tier[p.spec.tier] if whole else DESCRIPTIVE_PATHS
+            n = paths_by_tier[p.spec.tier]
+            n = n if whole else min(n, DESCRIPTIVE_PATHS)
             tests.append(SimTest(ind, s, sign, n, spx_only, whole))
     return Study(sm.load_market(con, window), plans, tuple(tests), sm.training_weeks(window),
                  samples, noise_paths, seed, skipped)  # fmt: skip
