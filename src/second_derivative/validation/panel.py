@@ -22,6 +22,7 @@ market is in the market pool (`validation.scorecard`). What is measured, in the 
   score).
 """
 
+import copy
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
@@ -123,11 +124,16 @@ def pooled_m3(
     the market pool, `scorecard.pooled_p`: weekly 12-month labels overlap 51 weeks in 52, so
     month ends lose little, and the surrogates of 13 weekly series would cost about 20 times
     as much); `DataError` if no sample has both classes there."""
+    pool = _monthly_pool(p, masks)
+    return sc.pooled_p(pool, pool.masks, settings, rng)
+
+
+def _monthly_pool(p: Panel, masks: Bools) -> sc.Pool:
+    """Return the selected cells at month ends as a pool."""
     me = month_ends(p.dates)
     monthly = replace(p, dates=p.dates[me], x=p.x[me], y=p.y[me], calm=p.calm[me],
                       flag=p.flag[me])  # fmt: skip
-    pool = _pool(monthly, (masks & _has(p))[me])
-    return sc.pooled_p(pool, pool.masks, settings, rng)
+    return _pool(monthly, (masks & _has(p))[me])
 
 
 def _rows(p: Panel, first: int, last: int) -> Bools:
@@ -247,32 +253,38 @@ def loeo(
     sim: SimulatedNull | None = None,
 ) -> tuple[bool, str, float]:  # fmt: skip
     """Return (rests on one episode, worst window, its p): each sector's own episode windows are
-    dropped from that sector in turn and the discovery p recomputed; a window that misses the
-    sector's discovery weeks cannot change p and is skipped. With `settings.loeo_first_break`
-    the windows are tried in order of their discovery positive weeks (most first, ties in the
-    usual order) and the check stops at the first p >= LOEO_P, which is the window returned.
+    dropped from that sector in turn and the discovery p recomputed, all on the surrogates
+    `pooled_m3` draws from `rng`'s state; a window that misses the sector's discovery weeks
+    cannot change p and is skipped. With `settings.loeo_first_break`
+    the windows are read in order of their discovery positive weeks (most first, ties in the
+    usual order) up to the first p >= LOEO_P, which is the window returned.
     `cells`: the tested cells (default: the discovery weeks; the holdout cells in the holdout).
     `sim`: p is the larger of the surrogate one and that of the same weeks on simulated markets."""
     disc = _rows(p, *DISCOVERY) if cells is None else cells
-    order: list[tuple[int, int, sc.Window, Bools]] = []
+    order: list[tuple[int, int, sc.Window]] = []
     for j in range(len(p.codes)):
         for w in p.windows[j]:
             out = np.asarray((p.dates >= w.start) & (p.dates <= w.end), dtype=bool)
             hit = out & disc[:, j]
             if hit.any():
-                order.append((int(np.sum(p.y[hit, j] == 1)), j, w, out))
+                order.append((int(np.sum(p.y[hit, j] == 1)), j, w))
+    if not order:
+        return False, "", -1.0
     if settings.loeo_first_break:
         order.sort(key=lambda t: -t[0])  # stable: ties keep the usual order
     worst, worst_p = "", -1.0
-    for _, j, w, out in order:
-        masks = disc.copy()
-        masks[out, j] = False
-        try:
-            a, pv = pooled_m3(p, masks, settings, rng)
-            if sim is not None:
-                pv = max(pv, sim.p(window_name(p.codes[j], w), a))
-        except DataError:
-            pv = 1.0  # nothing left to test: the result rested on this episode
+    pool = _monthly_pool(p, disc)
+    masks: list[Bools] = []
+    for _, j, w in order:
+        m = pool.masks.copy()
+        if p.codes[j] in pool.codes:
+            out = np.asarray((pool.months >= w.start) & (pool.months <= w.end), dtype=bool)
+            m[out, pool.codes.index(p.codes[j])] = False
+        masks.append(m)
+    tests = sc.pooled_windows(pool, masks, settings, rng)
+    for (_, j, w), (a, pv) in zip(order, tests, strict=True):
+        if sim is not None and not np.isnan(a):
+            pv = max(pv, sim.p(window_name(p.codes[j], w), a))
         if pv > worst_p:
             worst, worst_p = f"{p.codes[j]} {w.name}", pv
         if settings.loeo_first_break and pv >= sc.LOEO_P:
@@ -402,6 +414,7 @@ def run_panel_card(
     card.auc_train = pooled_auc(p.x, p.y, t_rows)
     # Discovery: the hurdle.
     card.pooled = len(p.codes) > 1
+    same = copy.deepcopy(rng)  # draws the tested set again for leave-one-episode-out
     card.auc_disc, card.p_disc_us = pooled_m3(p, _rows(p, *DISCOVERY), settings, rng)
     card.auc_pooled, card.p_pooled = card.auc_disc, card.p_disc_us
     card.p_hurdle = card.p_disc_us
@@ -433,7 +446,7 @@ def run_panel_card(
     if card.p_hurdle < sc.LOEO_CHECK_BELOW:
         card.loeo_run = True
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
-            p, settings, rng, sim=None if sim is None else sim.aucs
+            p, settings, same, sim=None if sim is None else sim.aucs
         )
     card.noise_line = noise_line(p, settings, rng) if sim is None else simulated_noise_line(sim)
     return card
@@ -515,6 +528,7 @@ def holdout_panel_card(
     if not fit_y:
         raise DataError("no frozen fit: one side of the split is empty")
     card.base_rate_train = float(np.mean(np.concatenate(fit_y)))
+    same = copy.deepcopy(rng)  # draws the tested set again for leave-one-episode-out
     card.auc, card.p_surrogate = pooled_m3(p, hold, settings, rng)
     sc.set_holdout_p(card, paths)
     sk = skill(p, settings.boot_reps, rng, first_test_year)
@@ -529,7 +543,7 @@ def holdout_panel_card(
     if card.p < sc.LOEO_CHECK_BELOW:
         card.loeo_run = True
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
-            p, settings, rng, hold, paths
+            p, settings, same, hold, paths
         )
     card.noise_line = (
         holdout_noise_line(p, first_test_year, last_year, settings, rng)

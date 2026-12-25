@@ -22,7 +22,8 @@ Benjamini-Hochberg, the hurdle and the grade are applied across all tests afterw
 """
 
 import contextlib
-from collections.abc import Callable, Iterator, Sequence
+import copy
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
@@ -193,10 +194,12 @@ def _m3(
 
 
 def _surrogates(x: Floats, reps: int, rng: np.random.Generator, iters: int) -> Floats:
-    out = []
+    return np.concatenate(list(_batches(x, reps, rng, iters)), axis=0)
+
+
+def _batches(x: Floats, reps: int, rng: np.random.Generator, iters: int) -> Iterator[Floats]:
     for start in range(0, reps, 200):  # batches keep memory flat
-        out.append(iaaft(x, min(200, reps - start), rng, max_iter=iters))
-    return np.concatenate(out, axis=0)
+        yield iaaft(x, min(200, reps - start), rng, max_iter=iters)
 
 
 def _run(x: Floats, y: Floats, rows: Bools) -> tuple[Floats, Floats]:
@@ -244,14 +247,85 @@ def pooled_p(
     """Return (pooled AUC, p) with multivariate IAAFT surrogates of every sample's indicator on
     the common calendar (cross-market correlation kept, §10c.5)."""
     observed = pooled_auc(pool.x, pool.y, masks)
+    null = [pooled_auc(s, pool.y, masks) for sur in _pool_draws(pool, settings, rng) for s in sur]
+    return observed, tail_p(observed, np.array(null))
+
+
+def _pool_draws(pool: Pool, settings: Settings, rng: np.random.Generator) -> Iterator[Floats]:
+    """Yield the pool's multivariate surrogates in batches (draws x months x samples)."""
     filled = np.column_stack([_mirror_fill(pool.x[:, j]) for j in range(pool.x.shape[1])])
-    null: list[float] = []
     for start in range(0, settings.surrogates, 100):
-        sur = iaaft(
+        yield iaaft(
             filled, min(100, settings.surrogates - start), rng, max_iter=settings.iaaft_iter
         )
-        null.extend(pooled_auc(s, pool.y, masks) for s in sur)
-    return observed, tail_p(observed, np.array(null))
+
+
+# --- Leave one episode out: every window on one set of surrogates (spec/decisions.md 2026-12-25)
+
+
+def window_tests(
+    x: Floats, y: Floats, masks: Sequence[Bools], draws: Iterable[Floats], by_spells: bool = True
+) -> list[tuple[float, float]]:
+    """Return (AUC, M3 p) on the cells of each mask (weeks x samples), all from the same `draws`
+    of `x` (batches of draws x weeks x samples): the AUC averaged over the samples with both
+    classes, weighted by their positive spells unless `by_spells` is false (`pooled_auc`). A mask
+    that leaves no such sample gives (NaN, 1): the result rested on what was left out."""
+    # One window changes one sample, so most (sample, weeks) pairs are shared between masks.
+    index: dict[tuple[int, bytes], int] = {}
+    parts: list[tuple[int, NDArray[np.int64], Floats]] = []
+    uses: list[list[tuple[int, int]]] = []
+    for mask in masks:
+        used: list[tuple[int, int]] = []
+        for j in range(y.shape[1]):
+            rows = np.flatnonzero(mask[:, j])
+            yy = y[rows, j]
+            if len(yy) == 0 or yy.min() == yy.max():
+                continue
+            key = (j, rows.tobytes())
+            if key not in index:
+                index[key] = len(parts)
+                parts.append((j, rows, yy))
+            used.append((index[key], _spells(yy) if by_spells else 1))
+        uses.append(used)
+
+    def stat(v: Floats) -> list[float]:
+        a = [auc(yy, v[rows, j]) for j, rows, yy in parts]
+        out = []
+        for used in uses:
+            total = weight = 0.0  # added as `pooled_auc` adds, so that equal means equal
+            for i, w in used:
+                total += w * a[i]
+                weight += w
+            out.append(total / weight if used else float("nan"))
+        return out
+
+    observed = stat(x)
+    null = np.array([stat(s) for batch in draws for s in batch])
+    return [
+        (o, tail_p(o, null[:, k]) if used else 1.0)
+        for k, (o, used) in enumerate(zip(observed, uses, strict=True))
+    ]
+
+
+def m3_windows(
+    s: UsSample, rows: Bools, keeps: Sequence[Bools], settings: Settings, rng: np.random.Generator
+) -> list[tuple[float, float]]:
+    """Return `m3_on(s, rows & keep)` for each keep, on the surrogates `m3_on(s, rows)` draws
+    from the same random state."""
+    xs, ys = _run(s.x, s.y, rows)
+    first = int(np.flatnonzero(rows & ~np.isnan(s.x))[0])
+    known = ~np.isnan(ys)
+    masks = [(known & k[first : first + len(xs)])[:, None] for k in keeps]
+    draws = (b[:, :, None] for b in _batches(xs, settings.surrogates, rng, settings.iaaft_iter))
+    return window_tests(xs[:, None], ys[:, None], masks, draws, by_spells=False)
+
+
+def pooled_windows(
+    pool: Pool, masks: Sequence[Bools], settings: Settings, rng: np.random.Generator
+) -> list[tuple[float, float]]:
+    """Return `pooled_p(pool, mask)` for each mask, on one set of surrogates: the one
+    `pooled_p` draws from the same random state."""
+    return window_tests(pool.x, pool.y, masks, _pool_draws(pool, settings, rng))
 
 
 # --- Skill parts ------------------------------------------------------------------------------
@@ -498,24 +572,38 @@ def noise_line(
     return float(np.percentile(scores, 95))
 
 
+def _with_paths(
+    tests: Sequence[tuple[float, float]], names: Sequence[str], sim: SimulatedNull | None
+) -> list[float]:
+    """Return each window's p: the larger of the surrogate one and, where there are simulated
+    markets, theirs on the same weeks. A window that leaves nothing to test keeps p = 1."""
+    return [
+        p if sim is None or np.isnan(a) else max(p, sim.p(LOEO + n, a))
+        for (a, p), n in zip(tests, names, strict=True)
+    ]
+
+
 def loeo(
-    test: Callable[[Bools, str], float],
+    test: Callable[[list[Bools], list[str]], list[float]],
     dates: pd.DatetimeIndex,
     windows: Sequence[Window],
     scope: Bools,
 ) -> tuple[bool, str, float]:
-    """Return (rests on one episode, worst window, its p): `test(keep, name)` recomputes the
-    discovery p with the rows in `keep` (window `name` left out); any window whose removal
+    """Return (rests on one episode, worst window, its p): `test(keeps, names)` recomputes the
+    discovery p with the rows of each `keep` (window `name` left out); any window whose removal
     gives p >= 0.10 fails. Windows that miss every row of `scope` (the discovery rows) cannot
     change p: skipped."""
-    worst, worst_p = "", -1.0
+    keeps: list[Bools] = []
+    names: list[str] = []
     for w in windows:
         keep = ~np.asarray((dates >= w.start) & (dates <= w.end), dtype=bool)
-        if not (~keep & scope).any():
-            continue
-        p = test(keep, w.name)
+        if (~keep & scope).any():
+            keeps.append(keep)
+            names.append(w.name)
+    worst, worst_p = "", -1.0
+    for name, p in zip(names, test(keeps, names) if keeps else [], strict=True):
         if p > worst_p:
-            worst, worst_p = w.name, p
+            worst, worst_p = name, p
     return worst_p >= LOEO_P, worst, worst_p
 
 
@@ -544,6 +632,7 @@ def run_card(
     card.base_rate = float(np.mean(s.y[t_rows]))
     card.auc_train = auc(s.y[t_rows], s.x[t_rows])
     # Discovery.
+    same = copy.deepcopy(rng)  # draws the tested set again for leave-one-episode-out
     card.auc_disc, card.p_disc_us = m3_on(s, disc, settings, rng)
     xs, ys = _run(s.x, s.y, disc)
     if not np.isnan(ys).any() and len(ys) > 2 * M2_MIN_SHIFT:  # else no allowed shift: M2 n/a
@@ -558,6 +647,7 @@ def run_card(
         card.p_hurdle = max(card.p_disc_us, card.p_sim)
     if pool is not None:
         card.pooled = True
+        same = copy.deepcopy(rng)
         card.auc_pooled, card.p_pooled = pooled_p(pool, pool.masks, settings, rng)
         card.p_hurdle = card.p_pooled
         card.market_aucs = market_aucs(pool)
@@ -593,17 +683,16 @@ def run_card(
         card.loeo_run = True
         if pool is not None:
 
-            def test(keep: Bools, name: str) -> float:
-                m = pool.masks & keep[:, None]
-                return pooled_p(pool, m, settings, rng)[1]
+            def test(keeps: list[Bools], names: list[str]) -> list[float]:
+                masks = [pool.masks & k[:, None] for k in keeps]
+                return [p for _, p in pooled_windows(pool, masks, settings, same)]
 
             dates = pool.months
             scope = pool.masks.any(axis=1)
         else:
 
-            def test(keep: Bools, name: str) -> float:
-                a, p = m3_on(s, disc & keep, settings, rng)
-                return p if sim is None else max(p, sim.p(LOEO + name, a))
+            def test(keeps: list[Bools], names: list[str]) -> list[float]:
+                return _with_paths(m3_windows(s, disc, keeps, settings, same), names, sim)
 
             dates = s.dates
             scope = disc & has
@@ -812,6 +901,7 @@ def holdout_card(
     if not split:
         raise DataError("no frozen fit: one side of the split is empty")
     card.base_rate_train = float(np.mean(s.y[fit_rows][split[0].train]))
+    same = copy.deepcopy(rng)  # draws the tested set again for leave-one-episode-out
     card.auc, card.p_surrogate = m3_on(s, hold, settings, rng)
     set_holdout_p(card, sim)
     sk = _holdout_skill(s, first_test_year, settings.boot_reps, rng)
@@ -830,9 +920,8 @@ def holdout_card(
     if card.p < LOEO_CHECK_BELOW:
         card.loeo_run = True
 
-        def test(keep: Bools, name: str) -> float:
-            a, p = m3_on(s, hold & keep, settings, rng)
-            return p if sim is None else max(p, sim.p(LOEO + name, a))
+        def test(keeps: list[Bools], names: list[str]) -> list[float]:
+            return _with_paths(m3_windows(s, hold, keeps, settings, same), names, sim)
 
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
             test, s.dates, windows, hold

@@ -319,31 +319,33 @@ def _three_windows(p: pn.Panel) -> pn.Panel:
     return replace(p, y=y, windows=windows)
 
 
-def _fake_m3(p: pn.Panel, p_by_window: dict[str, float], tried: list[str]):  # type: ignore[no-untyped-def]  # test helper
-    """A deterministic pooled_m3: p is set by which window the masks dropped."""
-    full = pn._rows(p, *pn.DISCOVERY)
+def _fake_windows(p: pn.Panel, p_by_window: dict[str, float], tried: list[str]):  # type: ignore[no-untyped-def]  # test helper
+    """A deterministic pooled_windows: each p is set by which window its mask dropped."""
     names = {(j, w.name): w for j in range(len(p.codes)) for w in p.windows[j]}
 
-    def m3(_p, masks, _s, _r):  # type: ignore[no-untyped-def]
+    def dropped(pool: sc.Pool, mask: np.ndarray) -> str:
         for (j, name), w in names.items():
-            inside = (p.dates >= w.start) & (p.dates <= w.end)
-            if not masks[inside, j].any() and full[inside, j].any():
-                tried.append(name)
-                return 0.7, p_by_window[name]
+            inside = (pool.months >= w.start) & (pool.months <= w.end)
+            if not mask[inside, j].any() and pool.masks[inside, j].any():
+                return name
         raise AssertionError("no window dropped")
 
-    return m3
+    def windows(pool: sc.Pool, masks: list[np.ndarray], *_: object) -> list[tuple[float, float]]:
+        tried.extend(dropped(pool, m) for m in masks)
+        return [(0.7, p_by_window[name]) for name in tried]
+
+    return windows
 
 
 @pytest.mark.parametrize(
     ("p_by_window", "first", "expect", "tried"),
     [
         # Two windows break: the full scan names the worst (A), the early stop the one with the
-        # most discovery positives (B) after one test. Both say it rests on one episode.
+        # most discovery positives (B). Both say it rests on one episode.
         ({"A": 0.40, "B": 0.20, "C": 0.03}, False, (True, "s0 A", 0.40), ["A", "B", "C"]),
-        ({"A": 0.40, "B": 0.20, "C": 0.03}, True, (True, "s0 B", 0.20), ["B"]),
-        # Only C breaks: tried second (20 positives), after B.
-        ({"A": 0.02, "B": 0.05, "C": 0.15}, True, (True, "s1 C", 0.15), ["B", "C"]),
+        ({"A": 0.40, "B": 0.20, "C": 0.03}, True, (True, "s0 B", 0.20), ["B", "C", "A"]),
+        # Only C breaks: read second (20 positives), after B.
+        ({"A": 0.02, "B": 0.05, "C": 0.15}, True, (True, "s1 C", 0.15), ["B", "C", "A"]),
         # Nothing breaks: every window is tried and the worst is the same either way.
         ({"A": 0.02, "B": 0.05, "C": 0.04}, False, (False, "s0 B", 0.05), ["A", "B", "C"]),
         ({"A": 0.02, "B": 0.05, "C": 0.04}, True, (False, "s0 B", 0.05), ["B", "C", "A"]),
@@ -358,7 +360,7 @@ def test_leave_one_episode_out_can_stop_at_the_first_window_that_breaks_it(
 ) -> None:
     p = _three_windows(_panel(False, 2, 12))
     seen: list[str] = []
-    monkeypatch.setattr(pn, "pooled_m3", _fake_m3(p, p_by_window, seen))
+    monkeypatch.setattr(sc, "pooled_windows", _fake_windows(p, p_by_window, seen))
     out = pn.loeo(p, replace(FAST, loeo_first_break=first), np.random.default_rng(0))
     assert out == expect
     assert seen == tried  # window D (no discovery weeks) is never tested
