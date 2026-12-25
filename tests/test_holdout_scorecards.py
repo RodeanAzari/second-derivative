@@ -129,3 +129,38 @@ def test_training_hurdles_read_only_tested_cards(tmp_path: Path) -> None:
         "status": ["tested", "tested", "paid data"], "hurdle": [True, False, False],
     }).to_csv(path, index=False)  # fmt: skip
     assert scs.training_hurdles(path) == {("a", "bottoming"): True, ("b", "rebound"): False}
+
+
+def _recession_sample() -> sc.UsSample:
+    """A coincident indicator with the Recession Risk labels: 1 in the year before each start,
+    unknown inside the recession, 0 elsewhere (spec/decisions.md 2026-12-23, repair 3)."""
+    n = len(DATES)
+    y = np.zeros(n)
+    inside = np.zeros(n, bool)
+    flag = np.zeros(n)
+    # (start, weeks until the flag comes on); the two before 2000 are not the holdout's.
+    for start, delay in (("1975-06-06", 30), ("1990-08-03", 40), ("2001-04-06", 4),
+                         ("2008-01-04", 6), ("2020-03-06", 8)):  # fmt: skip
+        k = int(DATES.searchsorted(pd.Timestamp(start)))
+        y[k - 52 : k] = 1.0
+        inside[k : k + 45] = True
+        flag[k + delay : k + 45] = 1.0
+    y[inside] = np.nan
+    for false in ("1985-03-01", "2014-03-07"):
+        k = int(DATES.searchsorted(pd.Timestamp(false)))
+        flag[k : k + 5] = 1.0
+    x: np.ndarray = (
+        100.0 * pd.Series(_ar1(n, 0.95, np.random.default_rng(6))).rank(pct=True).to_numpy()
+    )
+    starts = inside & ~np.r_[False, inside[:-1]]
+    return sc.UsSample(DATES, x, y, ~inside, flag, 12, "coincident", inside, starts)
+
+
+def test_coincident_detection_counts_recessions_whose_weeks_have_no_label() -> None:
+    card = sc.holdout_card(_card(score="recession_risk", timing="coincident"), _recession_sample(),
+                           WINDOWS, FAST, np.random.default_rng(1), HOLD)  # fmt: skip
+    assert card.status == "tested"
+    assert card.n_events == 3
+    assert card.detect_delay_weeks == pytest.approx(6.0)  # of 4, 6 and 8; not 30 or 40
+    assert card.false_detection == pytest.approx(1 / 4)  # one of the four spells from 2000
+    assert not np.isnan(card.noise_line)

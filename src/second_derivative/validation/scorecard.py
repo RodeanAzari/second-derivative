@@ -668,7 +668,8 @@ FIT_FROM = 1970  # the holdout's frozen fit uses the training weeks from this ye
 class HoldoutCard:
     """One indicator x score on a holdout window. `full`: the test passed its tier hurdle in
     training, so the whole card is measured (noise line, LOEO); otherwise only the descriptive
-    part. `p` is the holdout Monte Carlo p (M3)."""
+    part. `p` is the holdout Monte Carlo p: M3 (`p_surrogate`) or, for an indicator made from the
+    label's own prices, the larger of it and `p_sim` (spec/decisions.md 2026-12-24)."""
 
     indicator: str
     score: str
@@ -685,6 +686,12 @@ class HoldoutCard:
     auc_lo: float = float("nan")
     auc_hi: float = float("nan")
     p: float = float("nan")
+    p_surrogate: float = float("nan")
+    p_sim: float = float("nan")
+    sim_paths: int = 0  # paths p_sim rests on
+    sim_left_out: int = 0  # paths with fewer than 3 events
+    no_paths: str = ""  # why a test made from stock or option prices has no simulated p
+    sim_fault: str = ""  # why a full card's simulated p cannot be graded on
     auc10: float = float("nan")
     bss10: float = float("nan")
     j10: float = float("nan")
@@ -710,19 +717,22 @@ def _holdout_rows(s: UsSample, first_test_year: int) -> tuple[Bools, Bools]:
     return has & np.asarray(s.dates.year >= FIT_FROM, dtype=bool), hold
 
 
+def _holdout_years(s: UsSample, first_test_year: int) -> Bools:
+    """Return the holdout weeks by date alone, for `detection`: weeks inside a recession, its
+    first one included, have no label."""
+    return np.asarray(s.dates.year >= first_test_year, dtype=bool)
+
+
 def _holdout_skill(
-    s: UsSample, x: Floats, flag: Floats, first_test_year: int, boot_reps: int,
-    rng: np.random.Generator,
-) -> Skill:  # fmt: skip
+    s: UsSample, first_test_year: int, boot_reps: int, rng: np.random.Generator
+) -> Skill:
     """Return the skill parts on the holdout rows from one frozen Firth fit (`frozen_split`)."""
-    rows, _ = _holdout_rows(
-        UsSample(s.dates, x, s.y, s.calm, flag, s.horizon_months), first_test_year
-    )
+    rows, _ = _holdout_rows(s, first_test_year)
     d = s.dates[rows]
     splits = frozen_split(d, first_test_year, s.horizon_months)
     if not splits:
         raise DataError("no frozen fit: one side of the split is empty")
-    return skill(x[rows], s.y[rows], s.calm[rows], flag[rows], d, s.horizon_months, boot_reps,
+    return skill(s.x[rows], s.y[rows], s.calm[rows], s.flag[rows], d, s.horizon_months, boot_reps,
                  rng, splits)  # fmt: skip
 
 
@@ -733,14 +743,19 @@ def _holdout_replication(auc_: float, p: float) -> float:
 
 def holdout_noise_line(
     s: UsSample, first_test_year: int, last_year: int, settings: Settings,
-    rng: np.random.Generator,
+    rng: np.random.Generator, sim: SimulatedNull | None = None,
 ) -> float:  # fmt: skip
     """Return the 95th percentile of the raw holdout Accuracy Score of IAAFT surrogates of the
-    indicator run through the holdout score (§10c.7 gate 3)."""
+    indicator run through the holdout score (§10c.7 gate 3), or, with `sim`, of the indicator on
+    simulated markets (those with enough events to be scored)."""
     scores = []
-    for sk_s in _noise_draws(s, settings, rng):
+    draws = _noise_draws(s, settings, rng) if sim is None else _path_draws(s, sim)
+    for k, sk_s in enumerate(draws):
+        path = -1 if sim is None else sim.noise[k].path
+        if sim is not None and np.isnan(sim.aucs[DISCOVERY][path]):
+            continue
         try:
-            sk = _holdout_skill(s, sk_s.x, sk_s.flag, first_test_year, settings.boot_reps, rng)
+            sk = _holdout_skill(sk_s, first_test_year, settings.boot_reps, rng)
         except DataError:
             continue
         _, hold = _holdout_rows(sk_s, first_test_year)
@@ -750,13 +765,29 @@ def holdout_noise_line(
             a, p = _m3(xs, ys, settings.noise_rep_surrogates, rng, settings.iaaft_iter)
         except DataError:
             continue
+        if sim is not None:
+            p = max(p, sim.p_of_path(DISCOVERY, path))
         w = None
         if s.timing == "coincident":
-            w = detection_quality(*detection(sk_s, hold))
+            w = detection_quality(*detection(sk_s, _holdout_years(sk_s, first_test_year)))
         scores.append(raw_score(sk, _stability(aucs), _holdout_replication(a, p), w))
     if not scores:
         raise DataError("no noise draw could be scored")
     return float(np.percentile(scores, 95))
+
+
+def set_holdout_p(card: HoldoutCard, sim: SimulatedNull | None) -> None:
+    """Set the holdout p from the card's AUC and surrogate p: the larger of it and the simulated
+    one where there are paths; and, for a full card, why it cannot be graded (check 2 failed, or
+    it needs paths and has none)."""
+    card.p = card.p_surrogate
+    if sim is not None:
+        card.p_sim, card.sim_paths = sim.p(DISCOVERY, card.auc), sim.used(DISCOVERY)
+        card.sim_left_out = len(sim.aucs[DISCOVERY]) - card.sim_paths
+        card.p = max(card.p_surrogate, card.p_sim)
+    if card.full:
+        missing = f"no simulated markets: {card.no_paths}" if card.no_paths else ""
+        card.sim_fault = missing if sim is None else sim.size_fault()
 
 
 def holdout_card(
@@ -766,9 +797,11 @@ def holdout_card(
     settings: Settings,
     rng: np.random.Generator,
     first_test_year: int,
+    sim: SimulatedNull | None = None,
 ) -> HoldoutCard:
     """Measure one test on the holdout weeks (from 1 January of `first_test_year`): the
-    descriptive part always, the noise line and LOEO only when `card.full`."""
+    descriptive part always, the noise line and LOEO only when `card.full`. `sim`: simulated
+    markets, for an indicator made from the same prices as its label."""
     fit_rows, hold = _holdout_rows(s, first_test_year)
     card.n_events = event_count(s.y, hold)
     if card.n_events < MIN_EVENTS:
@@ -779,13 +812,16 @@ def holdout_card(
     if not split:
         raise DataError("no frozen fit: one side of the split is empty")
     card.base_rate_train = float(np.mean(s.y[fit_rows][split[0].train]))
-    card.auc, card.p = m3_on(s, hold, settings, rng)
-    sk = _holdout_skill(s, s.x, s.flag, first_test_year, settings.boot_reps, rng)
+    card.auc, card.p_surrogate = m3_on(s, hold, settings, rng)
+    set_holdout_p(card, sim)
+    sk = _holdout_skill(s, first_test_year, settings.boot_reps, rng)
     card.auc10, card.bss10, card.j10 = sk.auc10, sk.bss10, sk.j10
     card.auc_lo, card.auc_hi = sk.auc_ci
     card.bss, card.hit_rate, card.false_alarm = sk.bss, sk.hit, sk.false_alarm
     if s.timing == "coincident":
-        card.detect_delay_weeks, card.false_detection = detection(s, hold)
+        card.detect_delay_weeks, card.false_detection = detection(
+            s, _holdout_years(s, first_test_year)
+        )
     card.decade_aucs = decade_aucs(s, hold, first_test_year, last_year)
     card.stability = _stability(list(card.decade_aucs.values()))
     card.replication = _holdout_replication(card.auc, card.p)
@@ -795,12 +831,13 @@ def holdout_card(
         card.loeo_run = True
 
         def test(keep: Bools, name: str) -> float:
-            return m3_on(s, hold & keep, settings, rng)[1]
+            a, p = m3_on(s, hold & keep, settings, rng)
+            return p if sim is None else max(p, sim.p(LOEO + name, a))
 
         card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
             test, s.dates, windows, hold
         )
-    card.noise_line = holdout_noise_line(s, first_test_year, last_year, settings, rng)
+    card.noise_line = holdout_noise_line(s, first_test_year, last_year, settings, rng, sim)
     return card
 
 
@@ -829,6 +866,9 @@ def finish_holdout(cards: Sequence[HoldoutCard]) -> pd.DataFrame:
         if c.lookahead_risk and grade == "A":
             grade = "B"
             gates.append("look-ahead risk: capped at B")
+        if c.sim_fault:
+            grade = "U"
+            gates.append(c.sim_fault)
         rec.update(accuracy=res.score, raw=res.raw, grade=grade, gates="; ".join(gates))
         out.append(rec)
     return pd.DataFrame(out)

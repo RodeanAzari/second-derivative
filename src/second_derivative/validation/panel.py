@@ -326,7 +326,8 @@ def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> flo
 @dataclass(frozen=True)
 class ScoredDraw:
     """One simulated market scored as a real panel, for the noise line: its skill, stability
-    and {replication sample: (AUC, surrogate p)}. `path` is its position in the AUC arrays."""
+    and {replication sample: (AUC, surrogate p)} (on a holdout window the one sample is
+    `DISC`, its scored years). `path` is its position in the AUC arrays."""
 
     path: int
     skill: sc.Skill
@@ -469,15 +470,34 @@ def holdout_noise_line(
     return float(np.percentile(scores, 95))
 
 
+def simulated_holdout_noise_line(sim: PanelNull) -> float:
+    """Return the 95th percentile of the raw holdout Accuracy Score of the simulated markets,
+    each one's p the larger of its surrogate p and its rank among the other paths. A market with
+    fewer than 3 events at the month ends has no rank and is left out, as from the p."""
+    scores: list[float] = []
+    for d in sim.draws:
+        if np.isnan(sim.aucs.aucs[DISC][d.path]):
+            continue
+        a, pv = d.replication[DISC]
+        r = sc._holdout_replication(a, max(pv, sim.aucs.p_of_path(DISC, d.path)))
+        scores.append(sc.raw_score(d.skill, d.stability, r))
+    if not scores:
+        raise DataError("no noise draw could be scored")
+    return float(np.percentile(scores, 95))
+
+
 def holdout_panel_card(
     card: sc.HoldoutCard,
     p: Panel,
     settings: sc.Settings,
     rng: np.random.Generator,
     first_test_year: int,
+    sim: PanelNull | None = None,
 ) -> sc.HoldoutCard:
     """Measure one panel test on the holdout cells (from 1 January of `first_test_year`): the
-    descriptive part always, LOEO and the noise line only when `card.full`."""
+    descriptive part always, LOEO and the noise line only when `card.full`. `sim`: simulated
+    markets, for an indicator made from the same prices as its labels."""
+    paths = None if sim is None else sim.aucs
     if card.timing != "leading":
         raise DataError(f"{card.indicator}: panel tests score leading indicators only")
     hold = _holdout_cells(p, first_test_year)
@@ -495,7 +515,8 @@ def holdout_panel_card(
     if not fit_y:
         raise DataError("no frozen fit: one side of the split is empty")
     card.base_rate_train = float(np.mean(np.concatenate(fit_y)))
-    card.auc, card.p = pooled_m3(p, hold, settings, rng)
+    card.auc, card.p_surrogate = pooled_m3(p, hold, settings, rng)
+    sc.set_holdout_p(card, paths)
     sk = skill(p, settings.boot_reps, rng, first_test_year)
     card.auc10, card.bss10, card.j10 = sk.auc10, sk.bss10, sk.j10
     card.auc_lo, card.auc_hi = sk.auc_ci
@@ -507,6 +528,12 @@ def holdout_panel_card(
         return card
     if card.p < sc.LOEO_CHECK_BELOW:
         card.loeo_run = True
-        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(p, settings, rng, hold)
-    card.noise_line = holdout_noise_line(p, first_test_year, last_year, settings, rng)
+        card.rests_on_one_episode, card.loeo_worst, card.loeo_worst_p = loeo(
+            p, settings, rng, hold, paths
+        )
+    card.noise_line = (
+        holdout_noise_line(p, first_test_year, last_year, settings, rng)
+        if sim is None
+        else simulated_holdout_noise_line(sim)
+    )
     return card

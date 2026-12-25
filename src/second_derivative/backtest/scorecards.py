@@ -467,6 +467,7 @@ class HoldoutJob:
     windows: tuple[sc.Window, ...]
     settings: sc.Settings
     seed: int
+    sim: SimulatedNull | None = None  # for indicators made from the label's own prices
 
 
 def training_hurdles(path: Path) -> dict[tuple[str, str], bool]:
@@ -489,10 +490,13 @@ def holdout_jobs(
     surrogates_by_tier: Mapping[str, int],
     controls: Sequence[Job],
     hurdles: Mapping[tuple[str, str], bool],
+    nulls: Mapping[tuple[str, str], SimulatedNull] | None = None,
+    no_paths: Mapping[tuple[str, str], str] | None = None,
 ) -> tuple[list[HoldoutJob], list[sc.HoldoutCard]]:
     """Return the holdout jobs (indicators x scores fed, seeded as in `run_all`, then the
     controls with their own seeds) and the cards that cannot be run (with why). A test is
-    measured in full when it passed its tier hurdle in training (`hurdles`)."""
+    measured in full when it passed its tier hurdle in training (`hurdles`). `nulls`: simulated
+    markets by (indicator, score); `no_paths`: why a test that needs them has none."""
     tests = sorted((i, s) for i, spec in specs.items() for s in spec.feeds)
     seeds = np.random.SeedSequence(seed).generate_state(len(tests), dtype=np.uint32)
     jobs: list[HoldoutJob] = []
@@ -507,7 +511,9 @@ def holdout_jobs(
             idle.append(card)
             continue
         own = _own_settings(settings, spec.tier, ind, surrogates_by_tier)
-        jobs.append(HoldoutJob(card, p.samples[score], common.windows, own, int(sd)))
+        card.no_paths = (no_paths or {}).get((ind, score), "")
+        sim = (nulls or {}).get((ind, score))
+        jobs.append(HoldoutJob(card, p.samples[score], common.windows, own, int(sd), sim))
     for j in controls:
         c = j.card
         passed = hurdles.get((c.indicator, c.score), False)
@@ -523,7 +529,8 @@ def run_holdout_job(job: HoldoutJob, first_test_year: int) -> sc.HoldoutCard:
     rng = np.random.default_rng(job.seed)
     card = replace(job.card)
     try:
-        return sc.holdout_card(card, job.sample, job.windows, job.settings, rng, first_test_year)
+        return sc.holdout_card(card, job.sample, job.windows, job.settings, rng, first_test_year,
+                               job.sim)  # fmt: skip
     except DataError as exc:
         fresh = replace(job.card)  # nothing half-measured is kept
         fresh.status = f"could not be scored: {exc}"
