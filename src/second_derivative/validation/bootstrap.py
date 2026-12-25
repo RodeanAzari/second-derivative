@@ -182,6 +182,7 @@ def pessimistic_parts(
     event = y == 1
     values, level = np.unique(x, return_inverse=True)
     level_event = 2 * level + event
+    n_codes = 2 * len(values)
     # 0 = not an early-warning row, 1-4 = no event / event (+2) without / with a flag (+1),
     # 5 = no usable flag.
     usable = np.isin(flag, (0.0, 1.0))
@@ -196,13 +197,12 @@ def pessimistic_parts(
         if unusable or n1 == 0 or n0 == 0:
             raise DataError("needs flags, events and non-events on early-warning rows")
         j = ev_flagged / n1 - no_flagged / n0
-        count = np.bincount(level_event[idx], minlength=2 * len(values)).reshape(-1, 2)
-        ends = np.cumsum(count.sum(axis=1))
-        starts = np.r_[0, ends[:-1]]
-        events = count[:, 1]
-        m1 = float(events.sum())
-        rank_sum = np.sum(events * ((starts + ends + 1) / 2.0))
-        a = (rank_sum - m1 * (m1 + 1) / 2) / (m1 * (len(idx) - m1))
+        # Twice the Mann-Whitney U: each event beats the non-events below it, ties count half.
+        count = np.bincount(level_event[idx], minlength=n_codes)
+        others, events = count[::2], count[1::2]
+        upto = np.cumsum(others)
+        m0 = int(upto[-1])
+        a = int(events @ (2 * upto - others)) / 2.0 / (float(len(idx) - m0) * m0)
         bss = 1.0 - np.mean(err[idx]) / np.mean(err_ref[idx])
         return np.array([a, bss, j])
 

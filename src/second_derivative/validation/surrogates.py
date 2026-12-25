@@ -31,11 +31,19 @@ def _columns(x: ArrayLike) -> Floats:
 
 
 def _rank_remap(cur: Floats, sorted_x: Floats) -> Floats:
-    """Give each column of each draw the original values, in the order of `cur`'s values."""
-    order = np.argsort(cur, axis=1, kind="stable")
-    out = np.empty_like(cur)
-    np.put_along_axis(out, order, np.broadcast_to(sorted_x, cur.shape), axis=1)
-    return out
+    """Give each row of `cur` (draws x columns, time) the original values of its column
+    (`sorted_x`, the same rows sorted), in the order of `cur`'s values."""
+    order = np.argsort(cur, axis=1)
+    flat = order + np.arange(0, cur.size, cur.shape[1])[:, None]
+    ranked = cur.ravel()[flat]
+    # The default sort is several times faster but may order ties by machine: give the rare row
+    # with a tie to the stable one.
+    tied = np.flatnonzero((ranked[:, 1:] == ranked[:, :-1]).any(axis=1))
+    if len(tied):
+        flat[tied] = np.argsort(cur[tied], axis=1, kind="stable") + tied[:, None] * cur.shape[1]
+    out = np.empty(cur.size)
+    out[flat] = sorted_x
+    return out.reshape(cur.shape)
 
 
 def iaaft(
@@ -66,34 +74,44 @@ def iaaft(
         if a.shape[0] < 4:
             raise DataError("too few rows to take differences")
     n, m = a.shape
-    sorted_x = np.sort(a, axis=0)
-    spec = np.fft.rfft(a, axis=0)
-    amp = np.abs(spec)
-    phase0 = np.angle(spec)
     # Start: shuffle rows, one shuffle per column, so columns start unrelated in time.
-    cur = np.stack(
-        [np.stack([rng.permutation(a[:, j]) for j in range(m)], axis=1) for _ in range(reps)]
-    )
+    cur = np.stack([rng.permutation(a[:, j]) for _ in range(reps) for j in range(m)])
+    spec = np.fft.rfft(a.T, axis=1)
+    phase0 = np.exp(1j * np.angle(spec))
+    target = np.abs(spec) * phase0
+    sorted_x = np.sort(a.T, axis=1)
+    done = np.empty((reps, m, n))
+    live = np.arange(reps)  # draws whose rank order still changes
     for _ in range(max_iter):
-        before = cur
-        f = np.fft.rfft(cur, axis=1)
+        f = np.fft.rfft(cur, axis=1).reshape(len(live), m, -1)
         # New phases = original phases turned by one common angle per frequency, the angle
         # closest to the current phases, each column weighted by its current amplitude
         # (Schreiber & Schmitz 2000): alpha = arg(sum |F| exp(i(phi - phi0))). Relative phases
         # between columns (their cross-spectrum) stay the original's; with one column this
         # keeps the current phases unchanged. Unweighted, a constant column (no amplitude
         # outside frequency 0, phi = phi0 = 0) voted for alpha = 0 at every frequency and
-        # pulled the surrogates back to the original.
-        alpha = np.angle(np.sum(f * np.exp(-1j * phase0[None]), axis=2))
-        ph = phase0[None] + alpha[:, :, None]
-        cur = np.fft.irfft(amp[None] * np.exp(1j * ph), n=n, axis=1)
-        cur = _rank_remap(cur, sorted_x)
-        # Every column always holds the same values, so equal arrays mean an unchanged rank order.
-        if np.array_equal(cur, before):
+        # pulled the surrogates back to the original. The turn exp(i alpha) is the sum over its
+        # own size (1 where the sum is 0), which needs no angles.
+        turn = np.einsum("rmk,mk->rk", f, phase0.conj())
+        size = np.abs(turn)
+        turn = np.divide(turn, size, out=np.ones_like(turn), where=size > 0)
+        new = np.fft.irfft((target * turn[:, None]).reshape(len(cur), -1), n=n, axis=1)
+        new = _rank_remap(new, np.tile(sorted_x, (len(live), 1)))
+        # Every column always holds the same values, so equal arrays mean an unchanged rank
+        # order: further rounds would change nothing.
+        moved = (new != cur).reshape(len(live), -1).any(axis=1)
+        new = new.reshape(len(live), m, n)
+        if not moved.all():
+            done[live[~moved]] = new[~moved]
+            live, new = live[moved], new[moved]
+        cur = new.reshape(-1, n)
+        if len(live) == 0:
             break
+    done[live] = cur.reshape(-1, m, n)
+    cur = done.transpose(0, 2, 1)
     if differences:
         cur = first + np.concatenate([np.zeros((reps, 1, m)), np.cumsum(cur, axis=1)], axis=1)
-    return np.asarray(cur[:, :, 0] if one else cur, dtype="float64")
+    return np.ascontiguousarray(cur[:, :, 0] if one else cur, dtype="float64")
 
 
 def tail_p(

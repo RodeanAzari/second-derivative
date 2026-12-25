@@ -12,6 +12,7 @@ row t is dropped when
 Splits are row positions into the `dates` passed in, which must be increasing and unique.
 """
 
+import functools
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -111,6 +112,17 @@ def cpcv(
     Each row is tested in C(n_blocks - 1, test_blocks - 1) splits. Split names list the test
     blocks, e.g. "3+7"."""
     d = _check_dates(dates)
+    return list(
+        _cpcv(d.as_unit("ns").asi8.tobytes(), horizon_months, n_blocks, test_blocks, embargo_weeks)
+    )
+
+
+# A noise line scores hundreds of draws on the same few sets of weeks.
+@functools.lru_cache(maxsize=64)
+def _cpcv(
+    days: bytes, horizon_months: int, n_blocks: int, test_blocks: int, embargo_weeks: int
+) -> tuple[Split, ...]:
+    d = pd.DatetimeIndex(np.frombuffer(days, dtype="datetime64[ns]"))
     _check_horizon(horizon_months, embargo_weeks)
     if not 1 <= test_blocks < n_blocks:
         raise DataError("need 1 <= test_blocks < n_blocks")
@@ -124,8 +136,11 @@ def cpcv(
             test[blocks[b]] = True
         train = purge_mask(d, test, horizon_months, embargo_weeks)
         name = "+".join(str(b) for b in chosen)
-        out.append(Split(name, np.flatnonzero(train), np.flatnonzero(test)))
-    return out
+        split = Split(name, np.flatnonzero(train), np.flatnonzero(test))
+        split.train.setflags(write=False)  # shared by every caller
+        split.test.setflags(write=False)
+        out.append(split)
+    return tuple(out)
 
 
 def episode_window(dates: pd.DatetimeIndex, decline: Decline, before_weeks: int = 104) -> Bools:

@@ -48,37 +48,43 @@ def _firth_base(y: Floats) -> Logit:
     return Logit(float(np.log(rate / (1 - rate))), 0.0)
 
 
-def _firth(design: Floats, y: Floats, max_iter: int) -> Floats:
-    """Return Firth's penalised maximum-likelihood coefficients (Newton steps on the modified
-    score U* = X'(y - mu + h (1/2 - mu)), h the hat diagonal, with step halving)."""
+def _firth(x: Floats, y: Floats, max_iter: int) -> tuple[float, float]:
+    """Return Firth's penalised maximum-likelihood (intercept, slope): Newton steps on the
+    modified score U* = X'(y - mu + h (1/2 - mu)), h the hat diagonal, with step halving. The
+    2 x 2 information matrix [[s0, s1], [s1, s2]] is written out: this runs 45 times per
+    scored series."""
+    event = y == 1.0
+    xx = x * x
 
-    def penalised(beta: Floats) -> float:
-        mu = np.clip(1.0 / (1.0 + np.exp(-(design @ beta))), 1e-300, 1 - 1e-16)
-        info = (design * (mu * (1.0 - mu))[:, None]).T @ design
-        sign, logdet = np.linalg.slogdet(info)
-        ll = float(np.sum(y * np.log(mu) + (1.0 - y) * np.log1p(-mu)))
-        return ll + 0.5 * logdet if sign > 0 else -np.inf
-
-    beta = np.zeros(design.shape[1])
-    beta[0] = _firth_base(y).intercept
-    current = penalised(beta)
-    for _ in range(max_iter):
-        mu = 1.0 / (1.0 + np.exp(-(design @ beta)))
+    def at(b0: float, b1: float) -> tuple[float, Floats, Floats, tuple[float, float, float, float]]:
+        """Return (penalised log likelihood, mu, w, (s0, s1, s2, determinant))."""
+        mu = 1.0 / (1.0 + np.exp(-(b0 + b1 * x)))
         w = mu * (1.0 - mu)
-        info = (design * w[:, None]).T @ design
-        inv = np.linalg.inv(info)
-        h = w * np.einsum("ij,jk,ik->i", design, inv, design)
-        step = inv @ (design.T @ (y - mu + h * (0.5 - mu)))
+        s0, s1, s2 = float(w.sum()), float(w @ x), float(w @ xx)
+        det = s0 * s2 - s1 * s1
+        safe = np.clip(mu, 1e-300, 1 - 1e-16)
+        ll = float(np.log(safe[event]).sum() + np.log1p(-safe[~event]).sum())
+        return (ll + 0.5 * float(np.log(det)) if det > 0 else -np.inf), mu, w, (s0, s1, s2, det)
+
+    b0, b1 = _firth_base(y).intercept, 0.0
+    current, mu, w, (s0, s1, s2, det) = at(b0, b1)
+    for _ in range(max_iter):
+        if det <= 0:
+            raise DataError("fit_logit (Firth): the information matrix is singular")
+        h = w * (s2 - 2.0 * s1 * x + s0 * xx) / det
+        u = y - mu + h * (0.5 - mu)
+        u0, u1 = float(u.sum()), float(u @ x)
+        d0, d1 = (s2 * u0 - s1 * u1) / det, (s0 * u1 - s1 * u0) / det
         scale = 1.0
         while scale > 1e-6:
-            trial = beta + scale * step
-            value = penalised(trial)
-            if value >= current - 1e-12:
+            trial = at(b0 + scale * d0, b1 + scale * d1)
+            if trial[0] >= current - 1e-12:
                 break
             scale /= 2.0
-        beta, current = trial, value
-        if np.max(np.abs(scale * step)) < 1e-10:
-            return np.asarray(beta, dtype="float64")
+        b0, b1 = b0 + scale * d0, b1 + scale * d1
+        current, mu, w, (s0, s1, s2, det) = trial
+        if scale * max(abs(d0), abs(d1)) < 1e-10:
+            return b0, b1
     raise DataError("fit_logit (Firth) did not converge")
 
 
@@ -100,10 +106,10 @@ def fit_logit(x: ArrayLike, y: ArrayLike, max_iter: int = 100, firth: bool = Fal
     base = _firth_base if firth else _base
     if xx.min() == xx.max():
         return base(yy)
-    design = np.column_stack([np.ones(len(xx)), xx])
     if firth:
-        b = _firth(design, yy, max_iter)
-        return Logit(float(b[0]), float(b[1])) if b[1] > 0 else base(yy)
+        intercept, slope = _firth(xx, yy, max_iter)
+        return Logit(intercept, slope) if slope > 0 else base(yy)
+    design = np.column_stack([np.ones(len(xx)), xx])
     beta = np.array([_base(yy).intercept, 0.0])
     for _ in range(max_iter):
         mu = 1.0 / (1.0 + np.exp(-(design @ beta)))
