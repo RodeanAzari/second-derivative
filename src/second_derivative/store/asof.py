@@ -5,11 +5,15 @@ with a later `available_at`; nothing is updated in place (CLAUDE.md §2 rules 1-
 """
 
 import functools
+import weakref
+from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 import duckdb
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from second_derivative.conventions.calendar import NEW_YORK, asof_cutoff
 from second_derivative.errors import DataError
@@ -86,6 +90,7 @@ def write_observations(
         return 0
     prepared = _prepare(rows)
     stamp = _to_naive_utc(ingested_at)
+    _rows_read.clear()
     con.begin()
     try:
         con.register("incoming", prepared)
@@ -120,43 +125,38 @@ def write_observations(
     return int(inserted[0]) if inserted else 0
 
 
-_ASOF_SQL = """
-    SELECT period_date,
-           arg_max(value, available_at)   AS value,
-           max(available_at)              AS available_at,
-           min(available_at)              AS first_available_at,
-           arg_max(vintage, available_at) AS vintage
-    FROM observations
-    WHERE series_id = ? AND available_at <= ?
-    GROUP BY period_date
-    ORDER BY period_date
-"""
-# The same, but a period's first publication also counts from period date + the proxy lag.
-_ASOF_PROXY_SQL = """
-    WITH rows AS (
-        SELECT period_date, value, available_at, vintage,
-               available_at = min(available_at) OVER (PARTITION BY period_date) AS first_row
-        FROM observations WHERE series_id = ?
-    )
-    SELECT period_date,
-           arg_max(value, available_at)   AS value,
-           max(available_at)              AS available_at,
-           min(available_at)              AS first_available_at,
-           arg_max(vintage, available_at) AS vintage
-    FROM rows
-    WHERE available_at <= ? OR (first_row AND period_date + CAST(? AS INTEGER) <= ?)
-    GROUP BY period_date
-    ORDER BY period_date
-"""
-
-
-# Every stored row of one series up to the cutoff, for series read with a lag floor.
+# Every stored row of one series, in publication order within each period.
 _ROWS_SQL = """
     SELECT period_date, value, available_at, vintage
     FROM observations
-    WHERE series_id = ? AND available_at <= ?
+    WHERE series_id = ?
     ORDER BY period_date, available_at
 """
+_Key = tuple[str, int | None, int | None]  # series, lag floor, proxy lag
+_CACHED_ROWS = 2_000_000  # rows kept in memory per connection (at most about 200 MB)
+
+
+@dataclass
+class _Rows:
+    """Every stored row of one series as arrays, ordered by period, then publication time. Times
+    are naive UTC. `counts_from`: when each row counts (the lags of `asof` applied). `view`: the
+    last frame `asof` returned and how many rows it counted; later dates only add rows, so the
+    same count is the same frame."""
+
+    period: NDArray[np.datetime64]
+    value: NDArray[np.float64]
+    available: NDArray[np.datetime64]
+    vintage: NDArray[np.datetime64]
+    counts_from: NDArray[np.datetime64]
+    view: tuple[int, pd.DataFrame] | None = None
+
+
+# A query scans the whole table (tens of ms), and the weekly loops read a series on thousands of
+# dates, so each connection keeps the rows it has read. `write_observations`, the only writer,
+# empties every connection's rows; no other process can write while a connection is open.
+_rows_read: weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, OrderedDict[_Key, _Rows]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 @functools.cache
@@ -174,39 +174,38 @@ def lag_floor_days(series_id: str) -> int | None:
     return _configured_floors().get(":".join(parts[:2])) if len(parts) >= 2 else None
 
 
-def _floored(rows: pd.DataFrame, floor_days: int, cutoff: datetime) -> pd.DataFrame:
-    """Aggregate stored rows as `_ASOF_SQL` does, with the lag floor applied.
+def _new_york_18h(periods: NDArray[np.datetime64], days: int) -> NDArray[np.datetime64]:
+    """Return 18:00 New York time `days` after each period date, in naive UTC."""
+    local = pd.DatetimeIndex(periods) + pd.Timedelta(days=days, hours=18)
+    utc = local.tz_localize(NEW_YORK).tz_convert(UTC).tz_localize(None)
+    return utc.to_numpy(dtype="datetime64[us]")
 
-    A row without a vintage counts from max(its stored time, 18:00 New York on period date +
-    `floor_days`); a row with a vintage from its stored time. The value is still the latest
-    stored row among those that count, so a floored row never overrides a later revision.
-    """
-    if rows.empty:
-        return rows.assign(first_available_at=rows["available_at"])
-    periods = pd.to_datetime(rows["period_date"])
-    stored = pd.to_datetime(rows["available_at"]).astype("datetime64[us]").to_numpy()
-    floor_at = (
-        pd.DatetimeIndex(periods + pd.Timedelta(days=floor_days, hours=18))
-        .tz_localize(NEW_YORK)
-        .tz_convert(UTC)
-        .tz_localize(None)
-        .astype("datetime64[us]")
-    )
-    lag_dated = rows["vintage"].isna().to_numpy()
-    effective = np.where(lag_dated, np.maximum(stored, floor_at.to_numpy()), stored)
-    counted = rows.assign(effective=effective).loc[effective <= np.datetime64(cutoff, "us")]
-    latest = counted.groupby("period_date", sort=True).tail(1).set_index("period_date")
-    return pd.DataFrame(
-        {
-            "period_date": latest.index,
-            "value": latest["value"].to_numpy(),
-            "available_at": latest["effective"].to_numpy(),
-            "first_available_at": counted.groupby("period_date", sort=True)["effective"]
-            .min()
-            .to_numpy(),
-            "vintage": latest["vintage"].to_numpy(),
-        }
-    )
+
+def _stored(
+    con: duckdb.DuckDBPyConnection, series_id: str, floor_days: int | None, proxy_days: int | None
+) -> _Rows:
+    held = _rows_read.setdefault(con, OrderedDict())
+    key = (series_id, floor_days, proxy_days)
+    if key in held:
+        held.move_to_end(key)
+        return held[key]
+    frame = con.execute(_ROWS_SQL, [series_id]).df()
+    period = frame["period_date"].to_numpy(dtype="datetime64[us]")
+    available = frame["available_at"].to_numpy(dtype="datetime64[us]")
+    vintage = pd.to_datetime(frame["vintage"]).to_numpy(dtype="datetime64[us]")
+    counts_from = available
+    if floor_days is not None:
+        floor = _new_york_18h(period, floor_days)
+        counts_from = np.where(np.isnat(vintage), np.maximum(floor, available), available)
+    elif proxy_days is not None:
+        first = np.r_[True, period[1:] != period[:-1]][: len(period)]
+        proxy = _new_york_18h(period, proxy_days)
+        counts_from = np.where(first, np.minimum(proxy, available), available)
+    rows = _Rows(period, frame["value"].to_numpy(dtype="float64"), available, vintage, counts_from)
+    held[key] = rows
+    while len(held) > 1 and sum(len(r.period) for r in held.values()) > _CACHED_ROWS:
+        held.popitem(last=False)
+    return rows
 
 
 def asof(
@@ -234,40 +233,54 @@ def asof(
     """
     if proxy_lag_days is not None and proxy_lag_days < 0:
         raise DataError("proxy_lag_days must be zero or more")
-    cutoff = _to_naive_utc(asof_cutoff(as_of))
+    cutoff = np.datetime64(_to_naive_utc(asof_cutoff(as_of)), "us")
     floor_days = lag_floor_days(series_id)
     if floor_days is not None and proxy_lag_days is not None:
         raise DataError(f"{series_id}: a lag floor and a proxy lag cannot be combined")
-    if floor_days is not None:
-        frame = _floored(con.execute(_ROWS_SQL, [series_id, cutoff]).df(), floor_days, cutoff)
-    elif proxy_lag_days is None:
-        frame = con.execute(_ASOF_SQL, [series_id, cutoff]).df()
+    rows = _stored(con, series_id, floor_days, proxy_lag_days)
+    at = np.flatnonzero(rows.counts_from <= cutoff)
+    # Not with a proxy lag: its reported times also depend on the date itself.
+    if proxy_lag_days is None and rows.view is not None and rows.view[0] == len(at):
+        return rows.view[1].copy(deep=False)  # copy-on-write: a caller's changes stay its own
+    period, known = rows.period[at], rows.counts_from[at]
+    new = np.r_[True, period[1:] != period[:-1]][: len(at)]
+    starts = np.flatnonzero(new)
+    last = np.r_[starts[1:], len(at)][: len(starts)] - 1
+    first_known = np.minimum.reduceat(known, starts) if len(at) else known
+    newest = known[last]
+    if proxy_lag_days is not None:
+        # The proxy time stands in only for a publication still to come.
+        published = rows.available[at][last]
+        newest = np.where(published <= cutoff, published, newest)
+    vintage = rows.vintage[at]
+    # The value is the latest stored row among those that count, so a floored row never overrides
+    # a later revision.
+    if floor_days is None:
+        # A period's vintage is its newest known one: a row without one does not hide it.
+        dated = np.maximum.accumulate(np.where(np.isnat(vintage), -1, np.arange(len(at))))
+        found = dated[last] >= starts
+        vintage = np.where(found, vintage[dated[last]], np.datetime64("NaT", "us"))
     else:
-        frame = con.execute(_ASOF_PROXY_SQL, [series_id, cutoff, proxy_lag_days, as_of]).df()
-    available = _ny(frame["available_at"])
-    first = _ny(frame["first_available_at"])
-    if proxy_lag_days is not None and len(frame):
-        periods = pd.to_datetime(frame["period_date"])
-        proxy = pd.DatetimeIndex(
-            [asof_cutoff((p + pd.Timedelta(days=proxy_lag_days)).date()) for p in periods]
-        )
-        earlier = proxy < first
-        # A row published after the cutoff counted only by its proxy time; it must be the
-        # period's first row, and then the only one counted (revisions come later still).
-        by_proxy = available > pd.Timestamp(asof_cutoff(as_of))
-        first = first.where(~earlier, proxy)
-        available = available.where(~by_proxy, proxy)
-    return pd.DataFrame(
+        vintage = vintage[last]
+    frame = pd.DataFrame(
         {
-            "value": frame["value"].astype("float64").to_numpy(),
-            "available_at": available,
-            "first_available_at": first,
-            "vintage": pd.to_datetime(frame["vintage"]).astype("datetime64[us]").to_numpy(),
+            "value": rows.value[at][last],
+            "available_at": _ny(newest),
+            "first_available_at": _ny(first_known),
+            "vintage": vintage,
         },
-        index=pd.DatetimeIndex(
-            pd.to_datetime(frame["period_date"]).astype("datetime64[us]"), name="period_date"
-        ),
+        index=pd.DatetimeIndex(period[last], name="period_date"),
     )
+    rows.view = (len(at), frame)
+    return frame.copy(deep=False)
+
+
+def rows_known(con: duckdb.DuckDBPyConnection, series_id: str, as_of: date) -> int:
+    """Return how many stored rows of the series `asof` counts on `as_of`. Later dates only add
+    rows, so two dates with the same number see exactly the same data."""
+    rows = _stored(con, series_id, lag_floor_days(series_id), None)
+    cutoff = np.datetime64(_to_naive_utc(asof_cutoff(as_of)), "us")
+    return int(np.count_nonzero(rows.counts_from <= cutoff))
 
 
 def stored_rows(con: duckdb.DuckDBPyConnection, series_id: str) -> pd.DataFrame:
@@ -296,6 +309,6 @@ def stored_rows(con: duckdb.DuckDBPyConnection, series_id: str) -> pd.DataFrame:
     )
 
 
-def _ny(naive_utc: pd.Series) -> pd.DatetimeIndex:
+def _ny(naive_utc: pd.Series | NDArray[np.datetime64]) -> pd.DatetimeIndex:
     stamps = pd.DatetimeIndex(pd.to_datetime(naive_utc).astype("datetime64[us]"))
     return stamps.tz_localize(UTC).tz_convert(NEW_YORK)

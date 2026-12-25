@@ -432,3 +432,23 @@ def test_lagged_and_led_hand_values() -> None:
 def test_bad_input_fails_loudly(call: Callable[[], object], match: str) -> None:
     with pytest.raises(DataError, match=match):
         call()
+
+
+def test_rank_remap_gives_tied_values_in_time_order() -> None:
+    # The fast sort may order ties differently from one processor to the next.
+    rng = np.random.default_rng(4)
+    cur = np.vstack([rng.integers(0, 5, 300).astype("float64"), rng.normal(size=300)])
+    wanted = np.empty_like(cur)
+    for row, out in zip(cur, wanted, strict=True):
+        out[sorted(range(300), key=lambda t: (row[t], t))] = np.arange(300.0)
+    ranks_in = np.tile(np.arange(300.0), (2, 1))
+    assert np.array_equal(sg._rank_remap(cur, ranks_in), wanted)
+
+
+def test_surrogates_do_not_depend_on_which_draws_settle_first() -> None:
+    # Draws that stop changing are set aside: each must equal the same draw made on its own.
+    x = np.random.default_rng(5).normal(size=12)
+    together = sg.iaaft(x, 20, np.random.default_rng(6), max_iter=60)
+    rng = np.random.default_rng(6)
+    alone = np.vstack([sg.iaaft(x, 1, rng, max_iter=60) for _ in range(20)])
+    assert np.array_equal(together, alone)

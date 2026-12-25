@@ -133,6 +133,8 @@ def _replay_path(
     fresh = ft.fresh_from(first, grid, spec.max_staleness_days)
     value = np.full(len(grid), np.nan)
     pct = np.full(len(grid), np.nan)
+    seen: list[int] = []
+    latest = (float("nan"), float("nan"))
     for i, d in enumerate(grid):
         if not fresh[i]:
             continue
@@ -140,15 +142,10 @@ def _replay_path(
         data_d = {key: data[known_ns <= cut] for key, data, known_ns in inputs}
         if len(data_d[inputs[0][0]]) == 0:
             continue
-        try:
-            h = apply_transform(spec.transform, input_series(spec, data_d), data_d).dropna()
-        except DataError:
-            continue
-        if h.empty:
-            continue
-        value[i] = float(h.iloc[-1])
-        if ft._long_enough(pd.DatetimeIndex(h.index), spec.min_history_months):
-            pct[i] = ft._pct_of_last(h)
+        rows = [len(x) for x in data_d.values()]
+        if rows != seen:  # with no new period since the last date read, nothing can differ
+            latest, seen = ft._read_last(spec, data_d), rows
+        value[i], pct[i] = latest
     return value, pct
 
 

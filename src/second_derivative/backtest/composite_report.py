@@ -7,7 +7,6 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 
-import duckdb
 import pandas as pd
 
 from second_derivative.backtest.features import weekly_feature
@@ -16,6 +15,7 @@ from second_derivative.indicators.schema import IndicatorSpec, Score
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.scores.composite import Composite, Member, build, rank
 from second_derivative.scores.config import CategoryTable, ScoresConfig
+from second_derivative.store.schema import worker_reader
 
 
 @dataclass(frozen=True)
@@ -30,11 +30,7 @@ class Run:
 
 def _feature(args: tuple[str, IndicatorSpec, list[date]]) -> pd.Series:
     db, spec, grid = args
-    con = duckdb.connect(db, read_only=True)
-    try:
-        return weekly_feature(con, spec, grid).pct
-    finally:
-        con.close()
+    return weekly_feature(worker_reader(db), spec, grid).pct
 
 
 def run(
