@@ -116,7 +116,8 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
 - **PRs:** gate merges on `gh --json` all-pass once checks have registered. Never merge a stacked
   PR's base with `--delete-branch` (GitHub closes the dependent PR).
 - **Stop hook:** `scripts/check.sh` over 300 s counts as a failure, which a long run using most
-  cores can cause. Say so; don't weaken the check.
+  cores can cause. Say so; don't weaken the check. Pause your own jobs meanwhile (`kill -STOP`).
+- **`/tmp` is in memory:** put store copies and other large files under `data/`.
 
 ## How we work (build loop)
 **Each session and step**
@@ -127,8 +128,8 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
 4. After each completed step rewrite PROGRESS.md; it is never a log. Worktree and subagent
    sessions report back instead of writing it.
 
-**Subagents** (the owner wants them used): use them to speed the build when parts are independent, such as
-separate repairs, or a review by someone who did not write the code. Not for small lookups.
+**Subagents** (the owner wants them used): use them to speed the build when parts are independent,
+such as separate repairs, or a review by someone who did not write the code. Not for small lookups.
 - Give each one a narrow brief: goal, spec section, files, done-when, and the §2 rules that apply.
   One that edits gets its own worktree and branch; no two edit the same files.
 - They never merge, tag, open the holdout, touch the live store or holdings, or change a frozen
