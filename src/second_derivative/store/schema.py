@@ -1,5 +1,6 @@
 """Open the DuckDB store and apply numbered migrations in order (CLAUDE.md §15.6)."""
 
+import functools
 import re
 from pathlib import Path
 
@@ -55,3 +56,11 @@ def connect(path: Path | str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(path))
     migrate(con)
     return con
+
+
+@functools.lru_cache(maxsize=1)
+def worker_reader(path: str) -> duckdb.DuckDBPyConnection:
+    """Return this worker process's read-only connection, open until the process ends. `asof`
+    keeps the rows a connection has read, so one connection per job would read the same series
+    again for every job. For worker processes only: an open reader blocks every writer."""
+    return duckdb.connect(path, read_only=True)
