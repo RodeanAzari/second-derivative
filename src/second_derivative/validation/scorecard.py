@@ -717,6 +717,12 @@ def _holdout_rows(s: UsSample, first_test_year: int) -> tuple[Bools, Bools]:
     return has & np.asarray(s.dates.year >= FIT_FROM, dtype=bool), hold
 
 
+def _holdout_years(s: UsSample, first_test_year: int) -> Bools:
+    """Return the holdout weeks by date alone, for `detection`: weeks inside a recession, its
+    first one included, have no label."""
+    return np.asarray(s.dates.year >= first_test_year, dtype=bool)
+
+
 def _holdout_skill(
     s: UsSample, first_test_year: int, boot_reps: int, rng: np.random.Generator
 ) -> Skill:
@@ -763,7 +769,7 @@ def holdout_noise_line(
             p = max(p, sim.p_of_path(DISCOVERY, path))
         w = None
         if s.timing == "coincident":
-            w = detection_quality(*detection(sk_s, hold))
+            w = detection_quality(*detection(sk_s, _holdout_years(sk_s, first_test_year)))
         scores.append(raw_score(sk, _stability(aucs), _holdout_replication(a, p), w))
     if not scores:
         raise DataError("no noise draw could be scored")
@@ -813,7 +819,9 @@ def holdout_card(
     card.auc_lo, card.auc_hi = sk.auc_ci
     card.bss, card.hit_rate, card.false_alarm = sk.bss, sk.hit, sk.false_alarm
     if s.timing == "coincident":
-        card.detect_delay_weeks, card.false_detection = detection(s, hold)
+        card.detect_delay_weeks, card.false_detection = detection(
+            s, _holdout_years(s, first_test_year)
+        )
     card.decade_aucs = decade_aucs(s, hold, first_test_year, last_year)
     card.stability = _stability(list(card.decade_aucs.values()))
     card.replication = _holdout_replication(card.auc, card.p)
