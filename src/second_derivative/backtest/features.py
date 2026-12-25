@@ -15,7 +15,7 @@ that never changed before), only the weeks from that release on do.
 """
 
 import bisect
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date
 from typing import Literal
@@ -29,13 +29,14 @@ from second_derivative.conventions.freshness import latest_value
 from second_derivative.errors import DataError
 from second_derivative.indicators.compute import PANEL, history_as_of, input_refs, load_input
 from second_derivative.indicators.registry import (
+    Data,
     apply_transform,
     input_series,
     series_key,
     store_series_id,
 )
 from second_derivative.indicators.schema import IndicatorSpec, SeriesRef, splice_ref
-from second_derivative.store.asof import asof
+from second_derivative.store.asof import asof, rows_known
 
 VERIFY_WEEKS = 8
 _RTOL = 1e-9
@@ -114,28 +115,23 @@ def _utc(values: object) -> pd.DatetimeIndex:
 def _counts_from(available_at: pd.Series) -> pd.Series:
     """Return the first as-of date each publication counts for (§5: after 18:00 New York time
     it counts for the next day)."""
-    ny = _utc(available_at.to_numpy()).tz_convert(NEW_YORK)
+    ny = _utc(available_at.array).tz_convert(NEW_YORK)
     day = ny.normalize().tz_localize(None)
     late = (ny.hour * 3600 + ny.minute * 60 + ny.second) > 18 * 3600
     return pd.Series(day + pd.to_timedelta(late.astype(int), unit="D"), index=available_at.index)
 
 
-def _revision_free(con: duckdb.DuckDBPyConnection, sid: str, last: date) -> bool:
-    cutoff = asof_cutoff(last).astimezone(UTC).replace(tzinfo=None)  # the store is naive UTC
-    n, distinct = con.execute(
-        "SELECT count(*), count(DISTINCT period_date) FROM observations "
-        "WHERE series_id = ? AND available_at <= ?",
-        [sid, cutoff],
-    ).fetchone() or (0, 0)
-    return bool(n == distinct)
-
-
 def revision_free(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec, last: date) -> bool:
     """Return True if every input series holds exactly one value per period among the rows
     published by `last`, so each period has the same value in every as-of view."""
-    return all(
-        _revision_free(con, sid, last) for ref in input_refs(spec) for sid in _store_ids(con, ref)
-    )
+    cutoff = asof_cutoff(last).astimezone(UTC).replace(tzinfo=None)  # the store is naive UTC
+    ids = [sid for ref in input_refs(spec) for sid in _store_ids(con, ref)]
+    revised = con.execute(
+        "SELECT 1 FROM observations WHERE series_id IN (SELECT unnest(?)) AND available_at <= ? "
+        "GROUP BY series_id, period_date HAVING count(*) > 1 LIMIT 1",
+        [ids, cutoff],
+    ).fetchone()
+    return revised is None
 
 
 def late_revision_week(
@@ -145,9 +141,9 @@ def late_revision_week(
     before it each period has one value in every as-of view. `len(grid)` if there is none, or if
     the first revision came before `LATE_REVISIONS_FROM`."""
     first = con.execute(
-        "SELECT min(available_at) FROM (SELECT available_at, row_number() OVER "
-        "(PARTITION BY series_id, period_date ORDER BY available_at) AS n "
-        "FROM observations WHERE list_contains(?, series_id)) WHERE n = 2",
+        "SELECT min(second) FROM (SELECT min(available_at, 2)[2] AS second FROM observations "
+        "WHERE series_id IN (SELECT unnest(?)) GROUP BY series_id, period_date "
+        "HAVING count(*) > 1)",
         [list(series_ids)],
     ).fetchone()
     if first is None or first[0] is None:
@@ -227,9 +223,15 @@ def _live_path(
 ) -> tuple[np.ndarray, np.ndarray]:
     value = np.full(len(grid), np.nan)
     pct = np.full(len(grid), np.nan)
+    ids = [sid for ref in input_refs(spec) for sid in _store_ids(con, ref)]
+    seen: list[int] = []
+    latest = (float("nan"), float("nan"))
     for i, d in enumerate(grid):
         if _main_fresh(con, spec, d):
-            value[i], pct[i] = _live(con, spec, d)
+            known = [rows_known(con, sid, d) for sid in ids]
+            if known != seen:  # with no new row since the last date read, nothing can differ
+                latest, seen = _live(con, spec, d), known
+            value[i], pct[i] = latest
     return value, pct
 
 
@@ -272,10 +274,10 @@ def read_weekly(
     main = avail[0].reindex(periods)
     if main.isna().any():
         raise DataError(f"{spec.id}: a period has no publication time")
-    known_utc = _utc(main.to_numpy()).as_unit("ns").asi8
+    known_utc = _utc(main.array).as_unit("ns").asi8
     for a in avail[1:]:
         pos = pd.DatetimeIndex(a.index).searchsorted(periods, side="right") - 1
-        a_ns = _utc(a.to_numpy()).as_unit("ns").asi8
+        a_ns = _utc(a.array).as_unit("ns").asi8
         other = np.where(pos >= 0, a_ns[np.clip(pos, 0, None)], np.iinfo(np.int64).min)
         known_utc = np.maximum(known_utc, other)
     # Each grid date reads the latest period whose value is known by its cutoff.
@@ -321,6 +323,8 @@ def _replay_path(
     main_key = series_key(refs[0])
     value = np.full(len(grid), np.nan)
     pct = np.full(len(grid), np.nan)
+    seen: list[int] = []
+    latest = (float("nan"), float("nan"))
     for i, d in enumerate(grid):
         cut = pd.Timestamp(asof_cutoff(d))
         data: dict[str, pd.Series | pd.DataFrame] = {}
@@ -340,16 +344,23 @@ def _replay_path(
         published = _utc([newest_pub]).tz_convert(NEW_YORK)[0].date()
         if (d - published).days > spec.max_staleness_days:
             continue
-        try:
-            h = apply_transform(spec.transform, input_series(spec, data), data).dropna()
-        except DataError:
-            continue
-        if h.empty:
-            continue
-        value[i] = float(h.iloc[-1])
-        if _long_enough(pd.DatetimeIndex(h.index), spec.min_history_months):
-            pct[i] = _pct_of_last(h)
+        known = [int(x.notna().to_numpy().sum()) for x in data.values()]
+        if known != seen:  # with no new row since the last date read, nothing can differ
+            latest, seen = _read_last(spec, data), known
+        value[i], pct[i] = latest
     return value, pct
+
+
+def _read_last(spec: IndicatorSpec, data: Mapping[str, Data]) -> tuple[float, float]:
+    """Return (value, pct) of the transform's newest value on `data`, NaN where undefined."""
+    try:
+        h = apply_transform(spec.transform, input_series(spec, data), data).dropna()
+    except DataError:
+        return float("nan"), float("nan")
+    if h.empty:
+        return float("nan"), float("nan")
+    long = _long_enough(pd.DatetimeIndex(h.index), spec.min_history_months)
+    return float(h.iloc[-1]), (_pct_of_last(h) if long else float("nan"))
 
 
 def _expanding_pct(values: np.ndarray) -> np.ndarray:
@@ -379,7 +390,7 @@ def _fresh_once(
 def fresh_from(first: pd.Series, grid: list[date], max_staleness_days: int) -> np.ndarray:
     """Return True on grid dates where the newest period known by that date's cutoff was first
     published (`first`, by period) within `max_staleness_days` (§5)."""
-    first_utc = _utc(first.to_numpy()).as_unit("ns").asi8
+    first_utc = _utc(first.array).as_unit("ns").asi8
     order = np.argsort(first_utc, kind="stable")
     newest = np.maximum.accumulate(order)
     out = np.zeros(len(grid), dtype=bool)

@@ -31,6 +31,7 @@ from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.sectors import inputs as si
 from second_derivative.sectors.labels import drop_label, opportunity_label, relative_label
 from second_derivative.sectors.registry import SectorConfig
+from second_derivative.store.schema import worker_reader
 from second_derivative.validation import montecarlo as mc
 from second_derivative.validation import panel as pn
 from second_derivative.validation import scorecard as sc
@@ -164,14 +165,11 @@ def _feature_one(
 ) -> tuple[pd.Series, pd.Series, str] | str:
     db, spec, cfg, g = args
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    con = duckdb.connect(db, read_only=True)
     try:
-        f = sector_feature(con, spec, cfg, g)
+        f = sector_feature(worker_reader(db), spec, cfg, g)
         return f.value, f.pct, f.path
     except DataError as exc:
         return f"no usable data before 2000 ({exc})"
-    finally:
-        con.close()
 
 
 def features(

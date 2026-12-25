@@ -35,6 +35,7 @@ from second_derivative.backtest.window import TRAINING, Window
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.store.asof import asof
+from second_derivative.store.schema import worker_reader
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.international import IntlConfig, market_version
 from second_derivative.validation.markets import MarketsConfig
@@ -242,13 +243,10 @@ def _prepare_one(
     args: tuple[str, IndicatorSpec, Common, IntlConfig, MarketsConfig, bool],
 ) -> Prepared | str:
     db, spec, common, intl, markets, with_pool = args
-    con = duckdb.connect(db, read_only=True)
     try:
-        return prepare(con, common, spec, intl, markets, with_pool)
+        return prepare(worker_reader(db), common, spec, intl, markets, with_pool)
     except DataError as exc:
         return f"no usable data before 2000 ({exc})"
-    finally:
-        con.close()
 
 
 def prepare_all(
