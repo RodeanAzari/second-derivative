@@ -6,7 +6,7 @@ in CLAUDE.md, phase detail in `docs/phases/`.
 ## Current phase
 **Phase 4 (freeze and holdout), step 2 of 7** (`docs/phases/04-freeze-and-holdout.md`): every
 holdout component is built and has had its own dry run; the full dry run is next.
-**Web app, brought forward from phase 5** (owner, 2026-12-25): local, for the owner alone; in progress.
+**Web app, brought forward from phase 5** (owner, 2026-12-25): local, for the owner alone. In progress.
 **Phase 3c-ii** (`docs/phases/03c-ii-personal-portfolio.md`) is open in parallel: only the owner's
 margin reads and the gate report are left.
 
@@ -29,38 +29,38 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds test repairs 1 (PR #149), 3 (PR #150), 2 (market PR #155, sector PR #160), the month-average lag
-  fix (PR #158) and the fix for revised industry data (branch `fix/revised-panels`, `spec/decisions.md` 2026-12-24).
+- `main` holds test repairs 1, 2 and 3, the month-average lag fix and the fix for revised industry data.
   `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
-  `--basetemp` each, as `scripts/check.sh` does by file. Script: `data/checkpoints/repair2-holdout/pt.py N`. Other
-  projects share the cores.
-- CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Turn it
-  back on with `gh workflow enable ci` once usage is available.
-- Repair 2 on the holdout is merged (PR #165). The dry run was not repeated after its last fix.
+  `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
+- CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Back on:
+  `gh workflow enable ci`.
+- Repair 2 on the holdout is merged (PR #165), and so is the rehearsal (PR #169): all six components end `ok` on made-up
+  2000-2026 values. The dry run was not repeated after PR #165's last fix.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- Daily ingestion: green on 2026-12-23, 24 and 25; check the 2026-12-26 weekly run.
-- **`sd vol-daily` failed on 2026-12-23 and 24** (`data/logs/vol-daily.log`): the repairs made the score cache
-  stale; the ingestion's "green" does not cover it. The live log ends at 2026-12-22. `sd readouts` was started on
-  2026-12-25 from `~/sd-cache` to rebuild it (`data/ui/readouts.log`: check it).
+- Daily ingestion: green to 2026-12-25; check the 2026-12-26 weekly run.
+- **`sd vol-daily` failed on 2026-12-23 and 24**: the score cache was stale; "green" does not cover it.
+  The live log ends at 2026-12-22. PR #169 changed `baselines.py`, a cache input, so the cache is being rebuilt from
+  `~/sd-cache` at da439ec: `data/ui/readouts2.log` must end with `exit 0` before Monday 2026-12-28, 18:30.
 
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Web app: start here.** `feat/web-ui` (`~/sd-ui`, WIP, no PR); stack and look in `spec/12-ui.md`. Done:
-   `web/build.py`, untested: weekly percentiles, scores, read-outs and prices; an update computes only new weeks.
-   - First full build runs detached: `data/ui/build.log`, output `data/ui/first/`. Check that it ended, that weeks to
-     1999 equal the rebuilt score cache, and that adding the last weeks one by one gives the same.
-   - Then `sd ui-data`, `sd serve` (127.0.0.1 only) and the pages: dashboard, scores, time machine, analogs,
-     volatility, level calculator, model portfolios, evidence; an update step in the jobs, on a store copy. Sectors
-     and regime stay hidden; the owner's holdings wait for a sign-in (§2 rule 12).
-   - Scores are percentiles ("rank only", §12): their middle is 50. The base rate is a frequency, not comparable.
-   - README pictures: own scores on pre-2000 dates and the current reading; no index values, volatility or portfolio.
-   **Rehearsal** (`feat/holdout-rehearsal`, b0a7a01, `~/sd-rehearsal`): both crashes fixed, full suite passes. Four
-   components end cleanly; `sectors` and `analogs` were still running (`data/holdout_rehearsal/parallel/*.log`, one
-   `RESULT` line each). When both do: merge `main` in, full suite, PR, merge. Before the tag, run leave-one-out with
-   simulated markets once on made-up data: no real card has reached that step yet.
+0. **Web app: start here.** `feat/web-ui` (`~/sd-ui`, `main` merged in, no PR yet); stack and look in `spec/12-ui.md`.
+   Built: `sd ui-data` (weekly files in `data/derived/web/<commit>/`), `sd serve` (127.0.0.1:8800), dashboard, a page
+   per score, time machine, `tests/test_web.py`. Weeks to 1999 equal the score cache; adding the
+   last six weeks one by one equals one full build.
+   - The first full `sd ui-data` starts by itself after the cache rebuild: `data/ui/ui-data.log` must end with `exit 0`,
+     then try `sd serve`. Until then `data/ui/restart.sh` serves the earlier build (`data/ui/first`).
+   - Next: look at the pages again (the red tag's number was fixed after the last screenshot), full suite, PR, merge.
+   - Then the other pages: analogs, volatility, level calculator (`vd.save_surfaces`/`load_surfaces`, `vt.lookup`), model
+     portfolios (exceedance note), evidence (`reports/scorecards_v2.csv`, marked stale until the regrade). Analogs and
+     portfolios compute inside `cli.py` and stop at 1999: move that part into functions both can call.
+   - Then `sd ui-data` as a step of the daily job. Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
+   - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
+   - README pictures: own scores only, on pre-2000 dates and the current reading.
+   **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 1. **Leave-one-out on one set of surrogates:** design, code and tests on `feat/loeo-shared-surrogates` (f7cebec,
    `~/sd-perf`). **Not to be merged before** the size check (`data/checkpoints/loeo/size.py STORE market 1000 N` and
    `sector 500 N`, on free cores), the positive controls and the full suite. If one fails, tell the owner.
