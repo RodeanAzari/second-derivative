@@ -41,7 +41,7 @@ dt{color:var(--muted)}dd{margin:0;font-family:var(--mono);white-space:nowrap}
 .data .r{text-align:right}.data thead th{font-size:12px;color:var(--muted);white-space:nowrap}
 .data tbody th{font-weight:600}.data tbody th.plain{font-weight:400}.data tbody th a{color:var(--text)}.data .big{font-size:15px}
 .barcell{width:32%}.barcell svg{display:block;width:100%;height:14px}
-.fill.risk{fill:var(--risk)}.fill.calm{fill:var(--calm)}.fill.none{fill:var(--muted)}.mid{fill:var(--muted)}.track{fill:var(--line)}
+.fill.risk{fill:var(--risk)}.fill.calm{fill:var(--calm)}.fill.none{fill:var(--muted)}.fill.index{fill:var(--index)}.mid{fill:var(--muted)}.track{fill:var(--line)}
 .spark{width:120px;height:26px;display:inline-block;vertical-align:middle}
 .heat{display:flex;flex-direction:column;gap:3px;font-size:14px}.heat>div{display:grid;grid-template-columns:minmax(110px,190px) 1fr 34px;gap:12px;align-items:center}
 .cells{display:flex;gap:2px}.cells i{flex:1;height:22px}.ends{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
@@ -76,6 +76,7 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;fo
 .line.past{stroke:var(--muted);stroke-width:1;stroke-opacity:.5}.line.pick{stroke:var(--link);stroke-width:2}.line.after{stroke-dasharray:6 5}.k.pick{border-color:var(--link)}.k.past{border-color:var(--muted)}.k.risk{border-color:var(--risk)}.k.calm{border-color:var(--calm)}
 .late+.reading{margin-top:12px}
 .box{fill:#24344b;stroke:var(--index)}.whisker{stroke:var(--index);stroke-width:2}.median{stroke:var(--text);stroke-width:3}.picked{background:var(--raised)}.data .sub{display:block;font-size:13px;color:var(--muted);font-weight:400}
+.intro p{max-width:900px}details{margin-top:12px}summary{cursor:pointer;color:var(--link);min-height:44px;display:flex;align-items:center}
 @media (max-width:960px){.hero,.two{grid-template-columns:minmax(0,1fr)}.badges .chips{margin-left:0}}
 @media (max-width:760px){.wrap{padding-left:16px;padding-right:16px}.stack thead{display:none}.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;padding:10px 0;border-bottom:1px solid var(--line)}.stack th[scope]{grid-column:1/-1}.stack th,.stack td{border:0;padding:0}.stack td.r{text-align:left}.stack td[data-l]::before{content:attr(data-l);display:block;font:12px "IBM Plex Sans",sans-serif;color:var(--muted)}.stack .hide{display:none}
 figure{overflow-x:auto;direction:rtl}figure>*{direction:ltr}figure.start{direction:ltr}.chart{min-width:640px}.chart.small{min-width:0}.barcell{width:24%}}

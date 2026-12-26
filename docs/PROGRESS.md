@@ -46,17 +46,15 @@ margin reads and the gate report are left.
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
 0. **Web app: start here.** Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
-   calculator (PR #172), analogs (PR #174). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+   calculator (PR #172), analogs (PR #174), model portfolios (PR #177). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
-   - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and the
-     volatility page must no longer say its reading is behind.
+   - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and end
+     with "model portfolios: logged, 2026-12-28", and the volatility and portfolio pages must no longer say their reading
+     is behind.
    - **Analogs:** what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12, 28) is not built.
-   - **Next page: model portfolios** (spec/19 §19.3, `design/ModelPortfolios.dc.html`), not started. No refactor needed:
-     `data/ui/portfolio_probe.py` calls the engine for today in ~5 s. Write its results from `build_all`, as `analog_record`
-     does. Exceedance note beside every forecast; refuse to build without `reports/phase3c_gate.csv`. The engine
-     gives no share of risk or months to recover: leave them out. It uses no score, unlike the design's wording.
-     Readings are not logged live yet (§2 rule 7): log them or ask.
-   - Then evidence (`reports/scorecards_v2.csv`, marked stale until the regrade). Reuse `~/sd-web2`.
+   - **Model portfolios:** what is logged, shown and left out: `spec/decisions.md` 2026-12-26. `sd ui-data` logs the outlook
+     once per trading day (live log, kind `portfolio`); nothing is computed without `reports/phase3c_gate.csv`.
+   - **Next page: evidence** (`reports/scorecards_v2.csv`, marked stale until the regrade). Not started. Reuse `~/sd-web2`.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
