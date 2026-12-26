@@ -9,7 +9,7 @@
     {% if near.prev %}<a class="button" href="/time-machine?date={{ near.prev.strftime("%Y-%m-%d") }}&amp;range={{ s.span }}">Previous week</a>{% endif %}
     <form action="/time-machine" method="get"><label for="d">Date</label><input id="d" type="date" name="date" value="{{ s.week.strftime("%Y-%m-%d") }}" min="{{ first.strftime("%Y-%m-%d") }}" max="{{ today.strftime("%Y-%m-%d") }}"><input type="hidden" name="range" value="{{ s.span }}"><button class="button">Go</button></form>
     {% if near.next %}<a class="button" href="/time-machine?date={{ near.next.strftime("%Y-%m-%d") }}&amp;range={{ s.span }}">Next week</a>{% endif %}
-    <form action="/time-machine" method="get"><label for="j">Jump to a past decline</label><select id="j" name="date">{% for d, words in declines %}<option value="{{ d }}"{% if d == s.week.strftime("%Y-%m-%d") %} selected{% endif %}>{{ words }}</option>{% endfor %}</select><button class="button">Go</button></form>
+    <form action="/time-machine" method="get"><label for="j">Jump to a past decline</label><select id="j" name="date" required><option value="">Pick one</option>{% for d, words in declines %}<option value="{{ d }}"{% if d == s.week.strftime("%Y-%m-%d") %} selected{% endif %}>{{ words }}</option>{% endfor %}</select><button class="button">Go</button></form>
   </div>
   <div class="badges"><span class="badge ref">Backtest: what the model would have said</span><span class="badge">Coverage {{ s.coverage }} of inputs by weight</span><nav class="chips" aria-label="Well-known dates">{% for d in shortcuts %}<a href="/time-machine?date={{ d }}"{% if d == s.week.strftime("%Y-%m-%d") %} aria-current="true"{% endif %}>{{ d }}</a>{% endfor %}</nav></div>
 </section>

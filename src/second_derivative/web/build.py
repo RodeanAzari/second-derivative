@@ -186,7 +186,10 @@ def build_all(
         table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
         write_frame(table_, out / "readouts" / f"{name}.parquet")
     members = {
-        s: [{"id": m.id, "name": specs[m.id].name, "category": m.category} for m in r.members]
+        s: [
+            {"id": m.id, "name": specs[m.id].name, "category": m.category, "sign": m.sign}
+            for m in r.members
+        ]
         for s, r in runs.items()
     }
     (out / MEMBERS).write_text(json.dumps(members, indent=1), encoding="utf-8")

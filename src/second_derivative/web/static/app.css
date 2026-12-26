@@ -19,7 +19,8 @@ header nav a[aria-current],.tabs a[aria-current]{color:var(--text);font-weight:6
 .tabs{border-bottom:1px solid var(--line)}
 .status{display:flex;flex-wrap:wrap;gap:4px 14px;padding-top:8px;padding-bottom:8px;font:13px var(--mono);color:var(--muted)}
 .status span+span{border-left:1px solid var(--line);padding-left:14px}
-main{padding-top:28px;padding-bottom:36px;display:flex;flex-direction:column;gap:40px}
+main{padding-top:28px;padding-bottom:36px}main,.page{display:flex;flex-direction:column;gap:40px}
+.quiet{--risk:var(--link)}.quiet .h2{background:#2f4263}.quiet .h3{background:#5a75a3}.quiet .h4{background:#a6bfe6}
 h1{margin:0;font:500 clamp(24px,2.1vw,30px)/1.2 "IBM Plex Serif",Georgia,serif;letter-spacing:-.01em}
 h2{margin:0 0 12px;font-size:17px;font-weight:600}
 p{margin:0}.muted{color:var(--muted)}h1+.muted{margin:12px 0 18px}
@@ -47,7 +48,7 @@ dt{color:var(--muted)}dd{margin:0;font-family:var(--mono);white-space:nowrap}
 .h0{background:#1d4a4c}.h1{background:#222f44}.h2{background:#56423f}.h3{background:#a44f3c}.h4{background:#e2674a}.hx{border:1px dashed var(--line)}
 .key span{white-space:nowrap;margin-left:8px}.key i{display:inline-block;width:20px;height:10px}
 .controls,.badges{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-top:4px}.badges{align-items:center;margin-top:18px}
-.controls form{display:flex;flex-wrap:wrap;gap:0 8px;align-items:center}.controls label{flex-basis:100%;font-size:13px;color:var(--muted);margin-bottom:4px}
+.controls form{display:grid;grid-template-columns:auto auto;gap:0 8px;align-items:center}.controls label{grid-column:1/-1;font-size:13px;color:var(--muted);margin-bottom:4px}
 input,select,.button{min-height:44px;background:var(--raised);color:var(--text);border:1px solid var(--edge);border-radius:2px;padding:0 14px;font:inherit}
 .button{display:inline-flex;align-items:center;background:transparent;font-weight:600;cursor:pointer;color:var(--text)}
 .button.primary{background:var(--text);color:var(--bg);border-color:var(--text)}
@@ -56,6 +57,7 @@ input,select,.button{min-height:44px;background:var(--raised);color:var(--text);
 .panel{border:1px solid var(--line);border-radius:2px;padding:20px 22px}.panel>p{display:inline-block;margin-right:18px}.panel .button{margin:4px 0}
 footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;font-size:13px;color:var(--muted);padding-top:20px;padding-bottom:28px}
 .chart{display:block;width:100%;height:auto}.chart text{font-family:"IBM Plex Sans",sans-serif;fill:var(--muted);font-size:12px}.chart .num{font-family:var(--mono)}
+.chart text:not(.tagtext){paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}.panel .chart{overflow:visible}.panel .chart text{font-size:17px}
 .chart .ptitle{fill:var(--text);font-weight:600;font-size:13px}.chart text.ref{fill:var(--ref)}.chart text.risk{fill:var(--risk)}.chart text.index{fill:var(--index)}
 .grid{stroke:var(--line)}.tick{stroke:var(--muted)}.zero{stroke:var(--muted);stroke-opacity:.6}.band{fill:#fff;fill-opacity:.05}.zone{fill:var(--risk);fill-opacity:.05}
 .cursor{stroke:var(--muted);stroke-dasharray:3 4;stroke-opacity:.7}.normal{stroke:var(--ref);stroke-width:1.25;stroke-dasharray:6 5}.elev{stroke:var(--risk);stroke-dasharray:2 5}.thin{stroke-width:.75}
@@ -66,4 +68,4 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;fo
 .chart text.tagtext{fill:var(--bg);font:600 13px var(--mono)}
 @media (max-width:960px){.hero,.two{grid-template-columns:minmax(0,1fr)}.badges .chips{margin-left:0}}
 @media (max-width:760px){.wrap{padding-left:16px;padding-right:16px}.stack thead{display:none}.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;padding:10px 0;border-bottom:1px solid var(--line)}.stack th[scope]{grid-column:1/-1}.stack th,.stack td{border:0;padding:0}.stack td.r{text-align:left}.stack td[data-l]::before{content:attr(data-l);display:block;font:12px "IBM Plex Sans",sans-serif;color:var(--muted)}.stack .hide{display:none}
-figure{overflow-x:auto}.chart{min-width:640px}.barcell{width:24%}}
+figure{overflow-x:auto;direction:rtl}figure>*{direction:ltr}.chart{min-width:640px}.barcell{width:24%}}

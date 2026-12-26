@@ -195,8 +195,11 @@ def reading(d: AppData, score: str, week: pd.Timestamp) -> list[tuple[str, str]]
     """Return the reading table of one score: (what, value) rows."""
     r = _row(d.readouts[score], week)
     streak, tops = float(r["streak"]), float(r["percentile_pre_top"])
+    level = float(r["level"])
+    rests = state(score, level, float(str(market(d, week)["below"])))[0] == "Resting"
+    above = np.nan if rests else level - charts.NORMAL
     rows = [
-        ("Above or below normal (50)", num(float(r["level"]) - charts.NORMAL, sign=True)),
+        ("Above or below normal (50)", num(above, sign=True)),
         ("Change, 1 week", num(r["change_1w"], sign=True)),
         ("Change, 4 weeks", num(r["change_4w"], sign=True)),
         ("Change, 13 weeks", num(r["change_13w"], sign=True)),
@@ -258,11 +261,16 @@ def indicators(d: AppData, score: str, week: pd.Timestamp) -> list[dict[str, obj
     total = float(now["raw"])
     out = []
     for m in d.members[own]:
-        pct, part = float(now[f"pct:{m['id']}"]), float(now[f"part:{m['id']}"])
+        # The files hold the indicator's own percentile; the score turns those whose low values
+        # are the warning (scores/composite.py `build`).
+        turned = m["sign"] == -1
+        own_pct, own_before = float(now[f"pct:{m['id']}"]), float(before[f"pct:{m['id']}"])
+        pct, was = (100.0 - own_pct, 100.0 - own_before) if turned else (own_pct, own_before)
+        part = float(now[f"part:{m['id']}"])
         kind = "none" if np.isnan(pct) else "risk" if pct >= charts.ELEVATED else "calm"
         out.append({
             "id": m["id"], "name": m["name"], "category": CATEGORIES[str(m["category"])],
-            "pct": num(pct, 0), "d4": num(pct - float(before[f"pct:{m['id']}"]), 0, True),
+            "pct": num(pct, 0), "d4": num(pct - was, 0, True), "turned": turned,
             "share": num(100 * part / total, 0, unit="%"), "kind": kind,
             "bar": 0 if np.isnan(pct) else round(pct), "sort": -1.0 if np.isnan(part) else part,
         })  # fmt: skip

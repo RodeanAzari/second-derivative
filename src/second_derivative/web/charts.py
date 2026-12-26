@@ -100,18 +100,30 @@ class Frame:
         """Return each date's pixel."""
         return [self.x(d.toordinal()) for d in self.dates]
 
-    def bands(self, declines: Sequence[Decline], top: float, bottom: float, words: bool) -> Markup:
-        """Return each decline shaded from its peak to its low, with its depth when `words`."""
-        out, last = Markup(""), -1e9
+    def _spans(self, declines: Sequence[Decline]) -> list[tuple[Decline, float, float]]:
+        """Return each decline in view with the pixels of its peak and low."""
+        out = []
         for d in declines:
             a = max(self.x(d.peak.toordinal()), LEFT)
             b = min(self.x(d.trough.toordinal()), RIGHT)
-            if b <= LEFT or a >= RIGHT:
-                continue
+            if b > LEFT and a < RIGHT:
+                out.append((d, a, b))
+        return out
+
+    def bands(self, declines: Sequence[Decline], top: float, bottom: float) -> Markup:
+        """Return each decline shaded from its peak to its low."""
+        out = Markup("")
+        for _, a, b in self._spans(declines):
             out += _el("rect", x=f"{a:.1f}", y=top, width=f"{max(b - a, 1.5):.1f}",
                        height=bottom - top, class_="band")  # fmt: skip
+        return out
+
+    def depths(self, declines: Sequence[Decline], top: float) -> Markup:
+        """Return each decline's depth in words, drawn after the lines so that it stays legible."""
+        out, last = Markup(""), -1e9
+        for d, a, b in self._spans(declines):
             mid = min(max((a + b) / 2, LEFT + 32), RIGHT - 32)
-            if words and mid - last > 68:
+            if mid - last > 68:
                 out += _el("text", f"S&P {signed(-100 * d.depth, 0)}%", x=f"{mid:.1f}", y=top + 14,
                            text_anchor="middle", class_="axis")  # fmt: skip
                 last = mid
@@ -226,11 +238,11 @@ def three_trace(
     change and 13-week trend) and its acceleration, one row of `table` per week."""
     f = Frame(pd.DatetimeIndex(table.index))
     kind = state_class(float(table["level"].iloc[-1]))
-    out = f.bands(declines, 34, 310, True) + f.bands(declines, 358, 450, False)
-    out += f.bands(declines, 498, 590, False)
+    out = f.bands(declines, 34, 310) + f.bands(declines, 358, 450)
+    out += f.bands(declines, 498, 590)
     out += _el("text", "Level, percentile of its own history", x=LEFT, y=20, class_="ptitle")
     out += _el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
-    out += _level_plot(f, table["level"], index, kind, 34, 310)
+    out += _level_plot(f, table["level"], index, kind, 34, 310) + f.depths(declines, 34)
     out += _el("text", "Slope: weekly change (bars) and 13-week trend (line), points a week",
                x=LEFT, y=346, class_="ptitle")  # fmt: skip
     out += _signed_plot(f, table["slope_13w"], table["change_1w"], "slope", 358, 450)
@@ -249,11 +261,11 @@ def one_trace(
 ) -> Markup:
     """Return the level plot alone."""
     f = Frame(pd.DatetimeIndex(table.index))
-    out = f.bands(declines, 34, 310, True)
+    out = f.bands(declines, 34, 310)
     out += _el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
     out += _level_plot(
         f, table["level"], index, state_class(float(table["level"].iloc[-1])), 34, 310
-    )
+    ) + f.depths(declines, 34)
     out += f.dates_axis(310)
     return _svg(336, f"{name}: level, weekly", out)
 
@@ -265,10 +277,10 @@ def what_followed(closes: pd.Series, floor: float) -> Markup:
     y = linear(lo, hi, 290, 20)
     out = _grid(y, [lo + k * (hi - lo) / 4 for k in range(5)], lambda v: f"{v:,.0f}")
     out += _el("line", x1=LEFT, x2=RIGHT, y1=f"{y(floor):.1f}", y2=f"{y(floor):.1f}", class_="elev")
-    out += _el(
-        "text", "10% below the starting level", x=58, y=f"{y(floor) + 15:.1f}", class_="axis risk"
-    )
     out += _el("path", d=path(f.xs, [y(v) for v in closes]), class_="line slope")
+    out += _el(
+        "text", "10% below the starting level", x=58, y=f"{y(floor) + 18:.1f}", class_="axis risk"
+    )
     out += f.dates_axis(290)
     return _svg(316, "S&P 500 over the following 12 months", out)
 

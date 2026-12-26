@@ -56,7 +56,7 @@ def write_app(out: Path, weeks: int) -> None:
     build.write_frame(pd.DataFrame({"spx": closes, "ndx": closes}), out / "prices.parquet")
     months = pd.date_range("2002-01-01", closes.index[-1], freq="MS").as_unit("s")
     build.write_frame(pd.DataFrame({"usrec": 0.0}, index=months), out / "usrec.parquet")
-    members = {s: [{"id": m.id, "name": specs[m.id].name, "category": m.category}
+    members = {s: [{"id": m.id, "name": specs[m.id].name, "category": m.category, "sign": m.sign}
                    for m in r.members] for s, r in runs.items()}  # fmt: skip
     (out / build.MEMBERS).write_text(json.dumps(members), encoding="utf-8")
     (out / build.META).write_text(json.dumps({"built_at": "2012-01-01T18:40:00"}), encoding="utf-8")
@@ -110,6 +110,47 @@ def test_a_page_for_a_past_week_is_the_same_when_later_data_do_not_exist(
         assert pages.snapshot(short, week, "2y", True) == pages.snapshot(data, week, "2y", True)
         for s in rr.SCORES:
             assert pages.indicators(short, s, week) == pages.indicators(data, s, week)
+
+
+def test_the_percentiles_shown_average_to_their_category(data: pages.AppData) -> None:
+    # spec/07: a category is the plain average of its members, each turned so that 100 is its
+    # warning side. An indicator shown without its turn (as all were at first) breaks this.
+    turned = 0
+    for s in build.OWN_SCORES:
+        week = data.weeks[-1]
+        shown = pd.DataFrame(pages.indicators(data, s, week))
+        turned += int(shown["turned"].sum())
+        for cat, group in shown.groupby("category"):
+            key = next(k for k, v in pages.CATEGORIES.items() if v == cat)
+            want = float(data.scores[s][f"cat:{key}"].loc[week])
+            assert abs(group["pct"].astype(float).mean() - want) <= 0.51, (s, cat)
+    assert turned > 0
+
+
+def test_a_turned_indicators_change_has_the_turned_sign(data: pages.AppData) -> None:
+    week = data.weeks[-1]
+    t = data.scores["correction_risk"].loc[:week, "pct:excess_cape_yield"]
+    row = next(x for x in pages.indicators(data, "correction_risk", week)
+               if x["id"] == "excess_cape_yield")  # fmt: skip
+    assert row["turned"]
+    assert float(str(row["pct"])) == round(100 - t.iloc[-1])
+    assert row["d4"] == pages.num(t.iloc[-5] - t.iloc[-1], 0, True)
+
+
+def test_a_resting_score_shows_no_distance_from_normal(data: pages.AppData) -> None:
+    for week in data.weeks[::20]:
+        below = float(str(pages.market(data, week)["below"]))
+        for s in rr.SCORES:
+            shown = dict(pages.reading(data, s, week))["Above or below normal (50)"]
+            rests = s in ("bottoming", "rebound") and below < 0.10
+            missing = np.isnan(data.readouts[s]["level"].loc[week])
+            assert (shown == "\u2013") == (rests or missing), (s, week)
+            assert shown == pages.score_row(data, s, week)["vs"]
+
+
+def test_bottoming_and_rebound_pages_are_not_in_the_risk_colour(client: TestClient) -> None:
+    quiet = {s: 'class="page quiet"' in client.get(f"/scores/{s}").text for s in rr.SCORES}
+    assert quiet == {s: s in ("bottoming", "rebound") for s in rr.SCORES}
 
 
 def test_the_time_machine_always_says_backtest_and_hides_what_followed(client: TestClient) -> None:

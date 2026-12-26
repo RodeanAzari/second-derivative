@@ -86,6 +86,7 @@ def create_app(folder: Path) -> FastAPI:
             figure=pages.figure(d, score, w, span), reading=pages.reading(d, score, w),
             moved=pages.moved(d, score, w), heat=pages.heat(d, score, w),
             indicators=pages.indicators(d, score, w), fragile=pages.fragile(d, score, w),
+            quiet=score in pages.RESTING,
         )  # fmt: skip
 
     @app.get("/time-machine", response_class=HTMLResponse)

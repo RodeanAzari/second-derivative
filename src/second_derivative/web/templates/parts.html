@@ -15,7 +15,7 @@
 <div class="scroll"><table class="data"><thead><tr><th>Category</th><th class="r">Points</th><th>Down / up</th><th class="r">Percentile</th></tr></thead>
 <tbody>{% for x in rows %}<tr><th scope="row" class="plain">{{ x.name }}</th><td class="r num {{ x.kind }}">{{ x.points }}</td>
 <td class="barcell"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="fill {{ x.kind }}" x="{{ x.x }}" y="1" width="{{ x.w }}" height="8"/><rect class="mid" x="49.8" y="0" width=".4" height="10"/></svg></td><td class="r num">{{ x.pct }}</td></tr>{% endfor %}</tbody></table></div>
-<p class="note">Points add up to the change in the score. Percentile is the category's level against its own history. 100 means most risk.</p>
+<p class="note">Points add up to the change in the score. Percentile is the category's level against its own history. 100 means most of what the score measures.</p>
 {% endmacro %}
 
 {% macro heat(h) %}
