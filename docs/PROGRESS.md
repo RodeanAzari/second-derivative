@@ -34,16 +34,12 @@ margin reads and the gate report are left.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes 2 min 58 s (2026-12-25), over 5 min while AlgoVerify runs its tests: then the Stop hook times out.
-- CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Back on:
-  `gh workflow enable ci`.
-- Repair 2 on the holdout is merged (PR #165), and so is the rehearsal (PR #169): all six components end `ok` on made-up
-  2000-2026 values.
+- Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - Ingestion: daily green to 2026-12-25. Weekly red on 2026-12-19 and 26: the Labor Department refuses the state
   claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
-- **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache); "green" does not cover it. The cache is rebuilt
-  (da439ec) and `sd vol --as-of 2026-12-24` works on `main`. The live log ends at 2026-12-22: the two missed days are not
-  filled in, since a reading logged late is not a live one.
+- **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache, since rebuilt); "green" does not cover it. The live
+  log ends at 2026-12-22: missed days are not filled in, since a reading logged late is not a live one.
 
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
@@ -54,14 +50,15 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and the
      volatility page must no longer say its reading is behind.
-   - **Analogs** show this week only; what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12
-     screen 28) is not built.
-     Weak points: similarity hardly separates (best 99.6, typical 93.4) and 9 of 10 outcomes are cut short.
-   - **Next page: model portfolios** (exceedance note; the engine part is inside `cli.py`), then evidence
-     (`reports/scorecards_v2.csv`, marked stale until the regrade). Reuse `~/sd-web2`.
+   - **Analogs:** what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12, 28) is not built.
+   - **Next page: model portfolios** (spec/19 §19.3, `design/ModelPortfolios.dc.html`), not started. No refactor needed:
+     `data/ui/portfolio_probe.py` calls the engine for today in ~5 s. Write its results from `build_all`, as `analog_record`
+     does. Exceedance note beside every forecast; refuse to build without `reports/phase3c_gate.csv`. The engine
+     gives no share of risk or months to recover: leave them out. It uses no score, unlike the design's wording.
+     Readings are not logged live yet (§2 rule 7): log them or ask.
+   - Then evidence (`reports/scorecards_v2.csv`, marked stale until the regrade). Reuse `~/sd-web2`.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
-   - README pictures: four pages, unedited (`docs/images/`; owner, 2026-12-25).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 1. **Leave-one-out on one set of surrogates:** design, code and tests on `feat/loeo-shared-surrogates` (f7cebec,
    `~/sd-perf`). **Not to be merged before** the size check (`data/checkpoints/loeo/size.py STORE market 1000 N` and
