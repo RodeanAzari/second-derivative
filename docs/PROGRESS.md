@@ -39,25 +39,23 @@ margin reads and the gate report are left.
   2000-2026 values. The dry run was not repeated after PR #165's last fix.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - Daily ingestion: green to 2026-12-25; check the 2026-12-26 weekly run.
-- **`sd vol-daily` failed on 2026-12-23 and 24**: the score cache was stale; "green" does not cover it.
-  The live log ends at 2026-12-22. PR #169 changed `baselines.py`, a cache input, so the cache is being rebuilt from
-  `~/sd-cache` at da439ec: `data/ui/readouts2.log` must end with `exit 0` before Monday 2026-12-28, 18:30.
+- **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache); "green" does not cover it. The cache is rebuilt
+  (da439ec) and `sd vol --as-of 2026-12-24` works on `main`. The live log ends at 2026-12-22: the two missed days are not
+  filled in, since a reading logged late is not a live one.
 
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Web app: start here.** `feat/web-ui` (`~/sd-ui`, `main` merged in, no PR yet); stack and look in `spec/12-ui.md`.
-   Built: `sd ui-data` (weekly files in `data/derived/web/<commit>/`), `sd serve` (127.0.0.1:8800), dashboard, a page
-   per score, time machine, `tests/test_web.py`. Weeks to 1999 equal the score cache; adding the
-   last six weeks one by one equals one full build.
-   - The first full `sd ui-data` starts by itself after the cache rebuild: `data/ui/ui-data.log` must end with `exit 0`,
-     then try `sd serve`. Until then `data/ui/restart.sh` serves the earlier build (`data/ui/first`).
-   - Next: look at the pages again (the red tag's number was fixed after the last screenshot), full suite, PR, merge.
-   - Then the other pages: analogs, volatility, level calculator (`vd.save_surfaces`/`load_surfaces`, `vt.lookup`), model
-     portfolios (exceedance note), evidence (`reports/scorecards_v2.csv`, marked stale until the regrade). Analogs and
-     portfolios compute inside `cli.py` and stop at 1999: move that part into functions both can call.
-   - Then `sd ui-data` as a step of the daily job. Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
+0. **Web app: start here.** Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
+   calculator (`feat/web-volatility`). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+   (`data/derived/web/<commit>/`) and is the last step of both scheduled jobs. Stack and look in `spec/12-ui.md`;
+   screenshots: `data/ui/shots.sh BASE name:width:/path ...`.
+   - **Check first:** after the Saturday 2026-12-26 10:00 and Monday 18:30 runs, `data/logs/ui-data.log` must show no error,
+     and the volatility page must no longer say its reading is behind.
+   - Next pages: analogs, model portfolios (exceedance note), evidence (`reports/scorecards_v2.csv`, marked stale until the
+     regrade). Analogs and portfolios compute inside `cli.py` and stop at 1999: move that part into functions both can call.
+   - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    - README pictures: own scores only, on pre-2000 dates and the current reading.
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
