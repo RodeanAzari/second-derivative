@@ -1,0 +1,205 @@
+"""Weekly score history for the web app, 1950 to today (`sd ui-data`).
+
+Each indicator's percentile is computed as known on each weekly grid date, by the code the
+backtests use (§2 rule 6), and kept: what was known in a past week never changes, so an update
+computes only the weeks that are new. The folder is keyed by the code that made it
+(`FEATURE_INPUTS`): a change to an indicator starts it again. No test is computed on any
+week (spec/decisions.md 2026-12-25).
+"""
+
+import json
+import os
+import shutil
+import tempfile
+from collections.abc import Iterator, Mapping
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
+from datetime import date, datetime
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pandas as pd
+
+from second_derivative.analog.library import SCORE_CACHE_INPUTS
+from second_derivative.backtest import baselines as bl
+from second_derivative.backtest import readouts_report as rr
+from second_derivative.backtest.composite_report import Run
+from second_derivative.backtest.features import weekly_feature
+from second_derivative.backtest.scorecards import score_labels
+from second_derivative.backtest.window import holdout
+from second_derivative.errors import DataError
+from second_derivative.indicators.schema import IndicatorSpec, Score
+from second_derivative.provenance import matching_cache
+from second_derivative.scores import readout as ro
+from second_derivative.scores.composite import Member, build, rank
+from second_derivative.scores.config import CategoryTable, ScoresConfig
+from second_derivative.store.asof import asof
+from second_derivative.store.schema import connect, worker_reader
+
+OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming", "rebound")
+FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
+VOL = tuple(rr.VOLATILITY.values())
+
+
+# What a stored weekly percentile depends on; everything else is computed again on every update.
+FEATURE_INPUTS = (*SCORE_CACHE_INPUTS, "src/second_derivative/backtest/features.py")
+
+
+def folder(data_dir: Path, code: str | None) -> Path | None:
+    """Return the app's folder for this code: the one already built, else a new one named by the
+    commit `code`; None if there is none and `code` is missing or has uncommitted changes."""
+    root = data_dir / "derived" / "web"
+    found = matching_cache(root, FEATURE_INPUTS)
+    if found is not None:
+        return found
+    return root / code if code and "-dirty" not in code and " " not in code else None
+
+
+@contextmanager
+def store_copy(db: Path, where: Path) -> Iterator[Path]:
+    """Yield a copy of the store in `where`, deleted afterwards: a long build must not hold the
+    store the scheduled jobs write to. The store is held only while it is copied."""
+    where.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(suffix=".duckdb", dir=where)
+    os.close(fd)
+    try:
+        con = connect(db)
+        try:
+            shutil.copyfile(db, name)
+        finally:
+            con.close()
+        yield Path(name)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _feature(args: tuple[str, str, IndicatorSpec, list[date]]) -> pd.DataFrame:
+    db, name, spec, grid = args
+    try:
+        f = weekly_feature(worker_reader(db), spec, grid)
+    except DataError as e:
+        if "no value on any grid date" not in str(e):
+            raise
+        # A few new weeks on which a source is stale: missing, as §5 says.
+        nan = pd.Series(np.nan, index=pd.DatetimeIndex(grid))
+        return pd.DataFrame({f"value:{name}": nan, f"pct:{name}": nan})
+    return pd.DataFrame({f"value:{name}": f.value, f"pct:{name}": f.pct})
+
+
+def members_of(specs: Mapping[str, IndicatorSpec], cfg: ScoresConfig, score: Score) -> list[str]:
+    """Return the ids of the indicators that make up `score`."""
+    if score not in OWN_SCORES:
+        raise DataError(f"{score} has no composite of its own")
+    return [i for i in cfg.display(score).members if i in specs]
+
+
+def read_frame(path: Path) -> pd.DataFrame:
+    """Return a weekly Parquet file indexed by week."""
+    frame: pd.DataFrame = duckdb.read_parquet(str(path)).df().set_index("week")
+    frame.index = pd.DatetimeIndex(frame.index).as_unit("s")
+    return frame
+
+
+def write_frame(frame: pd.DataFrame, path: Path) -> None:
+    """Write a weekly frame to Parquet, through a temporary file."""
+    out = frame.copy()
+    out.index = pd.DatetimeIndex(out.index)
+    out.index.name = "week"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    duckdb.from_df(out.reset_index()).write_parquet(str(tmp))
+    tmp.replace(path)
+
+
+def update_features(
+    db: str, specs: Mapping[str, IndicatorSpec], names: list[str], grid: list[date],
+    path: Path, workers: int,
+) -> tuple[pd.DataFrame, int]:  # fmt: skip
+    """Return every indicator's weekly value and percentile on `grid`, computing only the weeks
+    missing from `path`, and how many weeks were computed."""
+    old = read_frame(path) if path.exists() else None
+    have = set() if old is None else {d.date() for d in old.index}
+    todo = [d for d in grid if d not in have]
+    if not todo:
+        if old is None:
+            raise DataError("empty grid")
+        return old, 0
+    every = bl.feature_specs(specs) | {n: specs[n] for n in names}
+    wanted = sorted({*names, *VOL})
+    jobs = [(db, n, every[n], todo) for n in wanted]
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        new = pd.concat(list(pool.map(_feature, jobs)), axis=1)
+    new.index = pd.DatetimeIndex(new.index).as_unit("s")
+    if old is not None:
+        if list(old.columns) != list(new.columns):
+            raise DataError(f"{path}: its indicators differ from the configured ones")
+        new = pd.concat([old, new]).sort_index()
+    write_frame(new, path)
+    return new, len(todo)
+
+
+def score_run(
+    features: pd.DataFrame, specs: Mapping[str, IndicatorSpec], cfg: ScoresConfig,
+    table: CategoryTable, score: Score,
+) -> Run:  # fmt: skip
+    """Return `score`'s composite and published percentile from the weekly features."""
+    ids = members_of(specs, cfg, score)
+    members = tuple(Member(i, specs[i].category, int(specs[i].feeds[score])) for i in ids)
+    pct = features[[f"pct:{i}" for i in ids]].set_axis(ids, axis=1)
+    comp = build(pct, members, table.weights(score))
+    return Run(members, pct, comp, rank(comp.raw, cfg.display(score).min_rank_weeks))
+
+
+def build_all(
+    db: str, out: Path, specs: Mapping[str, IndicatorSpec], cfg: ScoresConfig,
+    table: CategoryTable, as_of: date, now: datetime, code: str, workers: int,
+) -> dict[str, object]:  # fmt: skip
+    """Bring the app's files in `out` up to `as_of` and return what `meta.json` says."""
+    window = holdout(as_of)
+    grid = bl.grid(window)
+    names = sorted({i for s in OWN_SCORES for i in members_of(specs, cfg, s)})
+    features, computed = update_features(db, specs, names, grid, out / FEATURES, workers)
+    con = connect(Path(db))
+    try:
+        labels = score_labels(con, window)
+        prices = pd.DataFrame({
+            k: asof(con, f"yahoo:{t}:close", as_of)["value"]
+            for k, t in (("spx", "^GSPC"), ("ndx", "^IXIC"))
+        })  # fmt: skip
+        usrec = asof(con, "fred:USREC", as_of)["value"]
+        snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    finally:
+        con.close()
+    prices.index = pd.DatetimeIndex(prices.index).as_unit("s")
+    usrec.index = pd.DatetimeIndex(usrec.index).as_unit("s")
+    closes = prices["spx"].dropna()
+    labels.index = pd.DatetimeIndex(labels.index).as_unit("s")
+    vol = features[[f"value:{v}" for v in VOL]].set_axis(list(VOL), axis=1)
+    inp = rr.Inputs(labels, closes, vol)
+    tops = ro.market_tops(closes)
+    runs: dict[str, Run] = {s: score_run(features, specs, cfg, table, s) for s in OWN_SCORES}
+    for s, r in runs.items():
+        ro.save_outputs(r, out / "scores" / f"{s}.parquet")
+    for name in rr.SCORES:
+        r = runs[rr.OWN_RUN.get(name, name)]
+        table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
+        write_frame(table_, out / "readouts" / f"{name}.parquet")
+    members = {
+        s: [
+            {"id": m.id, "name": specs[m.id].name, "category": m.category, "sign": m.sign}
+            for m in r.members
+        ]
+        for s, r in runs.items()
+    }
+    (out / MEMBERS).write_text(json.dumps(members, indent=1), encoding="utf-8")
+    write_frame(prices, out / "prices.parquet")
+    write_frame(usrec.to_frame("usrec"), out / "usrec.parquet")
+    meta: dict[str, object] = {
+        "as_of": as_of.isoformat(), "week": grid[-1].isoformat(), "built_at": now.isoformat(),
+        "code": code, "snapshot": str(snapshot[0]) if snapshot else "", "weeks_computed": computed,
+    }  # fmt: skip
+    tmp = out / (META + ".tmp")
+    tmp.write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    tmp.replace(out / META)
+    return meta

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% import "parts.html" as p %}
+{% block title %}{{ row.name }}{% endblock %}
+{% block main %}
+<nav class="tabs" aria-label="Scores">{% for x in scores %}<a href="/scores/{{ x }}"{% if x == score %} aria-current="page"{% endif %}>{{ names[x] }}</a>{% endfor %}</nav>
+<div class="page{% if quiet %} quiet{% endif %}">
+<section class="hero" aria-label="{{ row.name }}">
+  <figure><figcaption><b>{{ row.name }}: level, slope, acceleration</b>{{ p.ranges("/scores/" ~ score ~ "?", span, ranges) }}</figcaption>{{ figure }}</figure>
+  <div>
+    <h1>{{ row.name }}</h1>
+    <p class="muted">Its event: {{ row.event }}. The score ranks this week's conditions against every earlier week.</p>
+    <div class="level"><b class="{{ row.kind }}">{{ row.level }}</b><span>{{ row.state }}<br>percentile of its own history</span></div>
+    {{ p.readings(reading) }}
+    {% if score == "bear_risk" %}<p class="note">Bear Risk has no inputs of its own: it shows Correction Risk's rank beside its own event and base rate.</p>{% endif %}
+  </div>
+</section>
+{% if fragile %}<section aria-labelledby="fr"><h2 id="fr">Fragile or triggered</h2>{{ p.split(fragile) }}</section>{% endif %}
+<div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved it this week: {{ row.d1 }} points</h2>{{ p.moved(moved) }}</section>
+<section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ p.heat(heat) }}</section></div>
+<section aria-labelledby="in"><h2 id="in">The {{ indicators|length }} indicators behind it</h2>
+<div class="scroll"><table class="data stack"><thead><tr><th>Indicator</th><th>Category</th><th class="r">Percentile</th><th>0 to 100</th><th class="r">4 wk</th><th class="r">Share of score</th></tr></thead>
+<tbody>{% for x in indicators %}<tr><th scope="row" class="plain">{{ x.name }}{% if x.turned %} <span class="muted">(turned)</span>{% endif %}</th><td class="muted" data-l="Category">{{ x.category }}</td><td class="r num {{ x.kind }}" data-l="Percentile">{{ x.pct }}</td><td class="barcell hide"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="3" width="100" height="4"/><rect class="fill {{ x.kind }}" x="0" y="3" width="{{ x.bar }}" height="4"/><rect class="mid" x="49.7" y="0" width=".6" height="10"/></svg></td><td class="r num" data-l="4 wk">{{ x.d4 }}</td><td class="r num" data-l="Share">{{ x.share }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="note">100 always means more of what the score measures. "Turned" marks an indicator whose low values are the signal, so its percentile is counted from the top. A dash means the indicator had no usable value that week.</p></section>
+</div>
+{% endblock %}
