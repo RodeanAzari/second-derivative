@@ -161,7 +161,8 @@ def _row(frame: pd.DataFrame, week: pd.Timestamp) -> "pd.Series[float]":
     return frame.loc[:week].iloc[-1]
 
 
-def _declines(d: AppData, week: pd.Timestamp) -> list[Decline]:
+def declines(d: AppData, week: pd.Timestamp) -> list[Decline]:
+    """Return the S&P 500's falls of 10% or more from a high, as known on `week`."""
     return declines_from_highs(d.spx.loc[:week], min_depth=0.10)
 
 
@@ -285,7 +286,7 @@ def figure(d: AppData, score: str, week: pd.Timestamp, span: str, full: bool = T
     t = t if n is None else t.iloc[-(n + 1) :]
     index = d.spx.reindex(t.index, method="ffill")
     draw = charts.three_trace if full else charts.one_trace
-    return draw(t, index, _declines(d, week), NAMES[score])
+    return draw(t, index, declines(d, week), NAMES[score])
 
 
 def fragile(d: AppData, score: str, week: pd.Timestamp) -> dict[str, str] | None:

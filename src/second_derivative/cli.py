@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from second_derivative.backtest.window import Window
+    from second_derivative.indicators.schema import IndicatorSpec
     from second_derivative.positions.history import Holding
     from second_derivative.positions.model import MarginReading, Snapshot
     from second_derivative.positions.outlook import Exposure
@@ -2965,6 +2966,18 @@ def _freeze_check(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _evidence(folder: Path, specs: "dict[str, IndicatorSpec]") -> int:
+    """Put the last scorecard run in the web app's `folder`."""
+    from second_derivative.ingest.config import load_datasets
+    from second_derivative.web import build, evidence
+
+    found = evidence.record(SCORECARDS_CSV, SCORECARDS_REPORT, specs, load_datasets())
+    build.write_json(found, folder / build.EVIDENCE)
+    age = "out of date" if found["stale"] else "current"
+    print(f"evidence: {len(found['indicators'])} indicators, grades of {found['run']}, {age}")
+    return 0
+
+
 def _ui_data(args: argparse.Namespace) -> int:
     from second_derivative import livelog
     from second_derivative.indicators.registry import load_indicators
@@ -2990,7 +3003,7 @@ def _ui_data(args: argparse.Namespace) -> int:
                                code, args.workers)  # fmt: skip
         print(f"{folder}: week of {meta['week']}, {meta['weeks_computed']} weeks computed")
         if args.as_of is not None:  # a past date is not a live reading
-            return 0
+            return _evidence(folder, specs)
         con = connect(db)
         try:
             beside, logged = portfolio_daily.update(
@@ -3001,7 +3014,7 @@ def _ui_data(args: argparse.Namespace) -> int:
             con.close()
         build.write_json(beside, folder / build.PORTFOLIOS)
     print(f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}")
-    return 0
+    return _evidence(folder, specs)  # last, so that a fault in a report cannot stop the live log
 
 
 def _serve(args: argparse.Namespace) -> int:

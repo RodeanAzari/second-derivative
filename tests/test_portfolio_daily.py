@@ -217,6 +217,7 @@ def test_the_command_logs_nothing_for_a_past_date(
 
     def update(con: object, now: datetime, log: Path, *rest: object) -> tuple[object, bool]:
         calls.append((now.tzinfo, log.name))
+        assert not (tmp_path / build.EVIDENCE).exists()  # a fault there must not stop the log
         return {"as_of": "2026-12-24"}, True
 
     monkeypatch.setattr(build, "folder", lambda *_: tmp_path)
@@ -226,3 +227,4 @@ def test_the_command_logs_nothing_for_a_past_date(
     assert cli._ui_data(argparse.Namespace(as_of=as_of, workers=1)) == 0
     assert calls == ([(NEW_YORK, livelog.FILE_NAME)] if as_of is None else [])
     assert (tmp_path / build.PORTFOLIOS).exists() == (as_of is None)
+    assert (tmp_path / build.EVIDENCE).exists()
