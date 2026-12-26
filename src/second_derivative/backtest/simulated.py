@@ -102,8 +102,8 @@ class RealMarket:
     `nasdaq_before`: the real days before the first redrawn one. Per drawable day: log returns of
     the S&P 500 and the Nasdaq (NaN before it exists), log open over the previous close (a day
     before `OPEN_FROM` has that of the later day with the closest S&P 500 return), log volume
-    change, and percent returns of the industries (NaN where missing), Mkt-RF and RF, French-only
-    days compounded in."""
+    change (NaN on a day without volume; the next day's is over both), and percent returns of the
+    industries (NaN where missing), Mkt-RF and RF, French-only days compounded in."""
 
     days: pd.DatetimeIndex
     first: int
@@ -197,8 +197,8 @@ def load_market(
     steps = np.r_[np.nan, np.diff(np.log(ndx.to_numpy(dtype="float64")))]
     r_ndx = pd.Series(steps, index=ndx.index).reindex(drawable).to_numpy(dtype="float64")
     nasdaq_days = days[(days >= ndx.index[0]) & (days >= since)]
-    if np.isnan(volume).any() or np.isnan(open_[first:]).any():
-        raise DataError("an S&P 500 day that can be drawn has no open or volume")
+    if np.isnan(volume[0]) or np.isnan(open_[first:]).any():
+        raise DataError("an S&P 500 day has no open, or the first that can be drawn no volume")
     fac = _onto_days(factors[factors.index >= since], drawable)
     if np.isnan(fac).any():
         raise DataError("a day that can be drawn has no market return")
@@ -213,11 +213,20 @@ def load_market(
         nasdaq_before=ndx[ndx.index < since], nasdaq_days=nasdaq_days,
         nasdaq_first=float(ndx.iloc[0]),
         r_spx=r_spx, r_ndx=r_ndx, r_open=r_open,
-        r_volume=np.r_[0.0, np.diff(np.log(volume))],
+        r_volume=_volume_changes(volume),
         r_ind=_onto_days(panel[panel.index >= since], drawable), r_mkt=fac[:, 0], r_rf=fac[:, 1],
         panel=panel, factors=factors, month_mean=_month_mean(spx), month_last=_month_last(spx),
         feature_end=pd.Timestamp(end),
     )  # fmt: skip
+
+
+def _volume_changes(volume: Floats) -> Floats:
+    """Return log volume changes (0 on the first day): NaN on a day without volume, and the next
+    day's over the whole gap."""
+    logs = pd.Series(np.log(volume))
+    changes = logs - logs.ffill().shift(1)
+    changes.iloc[0] = 0.0
+    return changes.to_numpy(dtype="float64")
 
 
 def _month_mean(close: pd.Series) -> pd.Series:
@@ -300,7 +309,10 @@ def build_path(real: RealMarket, drawn: Ints, r: Floats, rng: np.random.Generato
     prev = np.r_[np.log(real.close[k - 1]), level[:-1]]
     close = np.r_[real.close[:k], np.exp(level)]
     open_ = np.r_[real.open_[:k], np.exp(prev + real.r_open[drawn])]
-    volume = real.volume_first * np.exp(np.cumsum(np.r_[0.0, real.r_volume[drawn][1:]]))
+    change = real.r_volume[drawn]
+    volume = real.volume_first * np.exp(np.cumsum(np.r_[0.0, np.nan_to_num(change[1:])]))
+    # A day drawn without volume has no row, as in the store: a NaN would be read differently.
+    traded = pd.Series(volume, index=real.days[k:])[~np.isnan(change)]
     # Nasdaq: the drawn day's return, or before it existed the S&P 500's plus a random residual.
     gap = real.r_ndx - real.r_spx
     known = np.flatnonzero(~np.isnan(gap))
@@ -320,7 +332,7 @@ def build_path(real: RealMarket, drawn: Ints, r: Floats, rng: np.random.Generato
         real, pd.Series(close, index=days),
         _joined(real.nasdaq_before, pd.Series(nasdaq, index=real.nasdaq_days)),
         pd.Series(open_, index=days),
-        _joined(real.volume_before, pd.Series(volume, index=days[k:])), drawn,
+        _joined(real.volume_before, traded), drawn,
         int(rng.integers(0, 2**63)),
     )  # fmt: skip
 

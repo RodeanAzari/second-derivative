@@ -273,7 +273,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="phase 4: run holdout components (--dry-run: on 1975-1999 training data, scratch "
         "output; without it: opens the holdout, only on the frozen-v1 commit)",
     )
-    hrun.add_argument("--dry-run", action="store_true", help="training-data window, no opening")
+    how = hrun.add_mutually_exclusive_group()
+    how.add_argument("--dry-run", action="store_true", help="training-data window, no opening")
+    how.add_argument(
+        "--rehearse", action="store_true",
+        help="the holdout window on a scratch store with made-up values from 2000 on, no opening",
+    )  # fmt: skip
     hrun.add_argument(
         "--component", action="append", choices=HOLDOUT_BUILT,
         help="run only these (repeatable; default: every built component)",
@@ -2710,17 +2715,27 @@ def _portfolio_history(args: argparse.Namespace) -> int:
 
 
 def _holdout_component(
-    component: str, window: "Window", workers: int, command: str, dry_run: bool = False
+    component: str,
+    window: "Window",
+    workers: int,
+    command: str,
+    dry_run: bool = False,
+    scratch: Path | None = None,
 ) -> str:
     """Return the Markdown report of one holdout component on `window` (`dry_run`: the
-    held-out markets component reads the discovery markets' raw files instead of FRED)."""
+    held-out markets component reads the discovery markets' raw files instead of FRED;
+    `scratch`: a rehearsal, on this store and with few draws)."""
+    from second_derivative.backtest import baselines as bl
     from second_derivative.backtest import holdout_run as hr
+    from second_derivative.backtest import rehearsal as rh
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.scores.config import load_categories, load_scores
     from second_derivative.settings import Settings
     from second_derivative.store.schema import connect
 
-    db = Settings().data_dir / "second_derivative.duckdb"
+    db = scratch or Settings().data_dir / "second_derivative.duckdb"
+    boot = rh.SETTINGS.boot_reps if scratch else bl.BOOT_REPS
+    counts = rh.counts() if scratch else None
     con = connect(db)
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
     con.close()
@@ -2729,7 +2744,7 @@ def _holdout_component(
         specs = load_indicators()
         table = load_categories()
         cfg = load_scores(specs, table)
-        ms = hr.market_scores(str(db), specs, table, cfg, window, workers)
+        ms = hr.market_scores(str(db), specs, table, cfg, window, workers, boot)
         return hr.market_scores_report(ms, datetime.now(NEW_YORK), snap, command)
     if component == "volatility":
         from second_derivative.backtest.window import DRY_RUN
@@ -2771,7 +2786,7 @@ def _holdout_component(
             os.environ.setdefault(var, "1")
         specs = {k: s for k, s in load_indicators().items() if s.status in hr.SCORECARD_STATUSES}
         hurdles = training_hurdles(hr.TRAINING_CARDS)
-        cards = hr.scorecards(str(db), specs, window, workers, hurdles)
+        cards = hr.scorecards(str(db), specs, window, workers, hurdles, counts=counts)
         return hr.scorecards_report(cards, datetime.now(NEW_YORK), snap, command)
     if component == "sectors":
         # One opening (the guard's `sectors`): the gate study (part 7a), then the sector
@@ -2789,26 +2804,30 @@ def _holdout_component(
         sector_list, thresholds = load_sectors(), load_thresholds()
         table = load_categories()
         s = hr.sectors(str(db), specs, sector_specs, table, load_scores(specs, table),
-                       sector_list, thresholds, window, workers)  # fmt: skip
+                       sector_list, thresholds, window, workers, boot)  # fmt: skip
         gate = hr.sectors_report(s, datetime.now(NEW_YORK), snap, command)
         hurdles = {k: v for p in hr.SECTOR_TRAINING_CARDS for k, v in training_hurdles(p).items()}
         cards = hr.sector_scorecards(str(db), sector_specs, sector_list, thresholds, window,
-                                     workers, hurdles)  # fmt: skip
+                                     workers, hurdles, counts=counts)  # fmt: skip
         return gate + "\n" + hr.sector_scorecards_report(cards, datetime.now(NEW_YORK), snap,
                                                          command)  # fmt: skip
     if component == "heldout_markets":
-        return _heldout_markets(window, workers, command, dry_run, snap)
+        return _heldout_markets(window, workers, command, dry_run, snap, scratch is not None)
     raise ValueError(f"holdout component {component!r} is not built")
 
 
-def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool, snap: str) -> str:
-    """Part 8: score the held-out markets (the dry run: the discovery markets standing in)."""
+def _heldout_markets(
+    window: "Window", workers: int, command: str, dry_run: bool, snap: str, rehearse: bool = False
+) -> str:
+    """Part 8: score the held-out markets (the dry run and the rehearsal: the discovery markets
+    standing in, in the rehearsal with made-up values from 2000 on)."""
     import hashlib
 
     import duckdb
 
     from second_derivative.backtest import heldout_markets as hm
     from second_derivative.backtest import holdout_run as hr
+    from second_derivative.backtest import rehearsal as rh
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.ingest.http import make_session
     from second_derivative.ingest.raw import Download, save_raw
@@ -2822,9 +2841,11 @@ def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool
     specs = load_indicators()
     intl = load_international(markets=markets).indicators
     now = datetime.now(NEW_YORK)
-    if dry_run:
+    if dry_run or rehearse:
         con = duckdb.connect(str(settings.data_dir / "second_derivative.duckdb"), read_only=True)
         source, codes = hm.stored_source(con, settings.data_dir), list(markets.discovery)
+        if rehearse:
+            source = rh.made_up_source(source)
     else:
         key = settings.fred_api_key.get_secret_value() if settings.fred_api_key else ""
         con = connect(":memory:")  # records the raw files kept; the report lists them
@@ -2835,32 +2856,49 @@ def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool
 
         source, codes = hm.fred_source(make_session(), key, keep), list(markets.heldout)
     try:
-        h = hm.run(source, specs, intl, markets, codes, window, hm.frozen_settings(), now,
-                   workers, stand_in=dry_run)  # fmt: skip
+        h = hm.run(source, specs, intl, markets, codes, window,
+                   rh.SETTINGS if rehearse else hm.frozen_settings(), now, workers,
+                   stand_in=dry_run or rehearse)  # fmt: skip
     finally:
         con.close()
     return hr.heldout_markets_report(h, datetime.now(NEW_YORK), snap, command)
 
 
 def _holdout_run(args: argparse.Namespace) -> int:
-    """Run the chosen holdout components; the real run opens each through the guard first."""
+    """Run the chosen holdout components; the real run opens each through the guard first. A
+    rehearsal goes on after a component that fails, and then returns 1."""
     import time
+    import traceback
+    from dataclasses import replace
 
     from second_derivative.backtest import holdout as ho
+    from second_derivative.backtest import rehearsal as rh
     from second_derivative.backtest import window as wd
     from second_derivative.errors import HoldoutError
     from second_derivative.settings import Settings
 
     now = datetime.now(NEW_YORK)
+    scratch: Path | None = None
     if args.dry_run:
         window, out = wd.DRY_RUN, Settings().data_dir / "holdout_dry"
         command = "uv run sd holdout-run --dry-run"
+    elif args.rehearse:
+        data = Settings().data_dir
+        window, out = (
+            replace(wd.holdout(now.date()), name=rh.WINDOW_NAME),
+            data / "holdout_rehearsal",
+        )
+        command = "uv run sd holdout-run --rehearse"
+        scratch = out / "second_derivative.duckdb"
+        made = rh.build_store(data / "second_derivative.duckdb", scratch)
+        print(f"scratch store: {made} values from {rh.FROM} on made up")
     else:
         window, out = wd.holdout(now.date()), Path("reports/holdout")
         command = "uv run sd holdout-run"
     times = []
+    failed = 0
     for component in args.component or HOLDOUT_BUILT:
-        if not args.dry_run:
+        if not args.dry_run and not args.rehearse:
             try:
                 ho.open_holdout(component, f"{window.name}: {', '.join(window.samples)}", now,
                                 Path.cwd(), ho.HOLDOUT_LOG)  # fmt: skip
@@ -2868,12 +2906,20 @@ def _holdout_run(args: argparse.Namespace) -> int:
                 print(f"error: {e}")
                 return 1
         start = time.monotonic()
-        text = _holdout_component(component, window, args.workers, command, args.dry_run)
+        try:
+            text = _holdout_component(component, window, args.workers, command, args.dry_run,
+                                      scratch)  # fmt: skip
+        except Exception:
+            if not args.rehearse:
+                raise
+            failed += 1
+            text = f"# {component} failed\n\n```\n{traceback.format_exc()}```\n"
+            print(text)
         _write(out / f"{component}.md", text)
         times.append(f"| {component} | {time.monotonic() - start:.0f} |")
     lines = [f"# Run times, {window.name} window ({now:%Y-%m-%d %H:%M %Z})", "",
              "| Component | Seconds |", "|---|---:|", *times]  # fmt: skip
-    return _write(out / "run_times.md", "\n".join(lines) + "\n")
+    return max(_write(out / "run_times.md", "\n".join(lines) + "\n"), min(failed, 1))
 
 
 def _freeze_check(args: argparse.Namespace) -> int:

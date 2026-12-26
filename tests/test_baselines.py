@@ -228,7 +228,7 @@ def test_walk_forward_falls_back_to_the_base_rate_on_the_wrong_sign() -> None:
 # --- Study and report --------------------------------------------------------------------------
 
 
-def _synthetic_study(window: Window = TRAINING) -> bl.Study:
+def _synthetic_study(window: Window = TRAINING, gap: tuple[str, str] | None = None) -> bl.Study:
     dates = pd.DatetimeIndex(bl.grid())
     n = len(dates)
     rng = np.random.default_rng(5)
@@ -261,6 +261,8 @@ def _synthetic_study(window: Window = TRAINING) -> bl.Study:
         },
         index=dates,
     )  # fmt: skip
+    if gap is not None:
+        features.loc[gap[0] : gap[1], "baa_spread_level"] = np.nan
     return bl.run_study(features, labels, np.random.default_rng(6), boot_reps=20, window=window)
 
 
@@ -298,6 +300,27 @@ def test_study_scores_every_baseline_and_finds_the_known_signals() -> None:
     for c in st.cards:
         assert c.auc_ci[0] <= c.auc_ci[1]
         assert c.weeks > 0
+
+
+def test_the_baa_baseline_states_the_base_rate_on_weeks_without_a_yield() -> None:
+    whole, st = _synthetic_study(DRY_RUN), _synthetic_study(DRY_RUN, ("1985-01-01", "1985-03-01"))
+    weeks = st.probs.loc["1985-01-01":"1985-03-01"].index
+    assert len(weeks) == 9
+    assert whole.filled == {}
+    for t in ("correction_risk", "bear_risk"):
+        key = f"baa_spread_level:{t}"
+        assert st.filled[key] == 9
+        base = st.probs[f"base_rate:{t}"]
+        np.testing.assert_array_equal(st.probs.loc[weeks, key], base.loc[weeks])
+        assert not np.allclose(whole.probs.loc[weeks, key], base.loc[weeks])
+    # Nothing else moves: the other weeks (one frozen fit, before the gap), the other forecasts.
+    pd.testing.assert_frame_equal(whole.probs.drop(weeks), st.probs.drop(weeks))
+    others = [c for c in map(str, st.probs.columns) if not c.startswith("baa")]
+    pd.testing.assert_frame_equal(whole.probs[others], st.probs[others])
+    # A gap before the scored years is not a forecast.
+    early = _synthetic_study(DRY_RUN, ("1955-01-01", "1955-03-01"))
+    assert early.filled == {}
+    assert early.probs["baa_spread_level:bear_risk"].loc["1955"].isna().all()
 
 
 def test_study_refuses_a_feature_missing_on_scored_weeks() -> None:

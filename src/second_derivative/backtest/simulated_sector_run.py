@@ -117,7 +117,8 @@ def build_study(
         if pn.spells(p, pn._years(p.dates, *main)) < sc.MIN_EVENTS:
             continue
         whole = full is None or (ind, score) in full
-        n = paths_by_tier[specs[ind].tier] if whole else DESCRIPTIVE_PATHS
+        n = paths_by_tier[specs[ind].tier]
+        n = n if whole else min(n, DESCRIPTIVE_PATHS)
         tests.append(SectorTest(ind, score, p.codes, n, whole))
         for code, ws in zip(p.codes, p.windows, strict=True):
             windows[code] = windows_in(ws, dates, main)
