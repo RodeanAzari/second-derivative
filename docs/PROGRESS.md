@@ -49,15 +49,15 @@ margin reads and the gate report are left.
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
 0. **Web app: start here.** Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
-   calculator (PR #172). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+   calculator (PR #172), analogs. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Saturday 2026-12-26 10:00 and Monday 18:30 runs, `data/logs/ui-data.log` must show no error,
      and the volatility page must no longer say its reading is behind.
-   - **Next page: analogs** (spec/12 screen 4, `design/Analogs.dc.html`), shown as history with "no forecast skill" and the
-     equal-weight benchmark. The engine part of `_analog` in `cli.py` stops at 1999: move it into a function both can call.
-     `analog.library.read_score_cache` can read the app's own `scores/` folder (same format): no new build.
-   - Then model portfolios (exceedance note; also inside `cli.py`) and evidence (`reports/scorecards_v2.csv`, marked stale
-     until the regrade). `~/sd-ui` and `~/sd-web2` are merged: remove them.
+   - **Analogs** show this week only; what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12
+     screen 28) is not built.
+     Weak points: similarity hardly separates (best 99.6, typical 93.4) and 9 of 10 outcomes are cut short.
+   - **Next page: model portfolios** (exceedance note; the engine part is inside `cli.py`), then evidence
+     (`reports/scorecards_v2.csv`, marked stale until the regrade). Reuse `~/sd-web2`.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    - README pictures: four pages, unedited (`docs/images/`; owner, 2026-12-25).

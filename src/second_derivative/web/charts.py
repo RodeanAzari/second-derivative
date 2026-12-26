@@ -170,10 +170,12 @@ def grid(y: Scale, values: Sequence[float], fmt: Callable[[float], str]) -> Mark
     return out
 
 
-def svg(height: float, label: str, body: Markup) -> Markup:
+def svg(
+    height: float, label: str, body: Markup, width: float = WIDTH, kind: str = "chart"
+) -> Markup:
     """Return a whole chart, described by `label` for screen readers."""
-    return el("svg", body, viewBox=f"0 0 {WIDTH:.0f} {height:.0f}", role="img", aria_label=label,
-               class_="chart")  # fmt: skip
+    return el("svg", body, viewBox=f"0 0 {width:.0f} {height:.0f}", role="img", aria_label=label,
+               class_=kind)  # fmt: skip
 
 
 def index_name(f: Frame) -> str:

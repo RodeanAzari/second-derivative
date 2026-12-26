@@ -1026,13 +1026,11 @@ def _events_v1_text(con: "duckdb.DuckDBPyConnection", data_dir: Path, now: datet
 
 
 def _analog(args: argparse.Namespace) -> int:
-    import numpy as np
     import pandas as pd
 
     from second_derivative.analog import forecast as fc
-    from second_derivative.analog import gate as gt
     from second_derivative.analog import library as lib
-    from second_derivative.analog.snapshot import known_episodes
+    from second_derivative.analog.match import match_week
     from second_derivative.backtest.events_v1_report import TRAINING_END, grid_of
     from second_derivative.backtest.labels import CORRECTION, drawdown_label
     from second_derivative.errors import DataError
@@ -1078,29 +1076,18 @@ def _analog(args: argparse.Namespace) -> int:
     panel = lib.read_score_cache(cache)
     cutoff = load_scores(load_indicators(), load_categories()).readouts.fragile_cutoff_pct
     try:
-        episodes = known_episodes("spx", spx, usrec, as_of, grid)
         tags = lib.load_tags(lib.build_episodes("spx", spx_all, usrec_all))
-        cands = fc.candidate_matches(panel, as_of, episodes, grid)
         label = drawdown_label(spx, ndx, CORRECTION, 12)
         label.index = pd.DatetimeIndex(label.index).as_unit("s")
         score = panel["correction_risk"].loc[:as_of]
         runs = lib.warning_runs(score, label.reindex(score.index), cutoff)
-        forecast = fc.build_forecast(
-            cands, episodes, {"spx": spx}, grid, blend, min_sim,
-            {e.id: lib.tag_names(e, tags) for e in episodes},
-            fc.near_miss_weeks(runs, grid),
-        )  # fmt: skip
-        diffs = fc.differences(panel, as_of, list(forecast.matches["week"])) if forecast else []
-        in_cands = set(cands["episode"])
-        pool = [e for e in episodes if e.id in in_cands]  # library order
-        benchmark = gt.base_quantiles(
-            [e.id for e in pool], {e.id: gt.episode_base_outcomes(e, spx, grid) for e in pool}
+        m = match_week(
+            panel, as_of, spx, usrec, grid, tags, fc.near_miss_weeks(runs, grid), blend, min_sim
         )
     except DataError as exc:
         print(f"error: {exc}")
         return 1
-    bench = benchmark if np.isfinite(benchmark).all() else None
-    print(fc.render(forecast, as_of, len(cands), blend, min_sim, diffs, bench))
+    print(fc.render(m.forecast, as_of, m.n_candidates, blend, min_sim, m.differences, m.benchmark))
     return 0
 
 

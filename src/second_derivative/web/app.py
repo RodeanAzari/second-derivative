@@ -17,8 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from second_derivative.analog.forecast import MAX_MATCHES
 from second_derivative.backtest.readouts_report import NAMES, SCORES
-from second_derivative.web import pages, volatility
+from second_derivative.web import analogs, pages, volatility
 from second_derivative.web.build import META
 
 HERE = Path(__file__).parent
@@ -105,6 +106,14 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
             shortcuts=SHORTCUTS, declines=pages.past_declines(d), first=d.weeks[0],
             after=pages.followed(d, w) if followed else None,
         )  # fmt: skip
+
+    @app.get("/analogs", response_class=HTMLResponse)
+    def closest_matches(
+        request: Request, score: analogs.ScoreId = "correction_risk",
+        match: Annotated[int, Query(ge=1, le=MAX_MATCHES)] = 1,
+    ) -> Response:  # fmt: skip
+        d = data()
+        return page(request, "analogs.html", "analogs", d, a=analogs.view(d, folder, score, match))
 
     def vol(d: pages.AppData) -> volatility.VolData | None:
         with lock:
