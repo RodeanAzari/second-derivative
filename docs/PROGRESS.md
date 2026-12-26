@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-25
+# Progress — updated 2026-12-26
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -39,7 +39,8 @@ margin reads and the gate report are left.
 - Repair 2 on the holdout is merged (PR #165), and so is the rehearsal (PR #169): all six components end `ok` on made-up
   2000-2026 values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- Daily ingestion: green to 2026-12-25; check the 2026-12-26 weekly run.
+- Ingestion: daily green to 2026-12-25. Weekly red on 2026-12-19 and 26: the Labor Department refuses the state
+  claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache); "green" does not cover it. The cache is rebuilt
   (da439ec) and `sd vol --as-of 2026-12-24` works on `main`. The live log ends at 2026-12-22: the two missed days are not
   filled in, since a reading logged late is not a live one.
@@ -49,10 +50,10 @@ margin reads and the gate report are left.
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
 0. **Web app: start here.** Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
-   calculator (PR #172), analogs. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+   calculator (PR #172), analogs (PR #174). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
-   - **Check first:** after the Saturday 2026-12-26 10:00 and Monday 18:30 runs, `data/logs/ui-data.log` must show no error,
-     and the volatility page must no longer say its reading is behind.
+   - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and the
+     volatility page must no longer say its reading is behind.
    - **Analogs** show this week only; what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12
      screen 28) is not built.
      Weak points: similarity hardly separates (best 99.6, typical 93.4) and 9 of 10 outcomes are cut short.
