@@ -31,7 +31,7 @@ margin reads and the gate report are left.
 ## Verified state
 - `main` holds test repairs 1, 2 and 3, the month-average lag fix and the fix for revised industry data.
   `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
-- The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
+- The full suite takes 5 to 9 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes 2 min 58 s (2026-12-25), over 5 min while AlgoVerify runs its tests: then the Stop hook times out.
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
@@ -39,7 +39,8 @@ margin reads and the gate report are left.
 - Ingestion: daily green to 2026-12-25. Weekly red on 2026-12-19 and 26: the Labor Department refuses the state
   claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache, since rebuilt); "green" does not cover it. The live
-  log ends at 2026-12-22: missed days are not filled in, since a reading logged late is not a live one.
+  volatility log ends at 2026-12-22: missed days are not filled in, since a reading logged late is not a live one.
+- **Model portfolios:** first outlook logged for 2026-12-24 (entry 3); `sd ui-data` took 2 min 32 s beside AlgoVerify's jobs.
 
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
@@ -54,7 +55,7 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - **Analogs:** what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12, 28) is not built.
    - **Model portfolios:** what is logged, shown and left out: `spec/decisions.md` 2026-12-26. `sd ui-data` logs the outlook
      once per trading day (live log, kind `portfolio`); nothing is computed without `reports/phase3c_gate.csv`.
-   - **Next page: evidence** (`reports/scorecards_v2.csv`, marked stale until the regrade). Not started. Reuse `~/sd-web2`.
+   - **Next page: evidence:** design written, no code yet: `spec/decisions.md` 2026-12-26, last entry. Reuse `~/sd-web2`.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
