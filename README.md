@@ -64,7 +64,7 @@ app runs on the owner's machine only; [`design/`](design/) holds the designs of 
 | 3c-ii | Personal portfolio risk (owner's private use only) | Open |
 | 3d | Volatility outlook | Done, gate not met |
 | 4 | Freeze the system and open the holdout once | In progress: dry run |
-| 5 | Web app, accounts, alerts | Web app started: local, 5 kinds of page |
+| 5 | Web app, accounts, alerts | Web app started: local, 6 kinds of page |
 | 6 | Live tracking | Not started |
 
 A gate is a pass mark written down before the test is run. When one is not met, the result is

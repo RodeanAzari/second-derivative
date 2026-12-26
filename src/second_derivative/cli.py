@@ -2966,9 +2966,13 @@ def _freeze_check(args: argparse.Namespace) -> int:
 
 
 def _ui_data(args: argparse.Namespace) -> int:
+    from second_derivative import livelog
     from second_derivative.indicators.registry import load_indicators
+    from second_derivative.portfolio import daily as portfolio_daily
+    from second_derivative.portfolio.config import load_model_portfolios
     from second_derivative.scores.config import load_categories, load_scores
     from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
     from second_derivative.web import build
 
     code = git_hash()
@@ -2984,7 +2988,19 @@ def _ui_data(args: argparse.Namespace) -> int:
     with build.store_copy(data_dir / "second_derivative.duckdb", folder.parent) as db:
         meta = build.build_all(str(db), folder, specs, cfg, table, args.as_of or now.date(), now,
                                code, args.workers)  # fmt: skip
-    print(f"{folder}: week of {meta['week']}, {meta['weeks_computed']} weeks computed")
+        print(f"{folder}: week of {meta['week']}, {meta['weeks_computed']} weeks computed")
+        if args.as_of is not None:  # a past date is not a live reading
+            return 0
+        con = connect(db)
+        try:
+            beside, logged = portfolio_daily.update(
+                con, now, livelog.log_path(data_dir), PHASE3C_GATE_REPORT.with_suffix(".csv"),
+                load_model_portfolios(), code,
+            )  # fmt: skip
+        finally:
+            con.close()
+        build.write_json(beside, folder / build.PORTFOLIOS)
+    print(f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}")
     return 0
 
 

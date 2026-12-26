@@ -52,7 +52,7 @@ from second_derivative.volatility.config import load_volatility_config
 
 OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming", "rebound")
 FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
-ANALOGS = "analogs.json"
+ANALOGS, PORTFOLIOS = "analogs.json", "portfolios.json"
 # Most sources are downloaded on Saturdays, so a week computed on its Friday evening can miss
 # values already public by then. Weeks this recent are computed again on every update.
 UNSETTLED_DAYS = 28

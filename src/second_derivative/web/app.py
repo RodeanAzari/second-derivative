@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from second_derivative.analog.forecast import MAX_MATCHES
 from second_derivative.backtest.readouts_report import NAMES, SCORES
-from second_derivative.web import analogs, pages, volatility
+from second_derivative.web import analogs, pages, portfolios, volatility
 from second_derivative.web.build import META
 
 HERE = Path(__file__).parent
@@ -114,6 +114,12 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
     ) -> Response:  # fmt: skip
         d = data()
         return page(request, "analogs.html", "analogs", d, a=analogs.view(d, folder, score, match))
+
+    @app.get("/portfolios", response_class=HTMLResponse)
+    def model_portfolios(request: Request, mix: str | None = None) -> Response:
+        d = data()
+        shown = portfolios.view(data_dir, folder, d.spx, mix)
+        return page(request, "portfolios.html", "portfolio", d, a=shown)
 
     def vol(d: pages.AppData) -> volatility.VolData | None:
         with lock:

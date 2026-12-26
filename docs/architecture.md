@@ -60,7 +60,7 @@ second-derivative/             # repo name (hyphen); Python package is second_de
                                # montecarlo.py, surrogates.py, cv.py, score.py, simulation_study.py, compare.py, discovery.py
     portfolio/                 # §9c: adapters/, positions.py, factor_model.py, simulate.py, margin.py, report.py
     volatility/                # §20: realised.py, models.py, forecast.py, implied.py, touch.py, evaluate.py, report.py
-    web/                       # the local web app: build.py (`sd ui-data`), app.py (`sd serve`), pages.py, volatility.py, charts.py (SVG), templates/, static/
+    web/                       # the local web app: build.py (`sd ui-data`), app.py (`sd serve`), pages.py, volatility.py, analogs.py, portfolios.py, charts.py (SVG), templates/, static/
     api/                       # JSON API (phase 5)
     alerts/
     accounts/                  # sign-up, sessions, plans, billing webhooks, data export and deletion (§15b)
