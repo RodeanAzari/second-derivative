@@ -60,11 +60,11 @@ second-derivative/             # repo name (hyphen); Python package is second_de
                                # montecarlo.py, surrogates.py, cv.py, score.py, simulation_study.py, compare.py, discovery.py
     portfolio/                 # §9c: adapters/, positions.py, factor_model.py, simulate.py, margin.py, report.py
     volatility/                # §20: realised.py, models.py, forecast.py, implied.py, touch.py, evaluate.py, report.py
-    api/                       # FastAPI app
+    web/                       # the local web app: build.py (`sd ui-data`), app.py (`sd serve`), pages.py, volatility.py, charts.py (SVG), templates/, static/
+    api/                       # JSON API (phase 5)
     alerts/
     accounts/                  # sign-up, sessions, plans, billing webhooks, data export and deletion (§15b)
     rules/                     # member-written rules and their triggers (§19.4)
-  app/                         # web UI: Jinja templates, static files (phase 5); research_app/ = optional Streamlit views
   spec/                        # detailed specification by section (map in §0), decisions log
   research/                    # indicator_registry.csv (all ids), candidate basket (§8.4), simulations
   design/                      # page designs (.dc.html), visual spec only (§12)

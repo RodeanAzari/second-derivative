@@ -1,10 +1,10 @@
 """Weekly score history for the web app, 1950 to today (`sd ui-data`).
 
 Each indicator's percentile is computed as known on each weekly grid date, by the code the
-backtests use (§2 rule 6), and kept: what was known in a past week never changes, so an update
-computes only the weeks that are new. The folder is keyed by the code that made it
-(`FEATURE_INPUTS`): a change to an indicator starts it again. No test is computed on any
-week (spec/decisions.md 2026-12-25).
+backtests use (§2 rule 6), and kept: what was known in a past week does not change once its data
+are in the store, so an update computes only new weeks and the last `UNSETTLED_DAYS`. The folder
+is keyed by the code that made it (`FEATURE_INPUTS`): a change to an indicator starts it again.
+No test is computed on any week (spec/decisions.md 2026-12-25).
 """
 
 import json
@@ -14,7 +14,7 @@ import tempfile
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -36,9 +36,16 @@ from second_derivative.scores.composite import Member, build, rank
 from second_derivative.scores.config import CategoryTable, ScoresConfig
 from second_derivative.store.asof import asof
 from second_derivative.store.schema import connect, worker_reader
+from second_derivative.volatility import implied as vi
+from second_derivative.volatility import realised as rv
+from second_derivative.volatility.config import load_volatility_config
 
 OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming", "rebound")
 FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
+# Most sources are downloaded on Saturdays, so a week computed on its Friday evening can miss
+# values already public by then. Weeks this recent are computed again on every update.
+UNSETTLED_DAYS = 28
+VOLATILITY, VOL_FROM = "volatility.parquet", date(1990, 1, 1)
 VOL = tuple(rr.VOLATILITY.values())
 
 
@@ -117,14 +124,14 @@ def update_features(
     path: Path, workers: int,
 ) -> tuple[pd.DataFrame, int]:  # fmt: skip
     """Return every indicator's weekly value and percentile on `grid`, computing only the weeks
-    missing from `path`, and how many weeks were computed."""
+    missing from `path` and the unsettled last ones, and how many weeks were computed."""
+    if not grid:
+        raise DataError("empty grid")
     old = read_frame(path) if path.exists() else None
+    if old is not None:
+        old = old.loc[: pd.Timestamp(grid[-1] - timedelta(days=UNSETTLED_DAYS))]
     have = set() if old is None else {d.date() for d in old.index}
     todo = [d for d in grid if d not in have]
-    if not todo:
-        if old is None:
-            raise DataError("empty grid")
-        return old, 0
     every = bl.feature_specs(specs) | {n: specs[n] for n in names}
     wanted = sorted({*names, *VOL})
     jobs = [(db, n, every[n], todo) for n in wanted]
@@ -137,6 +144,27 @@ def update_features(
         new = pd.concat([old, new]).sort_index()
     write_frame(new, path)
     return new, len(todo)
+
+
+def volatility_history(
+    con: duckdb.DuckDBPyConnection, closes: pd.Series, as_of: date
+) -> pd.DataFrame:
+    """Return, per session since 1990 and for each window, the matching Cboe index and the
+    realised volatility of the window just ended, in volatility points. Shown, never scored."""
+    cfg = load_volatility_config()
+    recent = closes.loc[pd.Timestamp(VOL_FROM) :]
+    daily = rv.close_to_close_variance(recent)
+    sessions = pd.DatetimeIndex(recent.index)
+    out = pd.DataFrame(index=sessions)
+    for days in cfg.windows_calendar_days:
+        implied = asof(con, vi.MATCHING_INDEX[days], as_of)["value"]
+        implied.index = pd.DatetimeIndex(implied.index).as_unit("s")
+        out[f"implied_{days}"] = implied.reindex(sessions)
+        out[f"realised_{days}"] = rv.volatility_pct(rv.window_variance(
+            daily, sessions, days, side="trailing",
+            trading_days_per_year=cfg.trading_days_per_year,
+        ))  # fmt: skip
+    return out
 
 
 def score_run(
@@ -168,10 +196,11 @@ def build_all(
             for k, t in (("spx", "^GSPC"), ("ndx", "^IXIC"))
         })  # fmt: skip
         usrec = asof(con, "fred:USREC", as_of)["value"]
+        prices.index = pd.DatetimeIndex(prices.index).as_unit("s")
+        vol_history = volatility_history(con, prices["spx"].dropna(), as_of)
         snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
     finally:
         con.close()
-    prices.index = pd.DatetimeIndex(prices.index).as_unit("s")
     usrec.index = pd.DatetimeIndex(usrec.index).as_unit("s")
     closes = prices["spx"].dropna()
     labels.index = pd.DatetimeIndex(labels.index).as_unit("s")
@@ -194,6 +223,7 @@ def build_all(
     }
     (out / MEMBERS).write_text(json.dumps(members, indent=1), encoding="utf-8")
     write_frame(prices, out / "prices.parquet")
+    write_frame(vol_history, out / VOLATILITY)
     write_frame(usrec.to_frame("usrec"), out / "usrec.parquet")
     meta: dict[str, object] = {
         "as_of": as_of.isoformat(), "week": grid[-1].isoformat(), "built_at": now.isoformat(),

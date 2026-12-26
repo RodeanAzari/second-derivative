@@ -3008,12 +3008,13 @@ def _serve(args: argparse.Namespace) -> int:
     from second_derivative.web import build
     from second_derivative.web.app import create_app
 
-    folder = build.folder(Settings().data_dir, None)
+    data_dir = Settings().data_dir
+    folder = build.folder(data_dir, None)
     if folder is None:
         print("error: no app data for this code; run `uv run sd ui-data`")
         return 1
     print(f"http://127.0.0.1:{args.port} (this machine only; Ctrl+C stops it)")
-    uvicorn.run(create_app(folder), host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(create_app(folder, data_dir), host="127.0.0.1", port=args.port, log_level="warning")
     return 0
 
 

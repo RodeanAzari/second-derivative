@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from second_derivative.backtest.readouts_report import NAMES, SCORES
-from second_derivative.web import pages
+from second_derivative.web import pages, volatility
 from second_derivative.web.build import META
 
 HERE = Path(__file__).parent
@@ -35,8 +35,9 @@ Span = Annotated[Literal["6m", "1y", "2y", "5y", "10y", "max"], Query(alias="ran
 ScoreId = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
 
 
-def create_app(folder: Path) -> FastAPI:
-    """Return the app over the files in `folder`, read again whenever they are rebuilt."""
+def create_app(folder: Path, data_dir: Path) -> FastAPI:
+    """Return the app over the files in `folder`, read again whenever they are rebuilt, and the
+    live log and volatility surfaces in `data_dir`."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -104,6 +105,27 @@ def create_app(folder: Path) -> FastAPI:
             shortcuts=SHORTCUTS, declines=pages.past_declines(d), first=d.weeks[0],
             after=pages.followed(d, w) if followed else None,
         )  # fmt: skip
+
+    def vol(d: pages.AppData) -> volatility.VolData | None:
+        with lock:
+            return volatility.load(data_dir, folder, d.spx)
+
+    @app.get("/volatility", response_class=HTMLResponse)
+    def vol_outlook(request: Request) -> Response:
+        d = data()
+        v = vol(d)
+        shown = None if v is None else volatility.outlook(v, d.spx.index[-1].date())
+        return page(request, "volatility.html", "vol", d, v=shown)
+
+    @app.get("/volatility/levels", response_class=HTMLResponse)
+    def vol_levels(
+        request: Request, level: Annotated[float, Query(allow_inf_nan=False)] = -5.0,
+        unit: Literal["percent", "points"] = "percent", by: date | None = None,
+    ) -> Response:  # fmt: skip
+        d = data()
+        v = vol(d)
+        shown = None if v is None else volatility.calculator(v, level, unit, by)
+        return page(request, "levels.html", "vol", d, v=shown)
 
     @app.exception_handler(HTTPException)
     def refused(request: Request, exc: HTTPException) -> Response:

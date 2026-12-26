@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% import "parts.html" as p %}
+{% block title %}Volatility outlook{% endblock %}
+{% block main %}
+<nav class="tabs" aria-label="Volatility"><a href="/volatility" aria-current="page">Outlook</a><a href="/volatility/levels">Level calculator</a></nav>
+{% if not v %}<section><h1>No reading yet</h1><p class="muted">The daily job logs one after each trading day's close. The first one will appear here.</p></section>{% else %}
+{% if v.late %}<p class="late">The last reading logged is from {{ v.as_of }}; the newest close is {{ v.late }}. The pages show the logged reading.</p>{% endif %}
+<section class="hero" aria-label="Volatility over the next month">
+  <figure><figcaption><b>S&amp;P 500 volatility, two years to {{ v.as_of }}</b><span class="keys"><span><i class="k slope"></i>Forecast, as logged</span><span><i class="k implied"></i>Implied (VIX)</span><span><i class="k index"></i>Realised, 30 days</span></span></figcaption>{{ v.figure }}</figure>
+  <div>
+    <h1>{{ v.verdict }}</h1>
+    <p class="muted">How rough the S&amp;P 500 is likely to be, and how that compares with what options are already pricing.</p>
+    <div class="level"><b class="none">{{ v.level }}</b><span>Forecast, next 30 days<br>annualised %</span></div>
+    {{ p.readings(v.reading) }}
+    <p class="note">The forecast is option prices with their average premium removed. It has no tested skill beyond them: before 2000 no model of ours did better. It was fitted on data to the end of 1999.</p>
+  </div>
+</section>
+<section aria-labelledby="bw"><h2 id="bw">By window</h2>
+<div class="scroll"><table class="data stack"><thead><tr><th>Window</th><th class="r">Forecast</th><th class="r">Likely range (80%)</th><th class="r">Realised, last window</th><th class="r">Implied</th><th>Index</th><th class="r">Gap</th></tr></thead>
+<tbody>{% for x in v.rows %}<tr><th scope="row">{{ x.name }} <span class="muted">{{ x.sub }}</span></th><td class="r num big" data-l="Forecast">{{ x.forecast }}</td><td class="r num" data-l="Likely range">{{ x.range }}</td><td class="r num" data-l="Realised, last window">{{ x.realised }}</td><td class="r num" data-l="Implied">{{ x.implied }}</td><td class="muted" data-l="Index">{{ x.index }}</td><td class="r num" data-l="Gap">{{ x.gap }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="note">All figures are annualised volatility in percent. The gap is implied minus forecast. Implied volatility is a price: it includes pay for carrying crash risk, so it sits above the forecast most of the time. A wide gap has sometimes meant the market knew something the model did not.{% if v.withheld %} The three-month range is withheld: before 2000 it missed about half the time.{% endif %}</p></section>
+<section class="panel"><p><b>How likely is a particular level?</b> <span class="muted">The level calculator gives the chance of the index closing at a level you choose by a date you choose.</span></p><a class="button" href="/volatility/levels">Open the level calculator</a></section>
+{% endif %}
+{% endblock %}
