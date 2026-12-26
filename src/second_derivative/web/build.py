@@ -21,13 +21,23 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from second_derivative.analog.library import SCORE_CACHE_INPUTS
+from second_derivative.analog.library import (
+    SCORE_CACHE_INPUTS,
+    EpisodeTags,
+    build_episodes,
+    load_tags,
+    read_score_cache,
+    tag_names,
+)
+from second_derivative.analog.match import match_week
+from second_derivative.analog.snapshot import window_weeks
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import readouts_report as rr
 from second_derivative.backtest.composite_report import Run
 from second_derivative.backtest.features import weekly_feature
 from second_derivative.backtest.scorecards import score_labels
 from second_derivative.backtest.window import holdout
+from second_derivative.conventions.calendar import weekly_grid
 from second_derivative.errors import DataError
 from second_derivative.indicators.schema import IndicatorSpec, Score
 from second_derivative.provenance import matching_cache
@@ -42,6 +52,7 @@ from second_derivative.volatility.config import load_volatility_config
 
 OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming", "rebound")
 FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
+ANALOGS = "analogs.json"
 # Most sources are downloaded on Saturdays, so a week computed on its Friday evening can miss
 # values already public by then. Weeks this recent are computed again on every update.
 UNSETTLED_DAYS = 28
@@ -179,6 +190,55 @@ def score_run(
     return Run(members, pct, comp, rank(comp.raw, cfg.display(score).min_rank_weeks))
 
 
+def analog_record(
+    panel: pd.DataFrame,
+    week: pd.Timestamp,
+    spx: pd.Series,
+    usrec: pd.Series,
+    tags: Mapping[str, EpisodeTags],
+) -> dict[str, object]:
+    """Return the past weeks most like `week` and what followed each, as the analogs page shows
+    them. Declines are fractions; weeks are the episode's own calendar weeks. `weeks_seen` is how
+    much of the year after a match its episode's record holds: nothing later is read. Near misses
+    are left out: they compare a score with its outcome, which the app never does after 1999
+    (spec/decisions.md 2026-12-25)."""
+    grid = pd.DatetimeIndex(weekly_grid(spx.index[0].date(), week.date())).as_unit("s")
+    m = match_week(panel, week, spx, usrec, grid, tags, near_miss_weeks=grid[:0])
+    out: dict[str, object] = {"week": f"{week:%Y-%m-%d}", "candidates": m.n_candidates}
+    if m.forecast is None or m.benchmark is None:
+        return out | {"matches": []}
+    rows = []
+    for r, gaps in zip(m.forecast.matches.to_dict("records"), m.differences, strict=True):
+        e, ratio = m.episodes[str(r["episode"])], float(r["speed_ratio"])
+        clock = pd.Timestamp(str(r["week"]))
+        end = pd.Timestamp(window_weeks(e, grid).index[-1])
+        left = int(grid.searchsorted(end)) - int(grid.searchsorted(clock))
+        rows.append({
+            "episode": e.id, "part": e.kind == "leg", "peak": f"{e.decline.peak:%Y-%m-%d}",
+            "depth": e.decline.depth, "tier": e.decline.tier, "tags": tag_names(e, tags),
+            "week": f"{clock:%Y-%m-%d}", "from_peak": int(r["weeks_from_peak"]),
+            "from_low": int(r["weeks_from_trough"]), "similarity": float(r["similarity"]),
+            "fall": float(r["further_decline"]),
+            "weeks_to_low": round(float(r["weeks_to_low"]) * ratio),
+            "weeks_seen": min(left, round(52 * ratio)), "cut": bool(r["censored"]),
+            "record_end": f"{end:%Y-%m-%d}", "differs": gaps,
+        })  # fmt: skip
+    f = m.forecast
+    falls = f.ranges.loc["further_decline"].to_numpy(dtype="float64")
+    return out | {
+        "matches": rows, "best": f.best_similarity, "typical": f.typical_similarity,
+        "agreement": f.agreement, "falls": falls.tolist(),
+        "benchmark": m.benchmark.tolist(),
+    }  # fmt: skip
+
+
+def write_json(value: object, path: Path) -> None:
+    """Write strict JSON through a temporary file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, indent=1, allow_nan=False), encoding="utf-8")
+    tmp.replace(path)
+
+
 def build_all(
     db: str, out: Path, specs: Mapping[str, IndicatorSpec], cfg: ScoresConfig,
     table: CategoryTable, as_of: date, now: datetime, code: str, workers: int,
@@ -214,6 +274,18 @@ def build_all(
         r = runs[rr.OWN_RUN.get(name, name)]
         table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
         write_frame(table_, out / "readouts" / f"{name}.parquet")
+    level = read_frame(out / "readouts" / "correction_risk.parquet")["level"]
+    week = pd.Timestamp(level.index[level.notna()][-1])  # the last week the app shows
+    write_json(
+        analog_record(
+            read_score_cache(out / "scores"),
+            week,
+            closes,
+            usrec,
+            load_tags(build_episodes("spx", closes, usrec)),
+        ),
+        out / ANALOGS,
+    )
     members = {
         s: [
             {"id": m.id, "name": specs[m.id].name, "category": m.category, "sign": m.sign}
@@ -229,7 +301,5 @@ def build_all(
         "as_of": as_of.isoformat(), "week": grid[-1].isoformat(), "built_at": now.isoformat(),
         "code": code, "snapshot": str(snapshot[0]) if snapshot else "", "weeks_computed": computed,
     }  # fmt: skip
-    tmp = out / (META + ".tmp")
-    tmp.write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    tmp.replace(out / META)
+    write_json(meta, out / META)
     return meta

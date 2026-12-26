@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% import "parts.html" as p %}
+{% block title %}Closest past weeks{% endblock %}
+{% block main %}
+{% if not a %}<section><h1>No matches yet</h1><p class="muted">The next data update computes them. To do it now, run: uv run sd ui-data</p></section>
+{% elif not a.matches %}<section><h1>No close historical match</h1><p class="muted">Fewer than three past declines hold a week like this one.</p></section>
+{% else %}
+<section class="hero" aria-label="Score paths around the matches">
+  <figure class="start"><figcaption><b>{{ dict(a.scores)[a.score] }}, aligned at the matched week</b><nav class="chips" aria-label="Score">{% for id, name in a.scores %}<a href="/analogs?score={{ id }}&amp;match={{ a.pick.n }}"{% if id == a.score %} aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</nav></figcaption>{{ a.paths }}
+  <p class="keys"><span><i class="k {{ a.kind }}"></i>This week</span><span><i class="k pick"></i>Match {{ a.pick.n }}, {{ a.pick.week }}</span><span><i class="k past"></i>Other matches</span><span>Solid: the year before. Dashed: what the score did next, up to the end of the record.</span></p></figure>
+  <div>
+    <h1>{{ a.verdict }}</h1>
+    <p class="late">{{ a.notice }}</p>
+    {{ p.readings(a.reading) }}
+    <p class="note">Similarity runs from 0 to 100 and joins two comparisons: the category scores that week, and the path of the four scores before it. Typical is the middle value over every past decline's best week. When it is close to the best, the matches stand out little from the rest.</p>
+  </div>
+</section>
+<section aria-labelledby="cm"><h2 id="cm">Closest matches</h2>
+<div class="scroll"><table class="data stack"><thead><tr><th>Past week</th><th>Decline it belongs to</th><th class="r">Similarity</th><th>Where it stood</th><th>S&amp;P 500 over the next year</th></tr></thead>
+<tbody>{% for x in a.matches %}<tr{% if x.n == a.pick.n %} class="picked"{% endif %}><th scope="row"><a class="num" href="/analogs?score={{ a.score }}&amp;match={{ x.n }}"{% if x.n == a.pick.n %} aria-current="true"{% endif %}>{{ x.week }}</a></th><td data-l="Decline">{{ x.peak }}, {{ x.depth }}<span class="sub">{{ x.tier }}{% if x.part %}, part of a longer decline{% endif %}{% if x.tags %}: {{ x.tags }}{% endif %}</span></td><td class="r num" data-l="Similarity">{{ x.similarity }}</td><td data-l="Where it stood">{{ x.clock }}</td><td data-l="Next year">{{ x.followed }}<span class="sub">{{ x.seen }}</span></td></tr>{% endfor %}</tbody></table></div>
+<p class="note">Pick a week to highlight it. A decline's record ends a year after its low, and nothing later is read. Causes were tagged afterwards, by hand.</p></section>
+<div class="two"><section aria-labelledby="wf"><h2 id="wf">How much further the S&amp;P 500 fell</h2>{{ a.falls }}
+<table class="data"><thead><tr><th>Within a year</th><th class="r">Median</th><th class="r">Middle half</th><th class="r">80% range</th></tr></thead><tbody>{% for name, mid, half, wide in a.ranges %}<tr><th scope="row" class="plain">{{ name }}</th><td class="r num">{{ mid }}</td><td class="r num">{{ half }}</td><td class="r num">{{ wide }}</td></tr>{% endfor %}</tbody></table>
+<p class="note">Matches are weighted by similarity. Every past week means all weeks of the same declines, weighted equally: before 2000 that was the better guide.{% if a.cut %} {{ a.cut }} of the {{ a.matches|length }} matches have less than a full year on record{% if a.none %}, and {{ a.none }} {{ "has" if a.none == 1 else "have" }} none{% endif %}. What came after the record ends counts as no further fall, so these figures can be too low. The same rule applies to both rows.{% endif %}</p></section>
+<section aria-labelledby="df"><h2 id="df">How this week differs from {{ a.pick.week }}</h2>
+<dl class="reading">{% for name, words in a.differs %}<div><dt>{{ name }}</dt><dd>{{ words }}</dd></div>{% endfor %}</dl>
+<p class="note">The largest gaps between the two weeks' category scores, as percentiles of their history. Higher means more of what that score measures now than then.</p></section></div>
+{% endif %}
+{% endblock %}
