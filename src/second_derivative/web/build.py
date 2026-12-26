@@ -3,13 +3,17 @@
 Each indicator's percentile is computed as known on each weekly grid date, by the code the
 backtests use (§2 rule 6), and kept: what was known in a past week never changes, so an update
 computes only the weeks that are new. The folder is keyed by the code that made it
-(`SCORE_CACHE_INPUTS`): a change to an indicator starts it again. No test is computed on any
+(`FEATURE_INPUTS`): a change to an indicator starts it again. No test is computed on any
 week (spec/decisions.md 2026-12-25).
 """
 
 import json
-from collections.abc import Mapping
+import os
+import shutil
+import tempfile
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
@@ -17,6 +21,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from second_derivative.analog.library import SCORE_CACHE_INPUTS
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import readouts_report as rr
 from second_derivative.backtest.composite_report import Run
@@ -25,6 +30,7 @@ from second_derivative.backtest.scorecards import score_labels
 from second_derivative.backtest.window import holdout
 from second_derivative.errors import DataError
 from second_derivative.indicators.schema import IndicatorSpec, Score
+from second_derivative.provenance import matching_cache
 from second_derivative.scores import readout as ro
 from second_derivative.scores.composite import Member, build, rank
 from second_derivative.scores.config import CategoryTable, ScoresConfig
@@ -32,8 +38,40 @@ from second_derivative.store.asof import asof
 from second_derivative.store.schema import connect, worker_reader
 
 OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming", "rebound")
-FEATURES, META = "features.parquet", "meta.json"
+FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
 VOL = tuple(rr.VOLATILITY.values())
+
+
+# What a stored weekly percentile depends on; everything else is computed again on every update.
+FEATURE_INPUTS = (*SCORE_CACHE_INPUTS, "src/second_derivative/backtest/features.py")
+
+
+def folder(data_dir: Path, code: str | None) -> Path | None:
+    """Return the app's folder for this code: the one already built, else a new one named by the
+    commit `code`; None if there is none and `code` is missing or has uncommitted changes."""
+    root = data_dir / "derived" / "web"
+    found = matching_cache(root, FEATURE_INPUTS)
+    if found is not None:
+        return found
+    return root / code if code and "-dirty" not in code and " " not in code else None
+
+
+@contextmanager
+def store_copy(db: Path, where: Path) -> Iterator[Path]:
+    """Yield a copy of the store in `where`, deleted afterwards: a long build must not hold the
+    store the scheduled jobs write to. The store is held only while it is copied."""
+    where.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(suffix=".duckdb", dir=where)
+    os.close(fd)
+    try:
+        con = connect(db)
+        try:
+            shutil.copyfile(db, name)
+        finally:
+            con.close()
+        yield Path(name)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def _feature(args: tuple[str, str, IndicatorSpec, list[date]]) -> pd.DataFrame:
@@ -147,6 +185,11 @@ def build_all(
         r = runs[rr.OWN_RUN.get(name, name)]
         table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
         write_frame(table_, out / "readouts" / f"{name}.parquet")
+    members = {
+        s: [{"id": m.id, "name": specs[m.id].name, "category": m.category} for m in r.members]
+        for s, r in runs.items()
+    }
+    (out / MEMBERS).write_text(json.dumps(members, indent=1), encoding="utf-8")
     write_frame(prices, out / "prices.parquet")
     write_frame(usrec.to_frame("usrec"), out / "usrec.parquet")
     meta: dict[str, object] = {

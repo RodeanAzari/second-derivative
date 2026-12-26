@@ -286,6 +286,11 @@ def build_parser() -> argparse.ArgumentParser:
     freeze.add_argument(
         "--skip-tests", action="store_true", help="skip the full test suite (the check then fails)"
     )
+    uid = commands.add_parser("ui-data", help="bring the web app's files up to date")
+    uid.add_argument("--as-of", type=date.fromisoformat, default=None)
+    uid.add_argument("--workers", type=int, default=8)
+    serve = commands.add_parser("serve", help="show the web app on this machine only")
+    serve.add_argument("--port", type=int, default=8800)
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -2927,6 +2932,45 @@ def _freeze_check(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _ui_data(args: argparse.Namespace) -> int:
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.web import build
+
+    code = git_hash()
+    data_dir = Settings().data_dir
+    folder = build.folder(data_dir, code)
+    if folder is None:
+        print("error: the first build needs a clean checkout (its folder is named by the commit)")
+        return 1
+    now = datetime.now(NEW_YORK)
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    with build.store_copy(data_dir / "second_derivative.duckdb", folder.parent) as db:
+        meta = build.build_all(str(db), folder, specs, cfg, table, args.as_of or now.date(), now,
+                               code, args.workers)  # fmt: skip
+    print(f"{folder}: week of {meta['week']}, {meta['weeks_computed']} weeks computed")
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from second_derivative.settings import Settings
+    from second_derivative.web import build
+    from second_derivative.web.app import create_app
+
+    folder = build.folder(Settings().data_dir, None)
+    if folder is None:
+        print("error: no app data for this code; run `uv run sd ui-data`")
+        return 1
+    print(f"http://127.0.0.1:{args.port} (this machine only; Ctrl+C stops it)")
+    uvicorn.run(create_app(folder), host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code (2 = usage shown, no command given)."""
     parser = build_parser()
@@ -2985,6 +3029,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.portfolio_command == "replay":
             return _portfolio_replay(args)
         return _portfolio_history(args)
+    if args.command == "ui-data":
+        return _ui_data(args)
+    if args.command == "serve":
+        return _serve(args)
     if args.command == "holdout-run":
         return _holdout_run(args)
     if args.command == "freeze-check":

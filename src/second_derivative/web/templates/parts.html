@@ -1,0 +1,44 @@
+{% macro ranges(base, span, ranges) %}<nav class="chips" aria-label="Chart range">{% for r in ranges %}<a href="{{ base }}range={{ r }}"{% if r == span %} aria-current="true"{% endif %}>{{ "Max" if r == "max" else r|upper }}</a>{% endfor %}</nav>{% endmacro %}
+
+{% macro readings(rows) %}<dl class="reading">{% for k, v in rows %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endmacro %}
+
+{% macro scores(rows, link) %}
+<div class="scroll"><table class="data stack">
+<thead><tr><th>Score</th><th class="r">Level</th><th class="r">Vs normal</th><th class="r">1 wk</th><th class="r">4 wk</th><th class="r">13 wk</th><th class="r">Slope /wk</th><th class="r">Acceleration</th><th>State</th><th class="r">26 weeks</th></tr></thead>
+<tbody>{% for x in rows %}<tr>
+<th scope="row">{% if link %}<a href="/scores/{{ x.id }}">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}</th>
+<td class="r num big {{ x.kind }}" data-l="Level">{{ x.level }}</td><td class="r num {{ x.kind }}" data-l="Vs normal">{{ x.vs }}</td><td class="r num hide" data-l="1 wk">{{ x.d1 }}</td><td class="r num" data-l="4 wk">{{ x.d4 }}</td><td class="r num" data-l="13 wk">{{ x.d13 }}</td><td class="r num hide" data-l="Slope">{{ x.slope }}</td><td class="r num hide" data-l="Acceleration">{{ x.accel }}</td><td class="{{ x.kind }}" data-l="State">{{ x.state }}</td><td class="r hide">{{ x.spark }}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% endmacro %}
+
+{% macro moved(rows) %}
+<div class="scroll"><table class="data"><thead><tr><th>Category</th><th class="r">Points</th><th>Down / up</th><th class="r">Percentile</th></tr></thead>
+<tbody>{% for x in rows %}<tr><th scope="row" class="plain">{{ x.name }}</th><td class="r num {{ x.kind }}">{{ x.points }}</td>
+<td class="barcell"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="fill {{ x.kind }}" x="{{ x.x }}" y="1" width="{{ x.w }}" height="8"/><rect class="mid" x="49.8" y="0" width=".4" height="10"/></svg></td><td class="r num">{{ x.pct }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="note">Points add up to the change in the score. Percentile is the category's level against its own history. 100 means most risk.</p>
+{% endmacro %}
+
+{% macro heat(h) %}
+<div class="heat">{% for x in h.rows %}<div><span>{{ x.name }}</span><span class="cells" aria-hidden="true">{% for c in x.cells %}<i class="h{{ c if c is not none else "x" }}"></i>{% endfor %}</span><span class="num r">{{ x.last }}</span></div>{% endfor %}
+<div class="heataxis num"><span></span><span class="ends"><span>{{ h.first }}</span><span>{{ h.last }}</span></span><span></span></div></div>
+<p class="note key">Percentile against each category's own history: <span><i class="h0"></i> 0 to 20</span> <span><i class="h1"></i> 20 to 40</span> <span><i class="h2"></i> 40 to 60</span> <span><i class="h3"></i> 60 to 80</span> <span><i class="h4"></i> 80 to 100</span></p>
+{% endmacro %}
+
+{% macro split(f) %}{% if f %}<p>{{ f.words }} Slow vulnerabilities are at <b class="num">{{ f.slow }}</b> and fast triggers at <b class="num">{{ f.fast }}</b>, each against its own history. High means 70 or more.</p>{% endif %}{% endmacro %}
+
+{% macro body(s, base, link) %}
+<section class="hero" aria-label="Correction Risk">
+  <figure><figcaption><b>Correction Risk: level, slope, acceleration</b>{{ ranges(base, s.span, s.ranges) }}</figcaption>{{ s.figure }}</figure>
+  <div>
+    <h1>{{ s.verdict }}</h1>
+    <p class="muted">Recession Risk is at {{ s.recession.level }}, {{ s.recession.state|lower }}. {% if s.fragile %}{{ s.fragile.words }}{% endif %}</p>
+    <div class="level"><b class="{{ s.kind }}">{{ s.level }}</b><span>Correction Risk<br>{{ s.rank }} percentile of its weeks since {{ s.since }}</span></div>
+    {{ readings(s.reading) }}
+    <p class="note">This is a rank, not a chance of a fall. Before 2000 no score beat its simple benchmarks, so none is shown as a probability.</p>
+  </div>
+</section>
+<section aria-labelledby="all"><h2 id="all">All scores</h2>{{ scores(s.rows, link) }}
+<p class="note">Normal is 50, the middle of each score's own history. Elevated starts at 60. Bear Risk uses the same rank as Correction Risk. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
+<div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved Correction Risk this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
+<section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ heat(s.heat) }}</section></div>
+{% endmacro %}

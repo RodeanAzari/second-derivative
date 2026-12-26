@@ -1,0 +1,309 @@
+"""The web app (spec/12, §19.1; spec/decisions.md 2026-12-25). Made-up percentiles and prices with
+the real indicator list; expected values are worked out by hand or come from the spec's rules."""
+
+import json
+import re
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from second_derivative.backtest import readouts_report as rr
+from second_derivative.errors import DataError
+from second_derivative.indicators.registry import load_indicators
+from second_derivative.scores import readout as ro
+from second_derivative.scores.config import load_categories, load_scores
+from second_derivative.web import build, charts, pages
+from second_derivative.web.app import create_app
+
+WEEKS = 520
+PATHS = ["/", *(f"/scores/{s}" for s in rr.SCORES), "/time-machine?date=2008-06-06",
+         "/time-machine?date=2008-06-06&followed=true"]  # fmt: skip
+
+
+def write_app(out: Path, weeks: int) -> None:
+    """Write app files for the first `weeks` weeks of one made-up history."""
+    rng = np.random.default_rng(7)
+    idx = pd.date_range("2002-01-04", periods=WEEKS, freq="W-FRI").as_unit("s")
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    names = sorted({i for s in build.OWN_SCORES for i in build.members_of(specs, cfg, s)})
+    walk = np.cumsum(rng.standard_normal((WEEKS, len(names))), axis=0)
+    pct = 50 + 45 * np.tanh(walk / 8)
+    feats = pd.DataFrame(pct, index=idx, columns=[f"pct:{n}" for n in names]).iloc[:weeks]
+    days = pd.bdate_range("2002-01-01", idx[-1]).as_unit("s")
+    closes = pd.Series(1000 * np.exp(np.cumsum(rng.normal(0, 0.012, len(days)))), index=days)
+    closes = closes.loc[: idx[weeks - 1]]
+    labels = pd.DataFrame(0.0, index=feats.index, columns=list(rr.SCORES))
+    vol = pd.DataFrame(0.3, index=feats.index, columns=list(rr.VOLATILITY.values()))
+    inp = rr.Inputs(labels, closes, vol)
+    tops = ro.market_tops(closes)
+    runs = {s: build.score_run(feats, specs, cfg, table, s) for s in build.OWN_SCORES}
+    for s, r in runs.items():
+        ro.save_outputs(r, out / "scores" / f"{s}.parquet")
+    by_name = {str(k): r for k, r in runs.items()}
+    for name in rr.SCORES:
+        r = by_name[rr.OWN_RUN.get(name, name)]
+        table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
+        build.write_frame(table_, out / "readouts" / f"{name}.parquet")
+    build.write_frame(pd.DataFrame({"spx": closes, "ndx": closes}), out / "prices.parquet")
+    months = pd.date_range("2002-01-01", closes.index[-1], freq="MS").as_unit("s")
+    build.write_frame(pd.DataFrame({"usrec": 0.0}, index=months), out / "usrec.parquet")
+    members = {s: [{"id": m.id, "name": specs[m.id].name, "category": m.category}
+                   for m in r.members] for s, r in runs.items()}  # fmt: skip
+    (out / build.MEMBERS).write_text(json.dumps(members), encoding="utf-8")
+    (out / build.META).write_text(json.dumps({"built_at": "2012-01-01T18:40:00"}), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    out = tmp_path_factory.mktemp("web")
+    write_app(out, WEEKS)
+    return out
+
+
+@pytest.fixture(scope="module")
+def data(folder: Path) -> pages.AppData:
+    return pages.load(folder)
+
+
+@pytest.fixture
+def client(folder: Path) -> Iterator[TestClient]:
+    with TestClient(create_app(folder), base_url="http://127.0.0.1") as c:
+        yield c
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_every_page_answers_with_the_notice_and_nothing_inline(
+    client: TestClient, path: str
+) -> None:
+    r = client.get(path)
+    assert r.status_code == 200
+    assert "Not investment advice" in r.text
+    # The policy below would block these in the browser, silently.
+    assert not re.search(r"\sstyle=|<style|<script|https?://(?!www\.w3\.org)", r.text)
+    policy = r.headers["content-security-policy"]
+    assert "default-src 'none'" in policy
+    assert "unsafe" not in policy
+    assert "nan" not in re.sub(r"<[^>]+>", " ", r.text).lower().split()
+
+
+def test_only_this_machines_names_are_answered(folder: Path) -> None:
+    with TestClient(create_app(folder), base_url="http://evil.example") as c:
+        assert c.get("/").status_code == 400
+
+
+def test_a_page_for_a_past_week_is_the_same_when_later_data_do_not_exist(
+    tmp_path: Path, data: pages.AppData
+) -> None:
+    write_app(tmp_path, 400)
+    short = pages.load(tmp_path)
+    for i in (300, 351, 399):
+        week = short.readouts["correction_risk"].index[i]
+        assert pages.snapshot(short, week, "2y", True) == pages.snapshot(data, week, "2y", True)
+        for s in rr.SCORES:
+            assert pages.indicators(short, s, week) == pages.indicators(data, s, week)
+
+
+def test_the_time_machine_always_says_backtest_and_hides_what_followed(client: TestClient) -> None:
+    for q in ("", "?date=2009-03-06", "?date=1900-01-01", "?date=2999-01-01"):
+        text = client.get("/time-machine" + q).text
+        assert "Backtest: what the model would have said" in text
+        assert "What followed is hidden" in text
+        assert "Worst point against this date" not in text
+    assert "Worst point" in client.get("/time-machine?date=2009-03-06&followed=true").text
+
+
+def test_bad_input_is_refused(client: TestClient) -> None:
+    for path in ("/scores/theme_stress", "/?range=3y", "/time-machine?date=yesterday"):
+        assert client.get(path).status_code == 422
+
+
+def test_pages_asked_for_at_once_right_after_a_start_all_answer(folder: Path) -> None:
+    # Two threads reading the files at once broke DuckDB's shared connection.
+    with (
+        TestClient(create_app(folder), base_url="http://127.0.0.1") as c,
+        ThreadPoolExecutor(8) as pool,
+    ):
+        assert [r.status_code for r in pool.map(c.get, ["/"] * 8)] == [200] * 8
+
+
+def test_a_rebuild_is_shown_without_a_restart(tmp_path: Path) -> None:
+    write_app(tmp_path, 400)
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as c:
+        before = c.get("/health").json()
+        write_app(tmp_path, 401)
+        assert c.get("/health").json() != before
+
+
+@pytest.mark.parametrize(
+    ("score", "level", "below", "want"),
+    [
+        ("correction_risk", 60.0, 0.0, ("Elevated", "risk")),
+        ("correction_risk", 59.9, 0.0, ("Near normal", "calm")),
+        ("correction_risk", 40.1, 0.0, ("Near normal", "calm")),
+        ("correction_risk", 40.0, 0.0, ("Below normal", "calm")),
+        ("correction_risk", np.nan, 0.0, ("Not published", "none")),
+        ("bottoming", 95.0, 0.099, ("Resting", "none")),
+        ("bottoming", 95.0, 0.10, ("Elevated", "calm")),  # never the risk colour
+    ],
+)
+def test_states_follow_the_written_rule(
+    score: str, level: float, below: float, want: tuple[str, str]
+) -> None:
+    assert pages.state(score, level, below) == want
+
+
+def test_the_verdict_matches_level_slope_and_acceleration() -> None:
+    def say(level: float, slope: float, accel: float, past: bool = False) -> str:
+        row = pd.Series({"level": level, "slope_13w": slope, "acceleration": accel})
+        return pages.verdict(row, past)
+
+    assert say(85, 1, 1) == (
+        "Correction Risk is well above its normal level, and has risen over 13 weeks, "
+        "faster than before."
+    )
+    assert "but has fallen over 13 weeks, faster than before" in say(65, -1, -1)
+    assert "but more slowly than before" in say(65, 1, -1)
+    assert "was below its normal level, and had fallen" in say(30, -1, 1, past=True)
+    assert say(50, np.nan, np.nan) == "Correction Risk is near its normal level."
+    assert "not published" in say(np.nan, 1, 1)
+
+
+def test_what_followed_counts_from_the_chosen_day(data: pages.AppData) -> None:
+    week = data.weeks[100]
+    days = pd.bdate_range(week, periods=300).as_unit("s")
+    closes = pd.Series(100.0, index=days)
+    closes.iloc[10:] = 90.0  # exactly 10% down: counts
+    closes.iloc[20:] = 80.1  # not quite 20%
+    prices = pd.DataFrame({"spx": closes})
+    months = pd.date_range(week - pd.DateOffset(months=3), periods=12, freq="MS")
+    usrec = pd.Series(0.0, index=months)
+    usrec.iloc[6:] = 1.0
+    out = pages.followed(replace(data, prices=prices, usrec=usrec), week)
+    rows = dict(out["rows"])  # type: ignore[call-overload]
+    assert rows["Down 10% or more from this date"] == f"yes, by {days[10]:%-d %B %Y}"
+    assert rows["Down 20% or more from this date"] == "no"
+    assert rows["First month of a recession"] == f"{months[6]:%B %Y}"
+    assert rows["Worst point against this date"] == "\u221220%"
+    assert out["whole"]
+    cut = replace(data, prices=prices.iloc[:50], usrec=usrec)
+    assert not pages.followed(cut, week)["whole"]
+    assert dict(pages.followed(cut, week)["rows"])["Down 20% or more from this date"] == "not yet"  # type: ignore[call-overload]
+
+
+def test_the_points_shown_add_up_to_the_change(data: pages.AppData) -> None:
+    for i in (300, 450, 519):
+        t = data.readouts["correction_risk"]
+        shown = [str(x["points"]).replace("\u2212", "-")
+                 for x in pages.moved(data, "correction_risk", t.index[i])]  # fmt: skip
+        assert sum(map(float, shown)) == pytest.approx(
+            t["change_1w"].iloc[i], abs=0.05 * len(shown)
+        )
+
+
+@pytest.mark.parametrize(
+    ("x", "digits", "want"),
+    [(-0.04, 1, "0.0"), (0.0, 0, "0"), (-1.25, 2, "\u22121.25"), (3.0, 1, "+3.0")],
+)
+def test_signed_numbers(x: float, digits: int, want: str) -> None:
+    assert charts.signed(x, digits) == want
+
+
+def test_ordinals() -> None:
+    assert [pages.ordinal(x) for x in (1, 2, 3, 11, 12, 13, 21, 89.1, 100)] == [
+        "1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "89th", "100th"
+    ]  # fmt: skip
+
+
+def test_an_axis_holds_its_data_and_a_line_breaks_at_a_gap() -> None:
+    rng = np.random.default_rng(1)
+    for _ in range(300):
+        lo = float(rng.uniform(-50, 9000))
+        hi = lo + float(10 ** rng.uniform(-3, 4))
+        a, b = charts.nice_range(lo, hi)
+        assert a <= lo + 1e-9
+        assert b >= hi - 1e-9
+    assert charts.path([0, 1, 2, 3], [5, np.nan, 7, 8]) == "M0.0 5.0 M2.0 7.0 L3.0 8.0"
+
+
+# ---- the build
+
+
+class _Inline:
+    """A process pool that runs in this process."""
+
+    def __init__(self, max_workers: int) -> None:
+        pass
+
+    def __enter__(self) -> "_Inline":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    map = staticmethod(map)
+
+
+def test_an_update_computes_only_the_new_weeks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[date]] = []
+
+    def feature(args: tuple[str, str, object, list[date]]) -> pd.DataFrame:
+        _, name, _, grid = args
+        asked.append(grid)
+        v = [float(d.toordinal()) for d in grid]
+        idx = pd.DatetimeIndex(grid)
+        return pd.DataFrame({f"value:{name}": v, f"pct:{name}": v}, index=idx)
+
+    monkeypatch.setattr(build, "ProcessPoolExecutor", _Inline)
+    monkeypatch.setattr(build, "_feature", feature)
+    specs = load_indicators()
+    grid = [d.date() for d in pd.date_range("2020-01-03", periods=10, freq="W-FRI")]
+    path = tmp_path / "f.parquet"
+    build.update_features("db", specs, ["cape"], grid[:7], path, 1)
+    asked.clear()
+    got, n = build.update_features("db", specs, ["cape"], grid, path, 1)
+    assert n == 3
+    assert all(g == grid[7:] for g in asked)
+    whole, _ = build.update_features("db", specs, ["cape"], grid, tmp_path / "g.parquet", 1)
+    pd.testing.assert_frame_equal(got, whole)
+    pd.testing.assert_frame_equal(build.read_frame(path), whole, check_names=False)
+    asked.clear()
+    assert build.update_features("db", specs, ["cape"], grid, path, 1)[1] == 0
+    assert not asked
+    with pytest.raises(DataError, match="indicators differ"):
+        build.update_features("db", specs, ["cape", "nfci"], [*grid, date(2020, 3, 20)], path, 1)
+
+
+def test_the_store_is_free_during_a_build_and_the_copy_goes_away(tmp_path: Path) -> None:
+    from second_derivative.store.schema import connect
+
+    db = tmp_path / "s.duckdb"
+    connect(db).close()
+    with build.store_copy(db, tmp_path / "w") as copy:
+        connect(db).close()  # a job can open the real store meanwhile
+        connect(copy).close()
+    assert not list((tmp_path / "w").iterdir())
+    with pytest.raises(RuntimeError), build.store_copy(db, tmp_path / "w"):
+        raise RuntimeError
+    assert not list((tmp_path / "w").iterdir())
+
+
+def test_a_dirty_checkout_never_names_a_folder(tmp_path: Path) -> None:
+    assert build.folder(tmp_path, "abc-dirty") is None
+    assert build.folder(tmp_path, None) is None
+    assert build.folder(tmp_path, "abc") == tmp_path / "derived" / "web" / "abc"
+
+
+def test_no_app_data_says_what_to_run(tmp_path: Path) -> None:
+    with pytest.raises(DataError, match="sd ui-data"):
+        pages.load(tmp_path)
