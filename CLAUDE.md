@@ -107,8 +107,8 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
   checkout sends the cache to a throwaway folder. Run it from a clean worktree of `main` with
   `DATA_DIR=/home/rodea/SecondDerivative/data`.
 - **Market score cache** is keyed by commit over `analog.library.SCORE_CACHE_INPUTS`: an indicator
-  YAML or transform change invalidates it (rebuild with `sd readouts` before `sd analog`,
-  `sd sector-scores`, gates). Keep sector and portfolio code out of those paths.
+  YAML or transform change invalidates it (rebuild with `sd readouts` before the next
+  18:30 job, since `sd vol-daily` needs it, and before `sd analog`, `sd sector-scores`, gates). Keep sector and portfolio code out of those paths.
 - **CLI output** mixes JSON log lines into stdout: filter with `grep -v '^{'`.
 - **Pipes hide exit codes:** send pytest output to a file and check its own exit code. The
   "nanobind ... reference counting" message at exit is harmless.
