@@ -40,22 +40,22 @@ margin reads and the gate report are left.
   claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache, since rebuilt); "green" does not cover it. The live
   volatility log ends at 2026-12-22: missed days are not filled in, since a reading logged late is not a live one.
-- **Model portfolios:** first outlook logged for 2026-12-24 (entry 3); `sd ui-data` took 2 min 32 s beside AlgoVerify's jobs.
+- **Model portfolios:** first outlook logged for 2026-12-24 (entry 3).
 
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Web app: start here.** Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
-   calculator (PR #172), analogs (PR #174), model portfolios (PR #177). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+0. **Web app:** every designed page is built; the next work is item 1. Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
+   calculator (PR #172), analogs (PR #174), model portfolios (PR #177), evidence. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and end
-     with "model portfolios: logged, 2026-12-28", and the volatility and portfolio pages must no longer say their reading
+     with "model portfolios: logged, 2026-12-28" and "evidence: 113 indicators, ...", and the volatility and portfolio pages must no longer say their reading
      is behind.
-   - **Analogs:** what is left out and why: `spec/decisions.md` 2026-12-25. Past declines (spec/12, 28) is not built.
-   - **Model portfolios:** what is logged, shown and left out: `spec/decisions.md` 2026-12-26. `sd ui-data` logs the outlook
-     once per trading day (live log, kind `portfolio`); nothing is computed without `reports/phase3c_gate.csv`.
-   - **Next page: evidence:** design written, no code yet: `spec/decisions.md` 2026-12-26, last entry. Reuse `~/sd-web2`.
+   - **Analogs:** `spec/decisions.md` 2026-12-25. Past declines (spec/12, 28) is not built.
+   - **Model portfolios:** `spec/decisions.md` 2026-12-26 and `docs/operations.md`.
+   - **Evidence:** `spec/decisions.md` 2026-12-26. The "neither would keep its grade" note is tied to the
+     scorecard run of 2026-12-20 (`evidence.CHECKED_RUN`): remove it after the regrade.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
@@ -65,6 +65,7 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
 2. **Speed-up,** second part: profile the simulated paths (about 10 h of the regrade) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store.
 3. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
+   Four indicator files state a publication lag that is not the one applied (`spec/decisions.md` 2026-12-26).
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
    `uv_recession_classifier`) are to be graded
    on how fast they detect a recession (owner, 2026-12-23). Write the test and its null in `spec/decisions.md` first:

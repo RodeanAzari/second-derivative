@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from second_derivative.analog.forecast import MAX_MATCHES
 from second_derivative.backtest.readouts_report import NAMES, SCORES
-from second_derivative.web import analogs, pages, portfolios, volatility
+from second_derivative.web import analogs, evidence, pages, portfolios, volatility
 from second_derivative.web.build import META
 
 HERE = Path(__file__).parent
@@ -32,7 +32,8 @@ HEADERS = {
     "Cache-Control": "no-store",
 }
 SHORTCUTS = ("1987-10-16", "2000-03-24", "2007-10-12", "2020-02-21")
-Span = Annotated[Literal["6m", "1y", "2y", "5y", "10y", "max"], Query(alias="range")]
+SpanName = Literal["6m", "1y", "2y", "5y", "10y", "max"]
+Span = Annotated[SpanName, Query(alias="range")]
 ScoreId = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
 
 
@@ -120,6 +121,24 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
         d = data()
         shown = portfolios.view(data_dir, folder, d.spx, mix)
         return page(request, "portfolios.html", "portfolio", d, a=shown)
+
+    @app.get("/evidence", response_class=HTMLResponse)
+    def evidence_list(
+        request: Request, show: evidence.Verdict = "all",
+        find: Annotated[str, Query(max_length=80)] = "",
+    ) -> Response:  # fmt: skip
+        d = data()
+        shown = evidence.index(d, folder, show, find)
+        return page(request, "evidence.html", "evidence", d, a=shown)
+
+    @app.get("/evidence/{indicator}", response_class=HTMLResponse)
+    def evidence_page(
+        request: Request, indicator: str,
+        span: Annotated[SpanName | None, Query(alias="range")] = None,
+    ) -> Response:  # fmt: skip
+        d = data()
+        shown = evidence.detail(d, folder, indicator, span)
+        return page(request, "indicator.html", "evidence", d, a=shown)
 
     def vol(d: pages.AppData) -> volatility.VolData | None:
         with lock:

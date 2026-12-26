@@ -42,3 +42,7 @@
 <div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved Correction Risk this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
 <section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ heat(s.heat) }}</section></div>
 {% endmacro %}
+
+{% macro no_evidence() %}<section><h1>No test results yet</h1><p class="muted">The next data update copies them in. To do it now, run: uv run sd ui-data</p></section>{% endmacro %}
+
+{% macro grades_age(a, kept=true) %}{% if a.stale %}<p class="late">These grades are from {{ a.run }}. The test has been corrected since, and every indicator will be graded again.{% if a.checked and kept %} A check on 2026-12-23 found that neither passing indicator ({{ a.kept|join("; ") }}) would keep its grade: one follows from how prices move, not from skill, and the other was ranked wrongly.{% endif %}</p>{% else %}<p class="note">Graded on {{ a.run }}.</p>{% endif %}{% endmacro %}

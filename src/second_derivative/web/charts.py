@@ -280,15 +280,15 @@ def three_trace(
 
 
 def one_trace(
-    table: pd.DataFrame, index: pd.Series, declines: Sequence[Decline], name: str
-) -> Markup:
-    """Return the level plot alone."""
+    table: pd.DataFrame, index: pd.Series, declines: Sequence[Decline], name: str,
+    kind: str | None = None,
+) -> Markup:  # fmt: skip
+    """Return the level plot alone, in the colour of `kind` (by default its last level's)."""
     f = Frame(pd.DatetimeIndex(table.index))
     out = f.bands(declines, 34, 310)
     out += el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
-    out += _level_plot(
-        f, table["level"], index, state_class(float(table["level"].iloc[-1])), 34, 310
-    ) + f.depths(declines, 34)
+    kind = kind or state_class(float(table["level"].iloc[-1]))
+    out += _level_plot(f, table["level"], index, kind, 34, 310) + f.depths(declines, 34)
     out += f.dates_axis(310)
     return svg(336, f"{name}: level, weekly", out)
 

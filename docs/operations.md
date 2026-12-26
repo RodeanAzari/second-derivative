@@ -39,7 +39,8 @@ checkout. A failure makes the script exit non-zero and leaves the earlier files 
 header shows the week and the build time. It ends with the model portfolios: today's outlook is
 appended once per trading day to `data/live/live_log.jsonl` (kind `portfolio`), after 18:00 New York
 time and only when that day's close is in the store, and `reports/phase3c_gate.csv` must exist. With
-`--as-of` nothing is logged. `uv run sd serve` shows the app at http://127.0.0.1:8800,
+`--as-of` nothing is logged. Last, it copies the grades of `reports/scorecards_v2.csv` into the evidence
+pages and says whether the test has changed since they were made. `uv run sd serve` shows the app at http://127.0.0.1:8800,
 on this machine only.
 
 ## Set up (once)
