@@ -133,6 +133,47 @@ def test_the_real_days_give_back_the_real_market(
         np.testing.assert_allclose(got_, made_up[f"{IND}:{c}"].reindex(got_.index), rtol=1e-9)
 
 
+def test_a_day_without_volume_stays_without_it_on_a_path(
+    made_up: dict[str, pd.Series],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """As in the store: no row for that day, and the next day's change is over both. The real
+    days still give back the real market."""
+    sid = "yahoo:^GSPC:volume"
+    volume = made_up[sid]
+    gone = volume.loc["1954-05-03":].index[:2].union(volume.loc["1955-03-01":].index[:1])
+    con = _write(tmp_path / "gap.duckdb", made_up | {sid: volume.drop(gone)})
+    real = sm.load_market(con, HOLD)
+    n = len(real.days) - real.first
+    same = np.arange(n) % real.pool
+    p = sm.build_path(real, same, real.r_spx[same], np.random.default_rng(0))
+    got = p.volume.loc[:LAST_INDUSTRY]
+    want = volume.drop(gone).loc[:LAST_INDUSTRY].iloc[: len(got)]
+    assert list(got.index) == list(want.index)
+    np.testing.assert_allclose(got, want, rtol=1e-9)
+    # A redrawn path loses the volume of exactly the days on which a gap was drawn.
+    q = sm.draw_path(real, np.random.default_rng(4))
+    days = real.days[real.first :]
+    lost = np.isin(real.days[real.first + q.drawn], gone)
+    assert lost.sum() >= 1
+    assert not q.volume.isna().any()
+    assert list(q.volume.loc[START:].index) == list(days[~lost])
+
+
+@pytest.mark.parametrize("field", ["volume", "open"])
+def test_a_market_that_cannot_be_drawn_from_is_refused(
+    made_up: dict[str, pd.Series],  # noqa: F811
+    tmp_path: Path,
+    field: str,
+) -> None:
+    """The first redrawn day needs a volume to start from, every day an open."""
+    sid = f"yahoo:^GSPC:{field}"
+    first = made_up[sid].loc[START:].index[0]
+    con = _write(tmp_path / "bad.duckdb", made_up | {sid: made_up[sid].drop(first)})
+    with pytest.raises(DataError, match="has no open"):
+        sm.load_market(con, HOLD)
+
+
 def test_only_days_of_the_window_with_known_industries_are_drawn(
     real: sm.RealMarket,
     made_up: dict[str, pd.Series],  # noqa: F811

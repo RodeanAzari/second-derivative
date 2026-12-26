@@ -187,6 +187,9 @@ def market_scores_report(
         "(`reports/scores_v1.md`); gate rule: lower log loss than the base rate and volatility "
         f"only, one-sided Diebold-Mariano p < {gr.GATE_P:.2f} each.",
     ]
+    if ms.gate.filled:
+        gaps = ", ".join(f"`{k}` {v}" for k, v in ms.gate.filled.items())
+        lines += ["", f"Weeks on which a baseline had no feature and stated the base rate: {gaps}."]
     for sample in w.samples:
         for target in bl.TARGETS:
             cards = [c for c in ms.gate.cards if c.sample == sample and c.target == target]
@@ -612,11 +615,13 @@ def scorecards(
     workers: int,
     hurdles: Mapping[tuple[str, str], bool],
     seed: int = SCORECARD_SEED,
+    counts: tuple[sc.Settings, dict[str, int]] | None = None,
 ) -> Scorecards:
     """Return the scorecard component on `window` (spec/decisions.md 2026-12-20, part 6):
     features as known each week on the window's grid, labels as known on its label date, the
     full card for the tests that passed their training hurdle, the descriptive part for the
-    rest. `specs`: the pre-registered indicators that can be tested."""
+    rest. `specs`: the pre-registered indicators that can be tested. `counts`: Monte Carlo
+    settings and draws per tier of a rehearsal, instead of the frozen ones."""
     con = connect(db)
     try:
         first = pd.Timestamp(window.first_test_year - 2, 1, 1)
@@ -631,7 +636,7 @@ def scorecards(
     prepared |= scs.prepare_all(
         db, common, testable, load_international(), load_markets(), workers, with_pool=False
     )
-    settings, by_tier = scs.frozen_settings()
+    settings, by_tier = counts or scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, seed, by_tier)
     con = connect(db)
@@ -705,7 +710,8 @@ def scorecards_report(
         "",
         "- Simulated markets (spec/decisions.md 2026-12-24): real data to "
         f"{w.first_test_year - 1}, then days redrawn from the window; as many paths as "
-        f"surrogates for a full card, {sc_.descriptive_paths} for the others.",
+        "surrogates for a full card, "
+        f"{min(sc_.descriptive_paths, *sc_.surrogates_by_tier.values())} for the others.",
         "",
         f"Design: `spec/decisions.md` {design}. Full card (Accuracy Score, noise "
         "line, LOEO, grade with the holdout Monte Carlo p) for the tests that passed their "
@@ -938,12 +944,13 @@ def sector_scorecards(
     workers: int,
     hurdles: Mapping[tuple[str, str], bool],
     seed: int = SECTOR_SCORECARD_SEED,
+    counts: tuple[sc.Settings, dict[str, int]] | None = None,
 ) -> Scorecards:
     """Return the sector scorecards on `window` (spec/decisions.md 2026-12-21, part 7b): both
     training batches rebuilt (features as known each week on the sector grid to the window's
     last week, labels cut at its label date, each batch's controls with the training seed),
     the full card for the tests that passed their training hurdle, the descriptive part for
-    the rest."""
+    the rest. `counts` as in `scorecards`."""
     tested = sec.testable(sector_list)
     g = sec.grid(window.grid_end)
     dates = pd.DatetimeIndex(g)
@@ -953,7 +960,7 @@ def sector_scorecards(
     finally:
         con.close()
     feats = sec.features(db, sector_specs, sector_list, g, workers)
-    settings, by_tier = scs.frozen_settings()
+    settings, by_tier = counts or scs.frozen_settings()
     settings = replace(settings, loeo_first_break=True)  # owner, 2026-12-03 (both batches)
     jobs: list[sec.HoldoutPanelJob] = []
     idle: list[sc.HoldoutCard] = []
