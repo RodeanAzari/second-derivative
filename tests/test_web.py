@@ -76,7 +76,7 @@ def data(folder: Path) -> pages.AppData:
 
 @pytest.fixture
 def client(folder: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(folder), base_url="http://127.0.0.1") as c:
+    with TestClient(create_app(folder, folder), base_url="http://127.0.0.1") as c:
         yield c
 
 
@@ -96,7 +96,7 @@ def test_every_page_answers_with_the_notice_and_nothing_inline(
 
 
 def test_only_this_machines_names_are_answered(folder: Path) -> None:
-    with TestClient(create_app(folder), base_url="http://evil.example") as c:
+    with TestClient(create_app(folder, folder), base_url="http://evil.example") as c:
         assert c.get("/").status_code == 400
 
 
@@ -170,7 +170,7 @@ def test_bad_input_is_refused(client: TestClient) -> None:
 def test_pages_asked_for_at_once_right_after_a_start_all_answer(folder: Path) -> None:
     # Two threads reading the files at once broke DuckDB's shared connection.
     with (
-        TestClient(create_app(folder), base_url="http://127.0.0.1") as c,
+        TestClient(create_app(folder, folder), base_url="http://127.0.0.1") as c,
         ThreadPoolExecutor(8) as pool,
     ):
         assert [r.status_code for r in pool.map(c.get, ["/"] * 8)] == [200] * 8
@@ -178,7 +178,7 @@ def test_pages_asked_for_at_once_right_after_a_start_all_answer(folder: Path) ->
 
 def test_a_rebuild_is_shown_without_a_restart(tmp_path: Path) -> None:
     write_app(tmp_path, 400)
-    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as c:
+    with TestClient(create_app(tmp_path, tmp_path), base_url="http://127.0.0.1") as c:
         before = c.get("/health").json()
         write_app(tmp_path, 401)
         assert c.get("/health").json() != before
@@ -293,7 +293,30 @@ class _Inline:
     map = staticmethod(map)
 
 
-def test_an_update_computes_only_the_new_weeks(
+def test_a_value_stored_after_a_week_was_computed_still_reaches_that_week(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Friday evening's build runs before Saturday's downloads: a figure public on Thursday is
+    # not in the store yet. The next update must give what a build from scratch gives.
+    stored = {"value": 1.0}
+
+    def feature(args: tuple[str, str, object, list[date]]) -> pd.DataFrame:
+        _, name, _, days = args
+        v = [stored["value"] if d >= date(2020, 3, 6) else 0.0 for d in days]
+        return pd.DataFrame({f"value:{name}": v, f"pct:{name}": v}, index=pd.DatetimeIndex(days))
+
+    monkeypatch.setattr(build, "ProcessPoolExecutor", _Inline)
+    monkeypatch.setattr(build, "_feature", feature)
+    specs = load_indicators()
+    grid = [d.date() for d in pd.date_range("2020-01-03", periods=10, freq="W-FRI")]
+    build.update_features("db", specs, ["cape"], grid, tmp_path / "f.parquet", 1)
+    stored["value"] = 2.0
+    got, _ = build.update_features("db", specs, ["cape"], grid, tmp_path / "f.parquet", 1)
+    whole, _ = build.update_features("db", specs, ["cape"], grid, tmp_path / "g.parquet", 1)
+    pd.testing.assert_frame_equal(got, whole)
+
+
+def test_an_update_computes_only_new_and_unsettled_weeks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked: list[list[date]] = []
@@ -313,14 +336,12 @@ def test_an_update_computes_only_the_new_weeks(
     build.update_features("db", specs, ["cape"], grid[:7], path, 1)
     asked.clear()
     got, n = build.update_features("db", specs, ["cape"], grid, path, 1)
-    assert n == 3
-    assert all(g == grid[7:] for g in asked)
+    # Three new weeks, and the one before them that is less than 28 days old.
+    assert n == 4
+    assert all(g == grid[6:] for g in asked)
     whole, _ = build.update_features("db", specs, ["cape"], grid, tmp_path / "g.parquet", 1)
     pd.testing.assert_frame_equal(got, whole)
     pd.testing.assert_frame_equal(build.read_frame(path), whole, check_names=False)
-    asked.clear()
-    assert build.update_features("db", specs, ["cape"], grid, path, 1)[1] == 0
-    assert not asked
     with pytest.raises(DataError, match="indicators differ"):
         build.update_features("db", specs, ["cape", "nfci"], [*grid, date(2020, 3, 20)], path, 1)
 

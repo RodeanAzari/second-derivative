@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% import "parts.html" as p %}
+{% block title %}Level calculator{% endblock %}
+{% block main %}
+<nav class="tabs" aria-label="Volatility"><a href="/volatility">Outlook</a><a href="/volatility/levels" aria-current="page">Level calculator</a></nav>
+{% if not v %}<section><h1>No reading yet</h1><p class="muted">The daily job logs one after each trading day's close. The first one will appear here.</p></section>{% else %}
+<section class="picker" aria-label="Pick a level and a date">
+  <h1>Level calculator</h1>
+  <p class="muted">How likely is the S&amp;P 500 to close at a level by a date: once from our volatility forecast, once as option prices imply. From the close of {{ v.as_of }}, {{ v.close }}.</p>
+  <form class="controls calc" action="/volatility/levels" method="get">
+    <div><label for="l">Level</label><input id="l" type="number" name="level" step="any" value="{{ v.level }}" required></div>
+    <div><label for="u">Counted in</label><select id="u" name="unit"><option value="percent">% from the last close</option><option value="points">index points</option></select></div>
+    <div><label for="b">By</label><input id="b" type="date" name="by" value="{{ v.by }}" min="{{ v.first }}" max="{{ v.last }}" required></div>
+    <button class="button primary">Show</button>
+  </form>
+  <div class="badges"><nav class="chips" aria-label="Standard levels">{% for t, q, on in v.levels %}<a href="/volatility/levels?level={{ q }}&amp;by={{ v.by }}"{% if on %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav><nav class="chips" aria-label="Standard dates">{% for t, d, on in v.dates %}<a href="/volatility/levels?level={{ v.level }}&amp;by={{ d }}"{% if on %} aria-current="true"{% endif %}>{{ t }}, {{ d }}</a>{% endfor %}</nav></div>
+  {% for n in v.notes %}<p class="late">{{ n }}</p>{% endfor %}
+</section>
+<section class="hero" aria-label="The chances">
+  <figure><figcaption><b>Where the S&amp;P 500 could close, to {{ v.last }}</b><span class="keys"><span><i class="k band2"></i>Model: middle half and 80% of paths</span><span><i class="k implied"></i>Options: 80% range</span><span><i class="k chosenkey"></i>Your level and date</span></span></figcaption>{{ v.figure }}</figure>
+  <div>
+    <h1>{{ v.headline }}</h1>
+    <table class="data chances"><thead><tr><th></th><th class="r">Model</th><th class="r">Priced by options</th></tr></thead><tbody>
+    <tr><th scope="row">Touches it<span class="muted">closes there on any day up to the date</span></th><td class="r">{{ v.touch[0] }}</td><td class="r priced">{{ v.touch[1] }}</td></tr>
+    <tr><th scope="row">Finishes beyond it<span class="muted">closes beyond it on the date</span></th><td class="r">{{ v.finish[0] }}</td><td class="r priced">{{ v.finish[1] }}</td></tr></tbody></table>
+    {{ p.readings(v.reading) }}
+  </div>
+</section>
+<section aria-labelledby="gr"><h2 id="gr">Chance of touching, standard levels and dates</h2>
+<div class="scroll"><table class="data"><thead><tr><th>Level</th><th class="r">Index points</th>{% for t, d, on in v.dates %}<th class="r">{{ t }}, by {{ d }}</th>{% endfor %}</tr></thead>
+<tbody>{% for x in v.grid %}<tr><th scope="row" class="num">{{ x.level }}</th><td class="r num muted">{{ x.points }}</td>{% for c in x.cells %}<td class="r num"><a class="cell"{% if c.on %} aria-current="true"{% endif %} href="/volatility/levels?level={{ x.q }}&amp;by={{ c.by }}">{{ c.m }} <span class="priced">/ {{ c.o }}</span></a></td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+<p class="note">Each cell: model / priced by options. Select a cell to see it above.</p></section>
+<section aria-labelledby="hr"><h2 id="hr">How to read this</h2><ul class="plainlist">
+<li><b>Closing prices only.</b> A level reached and recovered inside one day is not counted.</li>
+<li><b>Model against price, not right against wrong.</b> The option-priced chance is a price, and prices for falls include a premium, so it usually sits above the model's chance for levels below the market.</li>
+{% if v.option_note %}<li><b>The options side is {{ v.option_note }}.</b></li>{% endif %}
+<li><b>No direction.</b> The model assumes no drift. It says how far the index could move, not which way.</li></ul></section>
+{% endif %}
+{% endblock %}

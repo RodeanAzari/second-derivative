@@ -18,7 +18,8 @@ ROUND = (50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
 Scale = Callable[[float], float]
 
 
-def _el(tag: str, text: str | None = None, /, **attrs: object) -> Markup:
+def el(tag: str, text: str | None = None, /, **attrs: object) -> Markup:
+    """Return one escaped SVG element."""
     body = "".join(f' {k.rstrip("_").replace("_", "-")}="{escape(v)}"' for k, v in attrs.items())
     return Markup(f"<{tag}{body}/>") if text is None else Markup(f"<{tag}{body}>") + text + Markup(  # noqa: S704
         f"</{tag}>"
@@ -79,9 +80,27 @@ def date_ticks(start: pd.Timestamp, end: pd.Timestamp) -> list[tuple[pd.Timestam
 
 def _tag(y: float, text: str, kind: str, top: float, bottom: float) -> Markup:
     y = min(max(y, top + 11), bottom - 11)
-    box = _el("rect", x=806, y=f"{y - 11:.1f}", width=54, height=22, rx=1, class_=f"tag {kind}")
-    return box + _el("text", text, x=833, y=f"{y + 4.5:.1f}", text_anchor="middle",
+    box = el("rect", x=806, y=f"{y - 11:.1f}", width=54, height=22, rx=1, class_=f"tag {kind}")
+    return box + el("text", text, x=833, y=f"{y + 4.5:.1f}", text_anchor="middle",
                      class_=f"tagtext {kind}")  # fmt: skip
+
+
+def tags(items: Sequence[tuple[float, str, str, str]], top: float, bottom: float) -> Markup:
+    """Return a named value tag at the right edge for each (pixel, value, name, kind), moved
+    apart where they would cover each other."""
+    order = sorted(items, key=lambda t: t[0])
+    ys: list[float] = []
+    for y, *_ in order:
+        ys.append(max(y, ys[-1] + 24 if ys else top + 11))
+    limit = bottom - 11
+    for i in range(len(ys) - 1, -1, -1):
+        ys[i] = min(ys[i], limit)
+        limit = ys[i] - 24
+    out = Markup("")
+    for y, (_, value, name, kind) in zip(ys, order, strict=True):
+        out += _tag(y, value, kind, top, bottom)
+        out += el("text", name, x=866, y=f"{y + 4:.1f}", class_="axis")
+    return out
 
 
 @dataclass(frozen=True)
@@ -114,7 +133,7 @@ class Frame:
         """Return each decline shaded from its peak to its low."""
         out = Markup("")
         for _, a, b in self._spans(declines):
-            out += _el("rect", x=f"{a:.1f}", y=top, width=f"{max(b - a, 1.5):.1f}",
+            out += el("rect", x=f"{a:.1f}", y=top, width=f"{max(b - a, 1.5):.1f}",
                        height=bottom - top, class_="band")  # fmt: skip
         return out
 
@@ -124,7 +143,7 @@ class Frame:
         for d, a, b in self._spans(declines):
             mid = min(max((a + b) / 2, LEFT + 32), RIGHT - 32)
             if mid - last > 68:
-                out += _el("text", f"S&P {signed(-100 * d.depth, 0)}%", x=f"{mid:.1f}", y=top + 14,
+                out += el("text", f"S&P {signed(-100 * d.depth, 0)}%", x=f"{mid:.1f}", y=top + 14,
                            text_anchor="middle", class_="axis")  # fmt: skip
                 last = mid
         return out
@@ -135,23 +154,25 @@ class Frame:
         for t, label in date_ticks(self.dates[0], self.dates[-1]):
             px = self.x(t.toordinal())
             if LEFT + 12 <= px <= RIGHT + 1:
-                out += _el("line", x1=f"{px:.1f}", x2=f"{px:.1f}", y1=y, y2=y + 4, class_="tick")
-                out += _el("text", label, x=f"{px:.1f}", y=y + 19, text_anchor="middle",
+                out += el("line", x1=f"{px:.1f}", x2=f"{px:.1f}", y1=y, y2=y + 4, class_="tick")
+                out += el("text", label, x=f"{px:.1f}", y=y + 19, text_anchor="middle",
                            class_="axis num")  # fmt: skip
         return out
 
 
-def _grid(y: Scale, values: Sequence[float], fmt: Callable[[float], str]) -> Markup:
+def grid(y: Scale, values: Sequence[float], fmt: Callable[[float], str]) -> Markup:
+    """Return horizontal rules at `values`, labelled on the left axis."""
     out = Markup("")
     for v in values:
-        out += _el("line", x1=LEFT, x2=RIGHT, y1=f"{y(v):.1f}", y2=f"{y(v):.1f}", class_="grid")
-        out += _el("text", fmt(v), x=LEFT - 8, y=f"{y(v) + 4:.1f}", text_anchor="end",
+        out += el("line", x1=LEFT, x2=RIGHT, y1=f"{y(v):.1f}", y2=f"{y(v):.1f}", class_="grid")
+        out += el("text", fmt(v), x=LEFT - 8, y=f"{y(v) + 4:.1f}", text_anchor="end",
                    class_="axis num")  # fmt: skip
     return out
 
 
-def _svg(height: float, label: str, body: Markup) -> Markup:
-    return _el("svg", body, viewBox=f"0 0 {WIDTH:.0f} {height:.0f}", role="img", aria_label=label,
+def svg(height: float, label: str, body: Markup) -> Markup:
+    """Return a whole chart, described by `label` for screen readers."""
+    return el("svg", body, viewBox=f"0 0 {WIDTH:.0f} {height:.0f}", role="img", aria_label=label,
                class_="chart")  # fmt: skip
 
 
@@ -183,21 +204,21 @@ def _level_plot(
     def y2(v: float) -> float:
         return scale(float(np.log(v)) if logs else v)
 
-    out = _grid(y, (0, 25, 50, 75, 100), lambda v: f"{v:.0f}")
+    out = grid(y, (0, 25, 50, 75, 100), lambda v: f"{v:.0f}")
     for v in marks:
-        out += _el("text", f"{v:,.0f}", x=866, y=f"{y2(v) + 4:.1f}", class_="axis num index")
-    out += _el("rect", x=LEFT, y=top, width=RIGHT - LEFT, height=f"{y(ELEVATED) - top:.1f}",
+        out += el("text", f"{v:,.0f}", x=866, y=f"{y2(v) + 4:.1f}", class_="axis num index")
+    out += el("rect", x=LEFT, y=top, width=RIGHT - LEFT, height=f"{y(ELEVATED) - top:.1f}",
                class_="zone")  # fmt: skip
-    out += _el("line", x1=LEFT, x2=RIGHT, y1=f"{y(NORMAL):.1f}", y2=f"{y(NORMAL):.1f}",
+    out += el("line", x1=LEFT, x2=RIGHT, y1=f"{y(NORMAL):.1f}", y2=f"{y(NORMAL):.1f}",
                class_="normal")  # fmt: skip
-    out += _el("path", d=path(f.xs, [y2(v) for v in index]), class_="line index")
-    out += _el("path", d=path(f.xs, [y(v) for v in level]), class_=f"line level {kind}")
-    out += _el("text", f"Normal {NORMAL:.0f}", x=58, y=f"{y(NORMAL) + 15:.1f}", class_="axis ref")
-    out += _el("text", f"Elevated from {ELEVATED:.0f}", x=58, y=f"{y(ELEVATED) - 6:.1f}",
+    out += el("path", d=path(f.xs, [y2(v) for v in index]), class_="line index")
+    out += el("path", d=path(f.xs, [y(v) for v in level]), class_=f"line level {kind}")
+    out += el("text", f"Normal {NORMAL:.0f}", x=58, y=f"{y(NORMAL) + 15:.1f}", class_="axis ref")
+    out += el("text", f"Elevated from {ELEVATED:.0f}", x=58, y=f"{y(ELEVATED) - 6:.1f}",
                class_="axis risk")  # fmt: skip
     last = float(level.iloc[-1])
     if not np.isnan(last):
-        out += _el("circle", cx=RIGHT, cy=f"{y(last):.1f}", r=4, class_=f"dot {kind}")
+        out += el("circle", cx=RIGHT, cy=f"{y(last):.1f}", r=4, class_=f"dot {kind}")
         out += _tag(y(last), f"{last:.1f}", kind, top - 11, bottom + 11)
     return out
 
@@ -212,7 +233,7 @@ def _signed_plot(
     cap = nice_range(0, cap, 2)[1]
     y = linear(-cap, cap, bottom, top)
     digits = 0 if cap >= 10 else 1
-    out = _grid(y, (-cap, 0.0, cap), lambda v: "0" if v == 0 else signed(v, digits))
+    out = grid(y, (-cap, 0.0, cap), lambda v: "0" if v == 0 else signed(v, digits))
     xs = f.xs
     if bars is not None:
         w = max((RIGHT - LEFT) / len(xs) * 0.62, 0.6)
@@ -222,9 +243,9 @@ def _signed_plot(
                 for x, v in zip(xs, bars, strict=True)
                 if v * side > 0
             )
-            out += _el("path", d=d, stroke_width=f"{w:.1f}", class_=f"bar {name}")
-    out += _el("line", x1=LEFT, x2=RIGHT, y1=f"{y(0):.1f}", y2=f"{y(0):.1f}", class_="zero")
-    out += _el("path", d=path(xs, [y(v) for v in line]), class_=f"line {kind}")
+            out += el("path", d=d, stroke_width=f"{w:.1f}", class_=f"bar {name}")
+    out += el("line", x1=LEFT, x2=RIGHT, y1=f"{y(0):.1f}", y2=f"{y(0):.1f}", class_="zero")
+    out += el("path", d=path(xs, [y(v) for v in line]), class_=f"line {kind}")
     last = float(line.iloc[-1])
     if not np.isnan(last):
         out += _tag(y(last), signed(last, 2), kind, top - 11, bottom + 11)
@@ -240,19 +261,19 @@ def three_trace(
     kind = state_class(float(table["level"].iloc[-1]))
     out = f.bands(declines, 34, 310) + f.bands(declines, 358, 450)
     out += f.bands(declines, 498, 590)
-    out += _el("text", "Level, percentile of its own history", x=LEFT, y=20, class_="ptitle")
-    out += _el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
+    out += el("text", "Level, percentile of its own history", x=LEFT, y=20, class_="ptitle")
+    out += el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
     out += _level_plot(f, table["level"], index, kind, 34, 310) + f.depths(declines, 34)
-    out += _el("text", "Slope: weekly change (bars) and 13-week trend (line), points a week",
+    out += el("text", "Slope: weekly change (bars) and 13-week trend (line), points a week",
                x=LEFT, y=346, class_="ptitle")  # fmt: skip
     out += _signed_plot(f, table["slope_13w"], table["change_1w"], "slope", 358, 450)
-    out += _el("text", "Acceleration: the slope now minus the slope 13 weeks earlier",
+    out += el("text", "Acceleration: the slope now minus the slope 13 weeks earlier",
                x=LEFT, y=486, class_="ptitle")  # fmt: skip
     out += _signed_plot(f, table["acceleration"], None, "accel", 498, 590)
-    out += _el("line", x1=RIGHT, x2=RIGHT, y1=34, y2=590, class_="cursor")
+    out += el("line", x1=RIGHT, x2=RIGHT, y1=34, y2=590, class_="cursor")
     out += f.dates_axis(590)
     d = f.dates
-    return _svg(616, f"{name}: level, slope and acceleration, weekly from {d[0]:%B %Y} to "
+    return svg(616, f"{name}: level, slope and acceleration, weekly from {d[0]:%B %Y} to "
                      f"{d[-1]:%B %Y}", out)  # fmt: skip
 
 
@@ -262,12 +283,12 @@ def one_trace(
     """Return the level plot alone."""
     f = Frame(pd.DatetimeIndex(table.index))
     out = f.bands(declines, 34, 310)
-    out += _el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
+    out += el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
     out += _level_plot(
         f, table["level"], index, state_class(float(table["level"].iloc[-1])), 34, 310
     ) + f.depths(declines, 34)
     out += f.dates_axis(310)
-    return _svg(336, f"{name}: level, weekly", out)
+    return svg(336, f"{name}: level, weekly", out)
 
 
 def what_followed(closes: pd.Series, floor: float) -> Markup:
@@ -275,21 +296,21 @@ def what_followed(closes: pd.Series, floor: float) -> Markup:
     f = Frame(pd.DatetimeIndex(closes.index))
     lo, hi = nice_range(min(float(closes.min()), floor), float(closes.max()))
     y = linear(lo, hi, 290, 20)
-    out = _grid(y, [lo + k * (hi - lo) / 4 for k in range(5)], lambda v: f"{v:,.0f}")
-    out += _el("line", x1=LEFT, x2=RIGHT, y1=f"{y(floor):.1f}", y2=f"{y(floor):.1f}", class_="elev")
-    out += _el("path", d=path(f.xs, [y(v) for v in closes]), class_="line slope")
-    out += _el(
+    out = grid(y, [lo + k * (hi - lo) / 4 for k in range(5)], lambda v: f"{v:,.0f}")
+    out += el("line", x1=LEFT, x2=RIGHT, y1=f"{y(floor):.1f}", y2=f"{y(floor):.1f}", class_="elev")
+    out += el("path", d=path(f.xs, [y(v) for v in closes]), class_="line slope")
+    out += el(
         "text", "10% below the starting level", x=58, y=f"{y(floor) + 18:.1f}", class_="axis risk"
     )
     out += f.dates_axis(290)
-    return _svg(316, "S&P 500 over the following 12 months", out)
+    return svg(316, "S&P 500 over the following 12 months", out)
 
 
 def sparkline(level: pd.Series, kind: str) -> Markup:
     """Return a small line of the level with the dashed normal line."""
     f = linear(0, max(len(level) - 1, 1), 2, 138)
     y = linear(0, 100, 28, 2)
-    out = _el("line", x1=2, x2=138, y1=y(NORMAL), y2=y(NORMAL), class_="normal thin")
-    out += _el("path", d=path([f(i) for i in range(len(level))], [y(v) for v in level]),
+    out = el("line", x1=2, x2=138, y1=y(NORMAL), y2=y(NORMAL), class_="normal thin")
+    out += el("path", d=path([f(i) for i in range(len(level))], [y(v) for v in level]),
                class_=f"line {kind} thinline")  # fmt: skip
-    return _el("svg", out, viewBox="0 0 140 30", class_="spark", aria_hidden="true")
+    return el("svg", out, viewBox="0 0 140 30", class_="spark", aria_hidden="true")

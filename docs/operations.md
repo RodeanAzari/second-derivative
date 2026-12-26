@@ -6,7 +6,7 @@ open.
 
 | Job | When (Eastern) | Downloads | Typical run |
 |---|---|---|---|
-| `daily` | Mon-Fri 18:30 | datasets whose source publishes daily (`releases`, `config/publication_lags.yaml`), then the volatility reading | ~1.5 min (+ ~3 s; ~3 min after a code change) |
+| `daily` | Mon-Fri 18:30 | datasets whose source publishes daily (`releases`, `config/publication_lags.yaml`), then the volatility reading and the web app's files | ~1.5 min (+ ~3 s; ~3 min after a code change), then ~1 min |
 | `weekly` | Sat 10:00 | every dataset still updated (not `releases: ended`) | ~8 min |
 
 After downloading, each run checks the health of every series that is still updated, appends one
@@ -26,6 +26,18 @@ ingestion run's record: it emails (when the SMTP settings are filled in) and mak
 exit non-zero. The first run after a code change rebuilds the walk-forward cache
 (`data/derived/vol/<commit>/`; 2 min 39 s measured); later runs take about 3 seconds. Keep `data/live/`:
 it is the real-time record (CLAUDE.md §2 rule 7) and cannot be rebuilt.
+
+## Web app files (after both jobs)
+
+Both jobs end with `sd ui-data`, which brings the local web app's files up to date
+(`data/derived/web/<commit>/`; log `data/logs/ui-data.log`). It copies the store first, so it holds
+it only for seconds, and computes new weeks and those of the last 28 days again: most sources
+arrive on Saturday, after Friday's week was first computed. It takes about a minute (57 s measured).
+After a change to an indicator, or to the
+score, store or convention code, it starts again from 1950 (18 minutes measured), which needs a clean
+checkout. A failure makes the script exit non-zero and leaves the earlier files in place; the app's
+header shows the week and the build time. `uv run sd serve` shows the app at http://127.0.0.1:8800,
+on this machine only.
 
 ## Set up (once)
 

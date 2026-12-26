@@ -66,6 +66,13 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;fo
 .bar{fill:none;stroke-opacity:.6}.bar.up{stroke:var(--risk)}.bar.down{stroke:var(--calm)}
 .dot.risk,.tag.risk{fill:var(--risk)}.dot.calm,.tag.calm{fill:var(--calm)}.tag.slope{fill:var(--text)}.tag.accel{fill:var(--ref)}
 .chart text.tagtext{fill:var(--bg);font:600 13px var(--mono)}
+.ahead{fill:#152437;fill-opacity:.6}.range{fill:var(--text);fill-opacity:.13}.line.implied{stroke:var(--ref);stroke-width:1.5;stroke-dasharray:6 4}
+.dot.slope{fill:var(--text)}.tag.indexed{fill:var(--index)}.chosen{stroke:var(--link);stroke-dasharray:2 4}.dot.chosenpoint{fill:var(--link)}.chart text.chosenlabel{fill:var(--link);font-weight:600}
+.keys{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted)}.k{display:inline-block;width:20px;margin-right:6px;vertical-align:middle;border-top:2px solid var(--text)}
+.k.implied{border-top:2px dashed var(--ref)}.k.index{border-color:var(--index)}.k.chosenkey{border-top:2px dotted var(--link)}.k.band2{border-top:10px solid #4a5160}
+.priced{color:var(--ref)}.late{color:var(--ref);font-size:14px;margin-top:12px}.calc>div{display:grid}.calc{margin-top:18px}.calc+.badges .chips{margin-left:0}
+.chances td{font-size:30px;padding:12px 10px}.chances th .muted{display:block;font-size:13px;font-weight:400}.chances{margin:14px 0 4px}
+.cell{color:var(--text)}.cell[aria-current]{outline:1px solid var(--link);outline-offset:4px}.plainlist{margin:0;padding:0;list-style:none}.plainlist li{padding:10px 0;border-bottom:1px solid var(--line)}
 @media (max-width:960px){.hero,.two{grid-template-columns:minmax(0,1fr)}.badges .chips{margin-left:0}}
 @media (max-width:760px){.wrap{padding-left:16px;padding-right:16px}.stack thead{display:none}.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;padding:10px 0;border-bottom:1px solid var(--line)}.stack th[scope]{grid-column:1/-1}.stack th,.stack td{border:0;padding:0}.stack td.r{text-align:left}.stack td[data-l]::before{content:attr(data-l);display:block;font:12px "IBM Plex Sans",sans-serif;color:var(--muted)}.stack .hide{display:none}
 figure{overflow-x:auto;direction:rtl}figure>*{direction:ltr}.chart{min-width:640px}.barcell{width:24%}}

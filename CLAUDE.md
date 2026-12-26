@@ -72,7 +72,8 @@ crashes: don't use it for runs whose numbers matter.
 
 `src/second_derivative/`: `ingest/`, `store/` (`asof.py`), `conventions/`, `indicators/`,
 `scores/`, `analog/`, `sectors/`, `portfolio/`, `positions/` (the owner's holdings), `volatility/`,
-`backtest/` (reports, gates, holdout), `validation/`, `cli.py`. `config/`: indicator YAMLs,
+`backtest/` (reports, gates, holdout), `validation/`, `web/` (local app: `sd ui-data`, then
+`sd serve`), `cli.py`. `config/`: indicator YAMLs,
 weights, frozen thresholds. `reports/`: generated. `research/indicator_registry.csv`: every
 indicator id. `design/`: 42 page designs. `data/`: gitignored store, caches, logs.
 
