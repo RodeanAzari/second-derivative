@@ -11,6 +11,7 @@ only what had been published by that date.
 > signals, does not predict crash dates, and never says which option to trade.
 
 **Contents:**
+[Screenshots](#screenshots) ·
 [Status](#status) ·
 [What it computes](#what-it-computes) ·
 [What the tests found](#what-the-tests-found) ·
@@ -24,10 +25,33 @@ only what had been published by that date.
 [Security and privacy](#security-and-privacy) ·
 [Licence and data terms](#licence-and-data-terms)
 
+## Screenshots
+
+The local web app, on 2026-12-25. Scores are ranks against their own history, not probabilities.
+
+**Dashboard:** each score's level, how fast it is moving, and whether that is speeding up.
+
+![Dashboard with Correction Risk's level, slope and acceleration, and a table of all five scores](docs/images/dashboard.png)
+
+**Time machine:** the dashboard as it stood in any past week, from what had been published by then.
+Here, the Friday before the crash of 19 October 1987.
+
+![Time machine on 16 October 1987, with Correction Risk at 74.2](docs/images/time-machine.png)
+
+**Volatility outlook:** the forecast beside what options are pricing. It has no tested skill beyond
+option prices, and the page says so.
+
+![Volatility outlook with forecast, implied and realised volatility by window](docs/images/volatility-outlook.png)
+
+**Level calculator:** the chance of the S&P 500 closing at a level by a date, from the model and as
+priced by options.
+
+![Level calculator with a fan chart and a table of chances by level and date](docs/images/level-calculator.png)
+
 ## Status
 
-As of 2026-12-22. The engines are built and run from the command line. There is no web app yet;
-[`design/`](design/) holds the page designs for it. Current position and next steps:
+As of 2026-12-25. The engines are built and run from the command line. A first version of the web
+app runs on the owner's machine only; [`design/`](design/) holds the designs of all pages. Current position and next steps:
 [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 | Phase | What | State |
@@ -40,7 +64,7 @@ As of 2026-12-22. The engines are built and run from the command line. There is 
 | 3c-ii | Personal portfolio risk (owner's private use only) | Open |
 | 3d | Volatility outlook | Done, gate not met |
 | 4 | Freeze the system and open the holdout once | In progress: dry run |
-| 5 | Web app, accounts, alerts | Not started |
+| 5 | Web app, accounts, alerts | Web app started: local, 5 kinds of page |
 | 6 | Live tracking | Not started |
 
 A gate is a pass mark written down before the test is run. When one is not met, the result is
@@ -204,6 +228,13 @@ into the output; filter them with `| grep -v '^{'`.
 | `sd vol --as-of DATE [--level PCT --by DATE]` | Volatility forecast, and the chance of touching a level |
 | `sd positions ...` | Your own brokerage positions, encrypted and read-only |
 
+**Web app**
+
+| Command | Does |
+|---|---|
+| `sd ui-data` | Bring the app's files up to date (the scheduled jobs do this too) |
+| `sd serve` | Show the app at http://127.0.0.1:8800, on this machine only |
+
 **Tests and reports**
 
 | Command | Does |
@@ -248,7 +279,7 @@ Every indicator considered, built or not, has a row in
 
 ```
 config/                  indicator and sector YAMLs, weights, publication lags, frozen thresholds
-design/                  page designs for the future web app
+design/                  page designs for the web app
 docs/                    architecture, build plan, progress, operations, security, standards
 ops/                     job runner and Windows Task Scheduler setup
 reports/                 generated results; do not edit by hand
@@ -272,7 +303,7 @@ src/second_derivative/
 tests/                   pytest and hypothesis
 ```
 
-`accounts/`, `api/` and `rules/` are empty placeholders for the web app. `data/` is created on first
+`web/` is the local web app. `accounts/`, `api/` and `rules/` are empty placeholders. `data/` is created on first
 use and is never committed.
 
 ## Development

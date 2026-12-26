@@ -33,10 +33,11 @@ margin reads and the gate report are left.
   `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
 - The full suite takes ~5 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
+- `scripts/check.sh` takes 2 min 58 s (2026-12-25), over 5 min while AlgoVerify runs its tests: then the Stop hook times out.
 - CI: the `ci` workflow is disabled on GitHub (owner, 2026-12-22: Actions usage ran out). Back on:
   `gh workflow enable ci`.
 - Repair 2 on the holdout is merged (PR #165), and so is the rehearsal (PR #169): all six components end `ok` on made-up
-  2000-2026 values. The dry run was not repeated after PR #165's last fix.
+  2000-2026 values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - Daily ingestion: green to 2026-12-25; check the 2026-12-26 weekly run.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache); "green" does not cover it. The cache is rebuilt
@@ -48,16 +49,18 @@ margin reads and the gate report are left.
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
 0. **Web app: start here.** Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
-   calculator (`feat/web-volatility`). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
-   (`data/derived/web/<commit>/`) and is the last step of both scheduled jobs. Stack and look in `spec/12-ui.md`;
-   screenshots: `data/ui/shots.sh BASE name:width:/path ...`.
+   calculator (PR #172). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+   and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Saturday 2026-12-26 10:00 and Monday 18:30 runs, `data/logs/ui-data.log` must show no error,
      and the volatility page must no longer say its reading is behind.
-   - Next pages: analogs, model portfolios (exceedance note), evidence (`reports/scorecards_v2.csv`, marked stale until the
-     regrade). Analogs and portfolios compute inside `cli.py` and stop at 1999: move that part into functions both can call.
+   - **Next page: analogs** (spec/12 screen 4, `design/Analogs.dc.html`), shown as history with "no forecast skill" and the
+     equal-weight benchmark. The engine part of `_analog` in `cli.py` stops at 1999: move it into a function both can call.
+     `analog.library.read_score_cache` can read the app's own `scores/` folder (same format): no new build.
+   - Then model portfolios (exceedance note; also inside `cli.py`) and evidence (`reports/scorecards_v2.csv`, marked stale
+     until the regrade). `~/sd-ui` and `~/sd-web2` are merged: remove them.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
-   - README pictures: own scores only, on pre-2000 dates and the current reading.
+   - README pictures: four pages, unedited (`docs/images/`; owner, 2026-12-25).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 1. **Leave-one-out on one set of surrogates:** design, code and tests on `feat/loeo-shared-surrogates` (f7cebec,
    `~/sd-perf`). **Not to be merged before** the size check (`data/checkpoints/loeo/size.py STORE market 1000 N` and
