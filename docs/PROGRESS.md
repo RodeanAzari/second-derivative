@@ -46,8 +46,8 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Web app:** every designed page is built; the next work is item 2. Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
-   calculator (PR #172), analogs (PR #174), model portfolios (PR #177), evidence. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+0. **Web app:** paused; the next work is item 2. Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
+   calculator (PR #172), analogs (PR #174), model portfolios (PR #177), evidence (PR #179). `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and end
      with "model portfolios: logged, 2026-12-28" and "evidence: 113 indicators, ...", and the volatility and portfolio pages must no longer say their reading
@@ -59,8 +59,10 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
-1. **Leave-one-out on one set of surrogates:** done, all four checks passed (`spec/decisions.md` 2026-12-27).
-2. **Speed-up,** second part, **start here:** profile the simulated paths (about 10 h of the regrade) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store.
+1. **Leave-one-out on one set of surrogates:** merged (PR #180), all four checks passed (`spec/decisions.md` 2026-12-27).
+2. **Speed-up,** second part, **start here** (owner's yes, 2026-12-27; nothing run yet): profile the simulated paths (about
+   10 h of the regrade) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store. Run them from
+   a checkout (config paths are relative); `ppath.py` reads its jobs from an old session's folder: set `S`. Results must not change.
 3. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    Four indicator files state a publication lag that is not the one applied (`spec/decisions.md` 2026-12-26).
