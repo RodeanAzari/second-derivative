@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from second_derivative.backtest.window import Window
+    from second_derivative.indicators.schema import IndicatorSpec
     from second_derivative.positions.history import Holding
     from second_derivative.positions.model import MarginReading, Snapshot
     from second_derivative.positions.outlook import Exposure
@@ -273,7 +274,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="phase 4: run holdout components (--dry-run: on 1975-1999 training data, scratch "
         "output; without it: opens the holdout, only on the frozen-v1 commit)",
     )
-    hrun.add_argument("--dry-run", action="store_true", help="training-data window, no opening")
+    how = hrun.add_mutually_exclusive_group()
+    how.add_argument("--dry-run", action="store_true", help="training-data window, no opening")
+    how.add_argument(
+        "--rehearse", action="store_true",
+        help="the holdout window on a scratch store with made-up values from 2000 on, no opening",
+    )  # fmt: skip
     hrun.add_argument(
         "--component", action="append", choices=HOLDOUT_BUILT,
         help="run only these (repeatable; default: every built component)",
@@ -286,6 +292,11 @@ def build_parser() -> argparse.ArgumentParser:
     freeze.add_argument(
         "--skip-tests", action="store_true", help="skip the full test suite (the check then fails)"
     )
+    uid = commands.add_parser("ui-data", help="bring the web app's files up to date")
+    uid.add_argument("--as-of", type=date.fromisoformat, default=None)
+    uid.add_argument("--workers", type=int, default=8)
+    serve = commands.add_parser("serve", help="show the web app on this machine only")
+    serve.add_argument("--port", type=int, default=8800)
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -1016,13 +1027,11 @@ def _events_v1_text(con: "duckdb.DuckDBPyConnection", data_dir: Path, now: datet
 
 
 def _analog(args: argparse.Namespace) -> int:
-    import numpy as np
     import pandas as pd
 
     from second_derivative.analog import forecast as fc
-    from second_derivative.analog import gate as gt
     from second_derivative.analog import library as lib
-    from second_derivative.analog.snapshot import known_episodes
+    from second_derivative.analog.match import match_week
     from second_derivative.backtest.events_v1_report import TRAINING_END, grid_of
     from second_derivative.backtest.labels import CORRECTION, drawdown_label
     from second_derivative.errors import DataError
@@ -1068,29 +1077,18 @@ def _analog(args: argparse.Namespace) -> int:
     panel = lib.read_score_cache(cache)
     cutoff = load_scores(load_indicators(), load_categories()).readouts.fragile_cutoff_pct
     try:
-        episodes = known_episodes("spx", spx, usrec, as_of, grid)
         tags = lib.load_tags(lib.build_episodes("spx", spx_all, usrec_all))
-        cands = fc.candidate_matches(panel, as_of, episodes, grid)
         label = drawdown_label(spx, ndx, CORRECTION, 12)
         label.index = pd.DatetimeIndex(label.index).as_unit("s")
         score = panel["correction_risk"].loc[:as_of]
         runs = lib.warning_runs(score, label.reindex(score.index), cutoff)
-        forecast = fc.build_forecast(
-            cands, episodes, {"spx": spx}, grid, blend, min_sim,
-            {e.id: lib.tag_names(e, tags) for e in episodes},
-            fc.near_miss_weeks(runs, grid),
-        )  # fmt: skip
-        diffs = fc.differences(panel, as_of, list(forecast.matches["week"])) if forecast else []
-        in_cands = set(cands["episode"])
-        pool = [e for e in episodes if e.id in in_cands]  # library order
-        benchmark = gt.base_quantiles(
-            [e.id for e in pool], {e.id: gt.episode_base_outcomes(e, spx, grid) for e in pool}
+        m = match_week(
+            panel, as_of, spx, usrec, grid, tags, fc.near_miss_weeks(runs, grid), blend, min_sim
         )
     except DataError as exc:
         print(f"error: {exc}")
         return 1
-    bench = benchmark if np.isfinite(benchmark).all() else None
-    print(fc.render(forecast, as_of, len(cands), blend, min_sim, diffs, bench))
+    print(fc.render(m.forecast, as_of, m.n_candidates, blend, min_sim, m.differences, m.benchmark))
     return 0
 
 
@@ -2710,17 +2708,27 @@ def _portfolio_history(args: argparse.Namespace) -> int:
 
 
 def _holdout_component(
-    component: str, window: "Window", workers: int, command: str, dry_run: bool = False
+    component: str,
+    window: "Window",
+    workers: int,
+    command: str,
+    dry_run: bool = False,
+    scratch: Path | None = None,
 ) -> str:
     """Return the Markdown report of one holdout component on `window` (`dry_run`: the
-    held-out markets component reads the discovery markets' raw files instead of FRED)."""
+    held-out markets component reads the discovery markets' raw files instead of FRED;
+    `scratch`: a rehearsal, on this store and with few draws)."""
+    from second_derivative.backtest import baselines as bl
     from second_derivative.backtest import holdout_run as hr
+    from second_derivative.backtest import rehearsal as rh
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.scores.config import load_categories, load_scores
     from second_derivative.settings import Settings
     from second_derivative.store.schema import connect
 
-    db = Settings().data_dir / "second_derivative.duckdb"
+    db = scratch or Settings().data_dir / "second_derivative.duckdb"
+    boot = rh.SETTINGS.boot_reps if scratch else bl.BOOT_REPS
+    counts = rh.counts() if scratch else None
     con = connect(db)
     snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
     con.close()
@@ -2729,7 +2737,7 @@ def _holdout_component(
         specs = load_indicators()
         table = load_categories()
         cfg = load_scores(specs, table)
-        ms = hr.market_scores(str(db), specs, table, cfg, window, workers)
+        ms = hr.market_scores(str(db), specs, table, cfg, window, workers, boot)
         return hr.market_scores_report(ms, datetime.now(NEW_YORK), snap, command)
     if component == "volatility":
         from second_derivative.backtest.window import DRY_RUN
@@ -2771,7 +2779,7 @@ def _holdout_component(
             os.environ.setdefault(var, "1")
         specs = {k: s for k, s in load_indicators().items() if s.status in hr.SCORECARD_STATUSES}
         hurdles = training_hurdles(hr.TRAINING_CARDS)
-        cards = hr.scorecards(str(db), specs, window, workers, hurdles)
+        cards = hr.scorecards(str(db), specs, window, workers, hurdles, counts=counts)
         return hr.scorecards_report(cards, datetime.now(NEW_YORK), snap, command)
     if component == "sectors":
         # One opening (the guard's `sectors`): the gate study (part 7a), then the sector
@@ -2789,26 +2797,30 @@ def _holdout_component(
         sector_list, thresholds = load_sectors(), load_thresholds()
         table = load_categories()
         s = hr.sectors(str(db), specs, sector_specs, table, load_scores(specs, table),
-                       sector_list, thresholds, window, workers)  # fmt: skip
+                       sector_list, thresholds, window, workers, boot)  # fmt: skip
         gate = hr.sectors_report(s, datetime.now(NEW_YORK), snap, command)
         hurdles = {k: v for p in hr.SECTOR_TRAINING_CARDS for k, v in training_hurdles(p).items()}
         cards = hr.sector_scorecards(str(db), sector_specs, sector_list, thresholds, window,
-                                     workers, hurdles)  # fmt: skip
+                                     workers, hurdles, counts=counts)  # fmt: skip
         return gate + "\n" + hr.sector_scorecards_report(cards, datetime.now(NEW_YORK), snap,
                                                          command)  # fmt: skip
     if component == "heldout_markets":
-        return _heldout_markets(window, workers, command, dry_run, snap)
+        return _heldout_markets(window, workers, command, dry_run, snap, scratch is not None)
     raise ValueError(f"holdout component {component!r} is not built")
 
 
-def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool, snap: str) -> str:
-    """Part 8: score the held-out markets (the dry run: the discovery markets standing in)."""
+def _heldout_markets(
+    window: "Window", workers: int, command: str, dry_run: bool, snap: str, rehearse: bool = False
+) -> str:
+    """Part 8: score the held-out markets (the dry run and the rehearsal: the discovery markets
+    standing in, in the rehearsal with made-up values from 2000 on)."""
     import hashlib
 
     import duckdb
 
     from second_derivative.backtest import heldout_markets as hm
     from second_derivative.backtest import holdout_run as hr
+    from second_derivative.backtest import rehearsal as rh
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.ingest.http import make_session
     from second_derivative.ingest.raw import Download, save_raw
@@ -2822,9 +2834,11 @@ def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool
     specs = load_indicators()
     intl = load_international(markets=markets).indicators
     now = datetime.now(NEW_YORK)
-    if dry_run:
+    if dry_run or rehearse:
         con = duckdb.connect(str(settings.data_dir / "second_derivative.duckdb"), read_only=True)
         source, codes = hm.stored_source(con, settings.data_dir), list(markets.discovery)
+        if rehearse:
+            source = rh.made_up_source(source)
     else:
         key = settings.fred_api_key.get_secret_value() if settings.fred_api_key else ""
         con = connect(":memory:")  # records the raw files kept; the report lists them
@@ -2835,32 +2849,49 @@ def _heldout_markets(window: "Window", workers: int, command: str, dry_run: bool
 
         source, codes = hm.fred_source(make_session(), key, keep), list(markets.heldout)
     try:
-        h = hm.run(source, specs, intl, markets, codes, window, hm.frozen_settings(), now,
-                   workers, stand_in=dry_run)  # fmt: skip
+        h = hm.run(source, specs, intl, markets, codes, window,
+                   rh.SETTINGS if rehearse else hm.frozen_settings(), now, workers,
+                   stand_in=dry_run or rehearse)  # fmt: skip
     finally:
         con.close()
     return hr.heldout_markets_report(h, datetime.now(NEW_YORK), snap, command)
 
 
 def _holdout_run(args: argparse.Namespace) -> int:
-    """Run the chosen holdout components; the real run opens each through the guard first."""
+    """Run the chosen holdout components; the real run opens each through the guard first. A
+    rehearsal goes on after a component that fails, and then returns 1."""
     import time
+    import traceback
+    from dataclasses import replace
 
     from second_derivative.backtest import holdout as ho
+    from second_derivative.backtest import rehearsal as rh
     from second_derivative.backtest import window as wd
     from second_derivative.errors import HoldoutError
     from second_derivative.settings import Settings
 
     now = datetime.now(NEW_YORK)
+    scratch: Path | None = None
     if args.dry_run:
         window, out = wd.DRY_RUN, Settings().data_dir / "holdout_dry"
         command = "uv run sd holdout-run --dry-run"
+    elif args.rehearse:
+        data = Settings().data_dir
+        window, out = (
+            replace(wd.holdout(now.date()), name=rh.WINDOW_NAME),
+            data / "holdout_rehearsal",
+        )
+        command = "uv run sd holdout-run --rehearse"
+        scratch = out / "second_derivative.duckdb"
+        made = rh.build_store(data / "second_derivative.duckdb", scratch)
+        print(f"scratch store: {made} values from {rh.FROM} on made up")
     else:
         window, out = wd.holdout(now.date()), Path("reports/holdout")
         command = "uv run sd holdout-run"
     times = []
+    failed = 0
     for component in args.component or HOLDOUT_BUILT:
-        if not args.dry_run:
+        if not args.dry_run and not args.rehearse:
             try:
                 ho.open_holdout(component, f"{window.name}: {', '.join(window.samples)}", now,
                                 Path.cwd(), ho.HOLDOUT_LOG)  # fmt: skip
@@ -2868,12 +2899,20 @@ def _holdout_run(args: argparse.Namespace) -> int:
                 print(f"error: {e}")
                 return 1
         start = time.monotonic()
-        text = _holdout_component(component, window, args.workers, command, args.dry_run)
+        try:
+            text = _holdout_component(component, window, args.workers, command, args.dry_run,
+                                      scratch)  # fmt: skip
+        except Exception:
+            if not args.rehearse:
+                raise
+            failed += 1
+            text = f"# {component} failed\n\n```\n{traceback.format_exc()}```\n"
+            print(text)
         _write(out / f"{component}.md", text)
         times.append(f"| {component} | {time.monotonic() - start:.0f} |")
     lines = [f"# Run times, {window.name} window ({now:%Y-%m-%d %H:%M %Z})", "",
              "| Component | Seconds |", "|---|---:|", *times]  # fmt: skip
-    return _write(out / "run_times.md", "\n".join(lines) + "\n")
+    return max(_write(out / "run_times.md", "\n".join(lines) + "\n"), min(failed, 1))
 
 
 def _freeze_check(args: argparse.Namespace) -> int:
@@ -2925,6 +2964,74 @@ def _freeze_check(args: argparse.Namespace) -> int:
     failed = sum(not c.ok for c in checks)
     print(f"\nfreeze check: {'passed' if ok else f'{failed} of {len(checks)} checks failed'}")
     return 0 if ok else 1
+
+
+def _evidence(folder: Path, specs: "dict[str, IndicatorSpec]") -> int:
+    """Put the last scorecard run in the web app's `folder`."""
+    from second_derivative.ingest.config import load_datasets
+    from second_derivative.web import build, evidence
+
+    found = evidence.record(SCORECARDS_CSV, SCORECARDS_REPORT, specs, load_datasets())
+    build.write_json(found, folder / build.EVIDENCE)
+    age = "out of date" if found["stale"] else "current"
+    print(f"evidence: {len(found['indicators'])} indicators, grades of {found['run']}, {age}")
+    return 0
+
+
+def _ui_data(args: argparse.Namespace) -> int:
+    from second_derivative import livelog
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.portfolio import daily as portfolio_daily
+    from second_derivative.portfolio.config import load_model_portfolios
+    from second_derivative.scores.config import load_categories, load_scores
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+    from second_derivative.web import build
+
+    code = git_hash()
+    data_dir = Settings().data_dir
+    folder = build.folder(data_dir, code)
+    if folder is None:
+        print("error: the first build needs a clean checkout (its folder is named by the commit)")
+        return 1
+    now = datetime.now(NEW_YORK)
+    specs = load_indicators()
+    table = load_categories()
+    cfg = load_scores(specs, table)
+    with build.store_copy(data_dir / "second_derivative.duckdb", folder.parent) as db:
+        meta = build.build_all(str(db), folder, specs, cfg, table, args.as_of or now.date(), now,
+                               code, args.workers)  # fmt: skip
+        print(f"{folder}: week of {meta['week']}, {meta['weeks_computed']} weeks computed")
+        if args.as_of is not None:  # a past date is not a live reading
+            return _evidence(folder, specs)
+        con = connect(db)
+        try:
+            beside, logged = portfolio_daily.update(
+                con, now, livelog.log_path(data_dir), PHASE3C_GATE_REPORT.with_suffix(".csv"),
+                load_model_portfolios(), code,
+            )  # fmt: skip
+        finally:
+            con.close()
+        build.write_json(beside, folder / build.PORTFOLIOS)
+    print(f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}")
+    return _evidence(folder, specs)  # last, so that a fault in a report cannot stop the live log
+
+
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from second_derivative.settings import Settings
+    from second_derivative.web import build
+    from second_derivative.web.app import create_app
+
+    data_dir = Settings().data_dir
+    folder = build.folder(data_dir, None)
+    if folder is None:
+        print("error: no app data for this code; run `uv run sd ui-data`")
+        return 1
+    print(f"http://127.0.0.1:{args.port} (this machine only; Ctrl+C stops it)")
+    uvicorn.run(create_app(folder, data_dir), host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2985,6 +3092,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.portfolio_command == "replay":
             return _portfolio_replay(args)
         return _portfolio_history(args)
+    if args.command == "ui-data":
+        return _ui_data(args)
+    if args.command == "serve":
+        return _serve(args)
     if args.command == "holdout-run":
         return _holdout_run(args)
     if args.command == "freeze-check":

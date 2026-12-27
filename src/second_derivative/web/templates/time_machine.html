@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% import "parts.html" as p %}
+{% block title %}Time machine, {{ s.week.strftime("%Y-%m-%d") }}{% endblock %}
+{% set here = "/time-machine?date=" ~ s.week.strftime("%Y-%m-%d") %}
+{% block main %}
+<section class="picker" aria-label="Pick a date">
+  <h1>{{ s.week.strftime("%-d %B %Y") }}</h1>
+  <p class="muted">The dashboard as it stood that week, using only what had been published by then.</p>
+  <div class="controls">
+    {% if near.prev %}<a class="button" href="/time-machine?date={{ near.prev.strftime("%Y-%m-%d") }}&amp;range={{ s.span }}">Previous week</a>{% endif %}
+    <form action="/time-machine" method="get"><label for="d">Date</label><input id="d" type="date" name="date" value="{{ s.week.strftime("%Y-%m-%d") }}" min="{{ first.strftime("%Y-%m-%d") }}" max="{{ today.strftime("%Y-%m-%d") }}"><input type="hidden" name="range" value="{{ s.span }}"><button class="button">Go</button></form>
+    {% if near.next %}<a class="button" href="/time-machine?date={{ near.next.strftime("%Y-%m-%d") }}&amp;range={{ s.span }}">Next week</a>{% endif %}
+    <form action="/time-machine" method="get"><label for="j">Jump to a past decline</label><select id="j" name="date" required><option value="">Pick one</option>{% for d, words in declines %}<option value="{{ d }}"{% if d == s.week.strftime("%Y-%m-%d") %} selected{% endif %}>{{ words }}</option>{% endfor %}</select><button class="button">Go</button></form>
+  </div>
+  <div class="badges"><span class="badge ref">Backtest: what the model would have said</span><span class="badge">Coverage {{ s.coverage }} of inputs by weight</span><nav class="chips" aria-label="Well-known dates">{% for d in shortcuts %}<a href="/time-machine?date={{ d }}"{% if d == s.week.strftime("%Y-%m-%d") %} aria-current="true"{% endif %}>{{ d }}</a>{% endfor %}</nav></div>
+</section>
+{{ p.body(s, here ~ "&", false) }}
+<section class="panel" id="after" aria-labelledby="af">
+{% if after %}
+  <div class="two"><div><h2 id="af">The 12 months after {{ s.week.strftime("%-d %B %Y") }}</h2>{{ p.readings(after.rows) }}{% if not after.whole %}<p class="note">The 12 months are not over yet.</p>{% endif %}</div>{{ after.chart }}</div>
+{% else %}
+  <p id="af"><b>What followed is hidden until you ask for it.</b> <span class="muted">Decide first what you would have made of the page.</span></p><a class="button primary" href="{{ here }}&amp;range={{ s.span }}&amp;followed=true#after">Show what followed</a>
+{% endif %}
+</section>
+{% endblock %}

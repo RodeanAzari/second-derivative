@@ -72,7 +72,8 @@ crashes: don't use it for runs whose numbers matter.
 
 `src/second_derivative/`: `ingest/`, `store/` (`asof.py`), `conventions/`, `indicators/`,
 `scores/`, `analog/`, `sectors/`, `portfolio/`, `positions/` (the owner's holdings), `volatility/`,
-`backtest/` (reports, gates, holdout), `validation/`, `cli.py`. `config/`: indicator YAMLs,
+`backtest/` (reports, gates, holdout), `validation/`, `web/` (local app: `sd ui-data`, then
+`sd serve`), `cli.py`. `config/`: indicator YAMLs,
 weights, frozen thresholds. `reports/`: generated. `research/indicator_registry.csv`: every
 indicator id. `design/`: 42 page designs. `data/`: gitignored store, caches, logs.
 
@@ -107,8 +108,8 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
   checkout sends the cache to a throwaway folder. Run it from a clean worktree of `main` with
   `DATA_DIR=/home/rodea/SecondDerivative/data`.
 - **Market score cache** is keyed by commit over `analog.library.SCORE_CACHE_INPUTS`: an indicator
-  YAML or transform change invalidates it (rebuild with `sd readouts` before `sd analog`,
-  `sd sector-scores`, gates). Keep sector and portfolio code out of those paths.
+  YAML or transform change invalidates it (rebuild with `sd readouts` before the next
+  18:30 job, since `sd vol-daily` needs it, and before `sd analog`, `sd sector-scores`, gates). Keep sector and portfolio code out of those paths.
 - **CLI output** mixes JSON log lines into stdout: filter with `grep -v '^{'`.
 - **Pipes hide exit codes:** send pytest output to a file and check its own exit code. The
   "nanobind ... reference counting" message at exit is harmless.
@@ -116,7 +117,8 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
 - **PRs:** gate merges on `gh --json` all-pass once checks have registered. Never merge a stacked
   PR's base with `--delete-branch` (GitHub closes the dependent PR).
 - **Stop hook:** `scripts/check.sh` over 300 s counts as a failure, which a long run using most
-  cores can cause. Say so; don't weaken the check.
+  cores can cause. Say so; don't weaken the check. Pause your own jobs meanwhile (`kill -STOP`).
+- **`/tmp` is in memory:** put store copies and other large files under `data/`.
 
 ## How we work (build loop)
 **Each session and step**
@@ -126,6 +128,17 @@ built, including what failed. `scripts/check.sh` must pass; the Stop hook enforc
 3. Small steps: change, run the relevant tests, commit with its tests.
 4. After each completed step rewrite PROGRESS.md; it is never a log. Worktree and subagent
    sessions report back instead of writing it.
+
+**Subagents** (the owner wants them used): use them to speed the build when parts are independent,
+such as separate repairs, or a review by someone who did not write the code. Not for small lookups.
+- Give each one a narrow brief: goal, spec section, files, done-when, and the §2 rules that apply.
+  One that edits gets its own worktree and branch; no two edit the same files.
+- They never merge, tag, open the holdout, touch the live store or holdings, or change a frozen
+  threshold or test design. Agree who may run long jobs: they share this machine's cores and memory.
+- **Verify before using their work:** a report is a claim, not evidence. Read the whole diff
+  against the spec, run the tests and checks yourself on their commit, inject a bug to see their
+  tests catch it, and recompute any number you will quote. The PR says what a subagent did and how
+  it was verified.
 
 **End of each phase**
 5. Go through the phase file's done-when list and show the evidence for each item.
