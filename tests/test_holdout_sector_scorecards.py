@@ -119,11 +119,11 @@ def test_loeo_tries_only_windows_that_touch_the_holdout_cells(
     p = _panel(True, 1, 8)
     tried: list[int] = []
 
-    def fake(p_: pn.Panel, masks: np.ndarray, *_: object) -> tuple[float, float]:
-        tried.append(int(masks.sum()))
-        return 0.6, 0.01
+    def fake(_: sc.Pool, masks: list[np.ndarray], *__: object) -> list[tuple[float, float]]:
+        tried.extend(int(m.sum()) for m in masks)
+        return [(0.6, 0.01) for _ in masks]
 
-    monkeypatch.setattr(pn, "pooled_m3", fake)
+    monkeypatch.setattr(sc, "pooled_windows", fake)
     cells = pn._holdout_cells(p, FIRST)
     rests, worst, _ = pn.loeo(p, FAST, np.random.default_rng(0), cells)
     assert worst == "s0 2008-01"  # the 1980 window misses the holdout: not tried

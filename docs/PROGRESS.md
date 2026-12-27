@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-26
+# Progress — updated 2026-12-27
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -46,7 +46,7 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
 `spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Web app:** every designed page is built; the next work is item 1. Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
+0. **Web app:** every designed page is built; the next work is item 2. Built: dashboard, a page per score, time machine (PR #171), volatility outlook and level
    calculator (PR #172), analogs (PR #174), model portfolios (PR #177), evidence. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and end
@@ -59,10 +59,8 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
-1. **Leave-one-out on one set of surrogates:** design, code and tests on `feat/loeo-shared-surrogates` (f7cebec,
-   `~/sd-perf`). **Not to be merged before** the size check (`data/checkpoints/loeo/size.py STORE market 1000 N` and
-   `sector 500 N`, on free cores), the positive controls and the full suite. If one fails, tell the owner.
-2. **Speed-up,** second part: profile the simulated paths (about 10 h of the regrade) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store.
+1. **Leave-one-out on one set of surrogates:** done, all four checks passed (`spec/decisions.md` 2026-12-27).
+2. **Speed-up,** second part, **start here:** profile the simulated paths (about 10 h of the regrade) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store.
 3. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    Four indicator files state a publication lag that is not the one applied (`spec/decisions.md` 2026-12-26).

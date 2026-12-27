@@ -181,7 +181,7 @@ Implementation: `src/second_derivative/indicators/combos.py` (the fixed combinat
 **Within-training validation** (training grade and anything fitted):
 - **Purged walk-forward:** expanding window, refit each January, predict the next 12 months; drop the last h of training labels (they overlap the test window) plus a 4-week embargo (López de Prado 2018).
 - **Combinatorial purged cross-validation (CPCV):** 10 contiguous blocks, test on every pair (45 splits), purge h weeks on both sides of each test block, 4-week embargo. Training BSS, ΔLogLoss and calibration use these out-of-fold predictions, never in-sample fits. Also feeds the probability of backtest overfitting (§10b.4) for anything tuned.
-- **Leave-one-episode-out (LOEO):** drop each episode window (104 weeks before the peak to the recovery) in turn and recompute AUC and the Monte Carlo p-value. If dropping any single episode makes p ≥ 0.10, the indicator "rests on one episode" and is capped (10c.7).
+- **Leave-one-episode-out (LOEO):** drop each episode window (104 weeks before the peak to the recovery) in turn and recompute AUC and the Monte Carlo p-value. If dropping any single episode makes p ≥ 0.10, the indicator "rests on one episode" and is capped (10c.7). All windows are read on one set of surrogates, the one that gave the tested p (`spec/decisions.md` 2026-12-25 and 2026-12-27).
 
 ### 4. What is measured (adds to §10b.3)
 - **Discrimination:** AUC on all weeks and on early-warning weeks; PR-AUC for rare targets (BRS, RRS); **lead-time profile** = AUC for "episode peak within (k, k+13] weeks" for k = 0, 13, 26, 39, which shows whether an indicator leads or only reacts.
