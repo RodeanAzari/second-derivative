@@ -598,12 +598,39 @@ def _rank_at(v: Floats, at: Ints, value: Floats, ready: NDArray[np.bool_]) -> Fl
     """Return each week's percentile (0-100) of `value` among itself and v[: at] (newest counts
     as half a tie), NaN where not `ready`."""
     out = np.full(len(at), np.nan)
-    for i in np.flatnonzero(ready):
-        past = v[: at[i]]
-        q = value[i]
-        below = np.count_nonzero(past < q)
-        equal = np.count_nonzero(past == q) + 1
-        out[i] = 100.0 * (below + 0.5 * equal) / (len(past) + 1)
+    rows = np.flatnonzero(ready)
+    if len(rows) == 0:
+        return out
+    q, n = value[rows], np.asarray(at[rows], dtype="int64")
+    asked, which = np.unique(q[~np.isnan(q)], return_inverse=True)
+    # Code of a value: 2k + 1 if it equals asked[k], 2k if it lies just below asked[k].
+    code = np.searchsorted(asked, v) + np.searchsorted(asked, v, side="right")
+    limit = np.zeros(len(q), dtype="int64")  # nothing is below or equal to a missing value
+    limit[~np.isnan(q)] = 2 * which + 1
+    below, upto = np.split(
+        _count_below(code, np.r_[n, n], np.r_[limit, np.where(limit > 0, limit + 1, 0)]), 2
+    )
+    out[rows] = 100.0 * (below + 0.5 * (upto - below + 1)) / (n + 1)
+    return out
+
+
+def _count_below(code: Ints, n: Ints, limit: Ints) -> Ints:
+    """Return, for each pair (n, limit), how many of code[:n] are below `limit` (codes and limits
+    are at least 0).
+
+    A wavelet matrix: bit by bit from the top, the codes are split into those with a 0 and those
+    with a 1, and only the part that agrees with `limit` so far (from `a` to `b`) is followed."""
+    a, b = np.zeros(len(n), dtype="int64"), n
+    out = np.zeros(len(n), dtype="int64")
+    top = int(np.r_[0, code, limit].max())
+    for bit in range(top.bit_length() - 1, -1, -1):
+        one = (code >> bit) & 1 == 1
+        zeros = np.r_[0, np.cumsum(~one)]
+        up = (limit >> bit) & 1 == 1
+        za, zb = zeros[a], zeros[b]
+        out += np.where(up, zb - za, 0)
+        a, b = np.where(up, zeros[-1] + a - za, za), np.where(up, zeros[-1] + b - zb, zb)
+        code = np.concatenate([code[~one], code[one]])
     return out
 
 

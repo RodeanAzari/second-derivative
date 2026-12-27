@@ -36,6 +36,8 @@ margin reads and the gate report are left.
 - `scripts/check.sh` takes 2 min 58 s (2026-12-25), over 5 min while AlgoVerify runs its tests: then the Stop hook times out.
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
+- **The speed-up changed `indicators/` and `conventions/`, so the market score cache must be rebuilt before Monday 18:30:**
+  if `data/derived/scores/` has no folder newer than the merge, run `sd readouts` (CLAUDE.md, traps).
 - Ingestion: daily green to 2026-12-25. Weekly red on 2026-12-19 and 26: the Labor Department refuses the state
   claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache, since rebuilt); "green" does not cover it. The live
@@ -59,11 +61,10 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
-1. **Leave-one-out on one set of surrogates:** merged (PR #180), all four checks passed (`spec/decisions.md` 2026-12-27).
-2. **Speed-up,** second part, **start here** (owner's yes, 2026-12-27; nothing run yet): profile the simulated paths (about
-   10 h of the regrade) with `build.py`, then `ppath.py`, in `data/checkpoints/perf/`, on a copy of the store. Run them from
-   a checkout (config paths are relative); `ppath.py` reads its jobs from an old session's folder: set `S`. Results must not change.
-3. **Repair 4,** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
+1. **Leave-one-out on one set of surrogates:** done (PR #180).
+2. **Speed-up,** second part: done, same bits (`spec/decisions.md` 2026-12-27, second entry). Simulated paths of the regrade: ~9.4 h -> 6.3 h
+   on 14 workers, of which ~2.7 h are the 200 sector noise paths.
+3. **Repair 4, start here:** false-discovery families per score and one test over all pre-2000 years; then **repair 5,** the industry lag
    (one day only with a live same-day source). Scan the sector indicators for undeclared resting values.
    Four indicator files state a publication lag that is not the one applied (`spec/decisions.md` 2026-12-26).
    **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,

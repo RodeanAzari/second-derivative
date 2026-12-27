@@ -69,29 +69,33 @@ def sector_returns(daily_pct: pd.DataFrame, weights: pd.DataFrame) -> pd.Series:
     if not daily_pct.columns.equals(weights.columns):
         raise DataError("daily returns and weights must have the same industries")
     months = _month_starts(pd.DatetimeIndex(daily_pct.index))
-    missing = sorted(set(months) - set(weights.index))
-    if missing:
+    missing = months[~months.isin(weights.index)]
+    if len(missing):
         raise DataError(f"no weights for month {missing[0]:%Y-%m}")
     w0 = weights.reindex(months).to_numpy(dtype="float64")
     ret = daily_pct.to_numpy(dtype="float64") / 100.0
+    hole = (~np.isfinite(ret) & (w0 > 0)).any(axis=1)
+    if hole.any():
+        day = pd.Timestamp(daily_pct.index[int(np.argmax(hole))])
+        raise DataError(f"missing industry return on {day:%Y-%m-%d}")
     out = np.full(len(ret), np.nan)
     month_codes = months.asi8
     starts = np.flatnonzero(np.r_[True, month_codes[1:] != month_codes[:-1]])
-    ends = np.r_[starts[1:], len(ret)]
-    for a, b in zip(starts, ends, strict=True):
-        w = w0[a]
-        if np.isnan(w).all():
+    days = np.diff(np.r_[starts, len(ret)])
+    # Months with the same number of days and the same industries in are computed together.
+    kinds, kind = np.unique(np.column_stack([days, w0[starts] > 0]), axis=0, return_inverse=True)
+    for k, (n, *live) in enumerate(kinds.tolist()):
+        on = np.flatnonzero(live)
+        if len(on) == 0:
             continue
-        live = w > 0
-        r = ret[a:b][:, live]
-        if not np.isfinite(r).all():
-            first_bad = int(np.flatnonzero(~np.isfinite(r).all(axis=1))[0])
-            day = pd.Timestamp(daily_pct.index[int(a) + first_bad])
-            raise DataError(f"missing industry return on {day:%Y-%m-%d}")
+        first = starts[kind == k]
+        at = first[:, None] + np.arange(n)
+        r = ret[at][:, :, on]
         # value of each holding at the start of each day: buy and hold from the month's start
-        grown = np.vstack([np.ones(live.sum()), np.cumprod(1.0 + r, axis=0)[:-1]])
-        value = w[live] * grown
-        out[a:b] = (value * r).sum(axis=1) / value.sum(axis=1)
+        grown = np.ones(r.shape)
+        grown[:, 1:] = np.cumprod(1.0 + r, axis=1)[:, :-1]
+        value = w0[first][:, None, on] * grown
+        out[at] = (value * r).sum(axis=2) / value.sum(axis=2)
     return pd.Series(out, index=daily_pct.index, name="sector_return")
 
 

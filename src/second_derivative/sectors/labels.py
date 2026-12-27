@@ -11,11 +11,11 @@ import pandas as pd
 
 from second_derivative.backtest.labels import (
     _THRESHOLD_TOL,
-    add_months,
     forward_min_return,
     market_threshold,
     recession_starts,
 )
+from second_derivative.conventions.calendar import count_to
 from second_derivative.errors import DataError
 
 THRESHOLD_CAP = 0.30
@@ -55,10 +55,9 @@ def forward_return(levels: pd.Series, horizon_months: int) -> pd.Series:
     (a fraction); NaN where t + horizon is after the last date."""
     dates = pd.DatetimeIndex(levels.index)
     values = levels.to_numpy(dtype="float64")
-    ends = add_months(dates, horizon_months)
-    at = dates.searchsorted(ends, side="right") - 1
+    at = count_to(dates, horizon_months) - 1
     out = values[at] / values - 1.0
-    out[ends > dates[-1]] = np.nan
+    out[count_to(dates, horizon_months, "left") == len(dates)] = np.nan  # after the last date
     return pd.Series(out, index=dates, name=f"fwd_return_{horizon_months}m")
 
 

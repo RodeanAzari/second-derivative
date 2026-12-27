@@ -10,6 +10,7 @@ returns in one calculation).
 """
 
 from datetime import date
+from functools import lru_cache
 
 import duckdb
 import numpy as np
@@ -122,7 +123,14 @@ def _months(*frames: pd.DataFrame) -> pd.DatetimeIndex:
     idx = frames[0].index
     for f in frames[1:]:
         idx = idx.union(f.index)
-    return pd.date_range(idx.min(), idx.max(), freq="MS")
+    return _month_range(idx.min(), idx.max(), str(idx.dtype))
+
+
+@lru_cache(maxsize=32)
+def _month_range(first: pd.Timestamp, last: pd.Timestamp, dtype: str) -> pd.DatetimeIndex:
+    """Return the month starts from `first` to `last`, remembered: every simulated market asks
+    for the same ones. `dtype` (of the index they come from) keeps time units apart."""
+    return pd.date_range(first, last, freq="MS")
 
 
 def _caps(firms: pd.DataFrame, size: pd.DataFrame) -> pd.DataFrame:
