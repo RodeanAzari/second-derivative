@@ -176,6 +176,28 @@ def _cell(p: pn.Panel, j: int, rows: np.ndarray) -> tuple[float, int]:
     return auc(y, p.x[rows, j]), _spells(y)
 
 
+def _cells_without(
+    p: pn.Panel, j: int, rows: np.ndarray, out: Sequence[tuple[int, int]]
+) -> list[tuple[float, int]]:
+    """Return `_cell` on `rows` without the weeks a to b (b excluded), for each (a, b) in `out`,
+    counting every event week x other week pair once for all of them."""
+    at = np.flatnonzero(rows)
+    y, x = p.y[at, j], p.x[at, j]
+    event = y == 1.0
+    high, low = x[event][:, None], x[~event]
+    wins = (high > low) + 0.5 * (high == low)
+    cells = []
+    for a, b in out:
+        keep = (at < a) | (at >= b)
+        n1, n0 = int((keep & event).sum()), int((keep & ~event).sum())
+        if n1 == 0 or n0 == 0:
+            cells.append((0.0, 0))
+            continue
+        won = float(wins[np.ix_(keep[event], keep[~event])].sum())
+        cells.append((won / (n1 * n0), _spells(y[keep])))
+    return cells
+
+
 def _mean(cells: Sequence[tuple[float, int]]) -> float:
     weight = sum(n for _, n in cells)
     return sum(a * n for a, n in cells) / weight if weight else float("nan")
@@ -196,10 +218,12 @@ def panel_aucs(p: pn.Panel, study: SectorStudy) -> Floats:
     if pn.spells(p, disc) >= sc.MIN_EVENTS:
         out[DISCOVERY] = _mean(cells)
         for j, code in enumerate(p.codes):
-            for w in study.windows[code]:
-                keep = ~np.asarray((p.dates >= w.start) & (p.dates <= w.end))
-                own = [*cells[:j], _cell(p, j, disc & has[:, j] & keep), *cells[j + 1 :]]
-                out[pn.window_name(code, w)] = _mean(own)
+            ws = study.windows[code]
+            first = p.dates.searchsorted(pd.DatetimeIndex([w.start for w in ws]))
+            after = p.dates.searchsorted(pd.DatetimeIndex([w.end for w in ws]), side="right")
+            spans = list(zip(first.tolist(), after.tolist(), strict=True))
+            for w, cell in zip(ws, _cells_without(p, j, disc & has[:, j], spans), strict=True):
+                out[pn.window_name(code, w)] = _mean([*cells[:j], cell, *cells[j + 1 :]])
     return np.array([out[n] for n in names])
 
 

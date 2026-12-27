@@ -2,9 +2,11 @@
 
 import functools
 from datetime import date, datetime, time, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
+import numpy as np
 import pandas as pd
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -76,3 +78,23 @@ def weekly_grid(start: date, end: date) -> list[date]:
         iso = day.isocalendar()
         last_by_week[(iso.year, iso.week)] = day
     return [day for day in last_by_week.values() if day <= end]
+
+
+@functools.lru_cache(maxsize=32)
+def _shifts(stamps: bytes, dtype: str) -> dict[tuple[int, str], np.ndarray]:
+    """Return the memo of `count_to` for the dates with these time stamps (empty at first)."""
+    return {}
+
+
+def count_to(
+    dates: pd.DatetimeIndex, months: int, side: Literal["left", "right"] = "right"
+) -> np.ndarray:
+    """Return, for each of the sorted `dates`, how many of them are on or before it plus `months`
+    calendar months (negative = back; month ends clip), or with side "left" strictly before.
+
+    Remembered per set of dates: simulated markets ask the same of the same days on every path."""
+    memo = _shifts(dates.asi8.tobytes(), str(dates.dtype))
+    if (months, side) not in memo:
+        at = dates.searchsorted(dates + pd.DateOffset(months=months), side=side)
+        memo[months, side] = np.asarray(at, dtype="int32")
+    return memo[months, side].astype("int64")  # a copy, so no caller can change the memo

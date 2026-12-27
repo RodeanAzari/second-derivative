@@ -71,19 +71,23 @@ def declines_from_highs(closes: pd.Series, min_depth: float = 0.05) -> list[Decl
     separate episodes here; `swing_declines` lists them.
     """
     dates, values = _check(closes)
-    out: list[Decline] = []
-    peak_i = 0
-    trough_i = 0
-    for i in range(1, len(values)):
-        if values[i] >= values[peak_i]:
-            if trough_i != peak_i:
-                out.append(_decline(dates, values, peak_i, trough_i, i))
-            peak_i = trough_i = i
-        elif values[i] < values[trough_i]:
-            trough_i = i
-    if trough_i != peak_i:
-        out.append(_decline(dates, values, peak_i, trough_i, None))
-    return [d for d in out if d.depth >= min_depth - _TOL]
+    return [
+        _decline(dates, values, a, t, b if b < len(values) else None)
+        for a, t, b in decline_positions(values, min_depth)
+    ]
+
+
+def decline_positions(values: np.ndarray, min_depth: float) -> list[tuple[int, int, int]]:
+    """Return the positions (peak, trough, recovery) of each decline of `declines_from_highs`;
+    recovery = len(values) if there is none yet."""
+    if len(values) == 0:
+        return []
+    peaks = np.flatnonzero(values == np.maximum.accumulate(values))
+    stops = np.r_[peaks[1:], len(values)]  # the next close at or above the high
+    lows = np.minimum.reduceat(values, peaks)
+    deep = (lows < values[peaks]) & (1.0 - lows / values[peaks] >= min_depth - _TOL)
+    pairs = zip(peaks[deep].tolist(), stops[deep].tolist(), strict=True)
+    return [(a, a + int(np.argmin(values[a:b])), b) for a, b in pairs]
 
 
 def swing_declines(closes: pd.Series, reversal: float = SWING_REVERSAL) -> list[Decline]:

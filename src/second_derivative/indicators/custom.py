@@ -9,6 +9,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
+from second_derivative.conventions.calendar import count_to
 from second_derivative.errors import DataError
 from second_derivative.indicators.transforms import (
     CUSTOM,
@@ -88,8 +89,7 @@ def excess_cape_yield(cape: pd.Series, gs10: pd.Series, cpi: pd.Series) -> pd.Se
 def _positions_back(dates: pd.DatetimeIndex, months: int) -> np.ndarray:
     """Return, for each date, the position of the last date on or before it minus `months`
     calendar months (-1 when that is before the first date)."""
-    targets = dates - pd.DateOffset(months=months)
-    return np.asarray(dates.searchsorted(targets, side="right")) - 1
+    return count_to(dates, -months) - 1
 
 
 def _take(values: np.ndarray, pos: np.ndarray) -> np.ndarray:
@@ -176,6 +176,9 @@ def variance_risk_premium(vix: pd.Series, prices: pd.Series, window_days: int) -
     return vix * vix / 12.0 - align(rv.dropna(), pd.DatetimeIndex(vix.index))
 
 
+EIG_BATCH = 256  # rows whose covariance matrices are held at once
+
+
 def _absorption_ratios(
     values: np.ndarray, window: int, half_life: float, fraction: float, min_assets: int
 ) -> np.ndarray:
@@ -193,24 +196,34 @@ def _absorption_ratios(
     total = float((decay ** np.arange(window)).sum())
     cross, first = np.zeros((k, k)), np.zeros(k)
     out = np.full(len(x), np.nan)
-    for i in range(len(x)):
-        cross = decay * cross + np.multiply.outer(x[i], x[i])
-        first = decay * first + x[i]
-        if i >= window:
-            old = x[i - window]
-            cross -= leaving * np.multiply.outer(old, old)
-            first -= leaving * old
-        elif i < window - 1:
-            continue
-        ok = missing[i] == (missing[i - window] if i >= window else 0)
-        n = int(ok.sum())
-        if n < min_assets:
-            continue
-        mean = first[ok] / total
-        eig = np.linalg.eigvalsh(cross[np.ix_(ok, ok)] / total - np.multiply.outer(mean, mean))
-        variance = float(eig.sum())
-        if variance > 0.0:
-            out[i] = float(eig[-max(1, round(fraction * n)) :].sum()) / variance
+    for a in range(0, len(x), EIG_BATCH):
+        rows = np.arange(a, min(a + EIG_BATCH, len(x)))
+        crosses, firsts = np.empty((len(rows), k, k)), np.empty((len(rows), k))
+        for j, i in enumerate(rows.tolist()):
+            cross *= decay
+            cross += x[i, :, None] * x[i]
+            first = decay * first + x[i]
+            if i >= window:
+                old = x[i - window]
+                cross -= leaving * (old[:, None] * old)
+                first -= leaving * old
+            crosses[j], firsts[j] = cross, first
+        before = np.where((rows >= window)[:, None], missing[np.maximum(rows - window, 0)], 0)
+        ok = missing[rows] == before
+        ok[rows < window - 1] = False
+        # Rows whose windows hold the same columns share one stacked eigenvalue call.
+        for on in np.unique(ok, axis=0):
+            n = int(on.sum())
+            if n < max(min_assets, 1):
+                continue
+            m = (ok == on).all(axis=1)
+            mean = firsts[m][:, on] / total
+            cov = crosses[m][:, on][:, :, on] / total - mean[:, :, None] * mean[:, None, :]
+            eig = np.linalg.eigvalsh(cov)
+            variance = eig.sum(axis=1)
+            top = eig[:, -max(1, round(fraction * n)) :].sum(axis=1)
+            good = variance > 0.0
+            out[rows[m][good]] = top[good] / variance[good]
     return out
 
 
@@ -668,17 +681,30 @@ def industry_drawdown_breadth(
     log_wealth, nans = _panel_log_wealth(panel)
     start = _positions_back(dates, months)
     out = np.full(len(dates), np.nan)
-    threshold = math.log1p(-depth)
-    for i in range(len(dates)):
-        s = start[i]
-        if s < 0:
-            continue
-        ok = nans[i] - nans[s] == 0
-        if int(ok.sum()) < min_assets:
-            continue
-        lw = log_wealth[s : i + 1, ok]
-        out[i] = float(np.mean(lw[-1] - lw.max(axis=0) <= threshold + 1e-12))
+    rows = np.flatnonzero(start >= 0)
+    ok = nans[rows] == nans[start[rows]]
+    count = ok.sum(axis=1)
+    enough = (count >= min_assets) & (count > 0)
+    rows, ok, count = rows[enough], ok[enough], count[enough]
+    gap = log_wealth[rows] - _range_max(log_wealth, start[rows], rows + 1)
+    deep = ok & (gap <= math.log1p(-depth) + 1e-12)
+    out[rows] = deep.sum(axis=1) / count
     return pd.Series(out, index=panel.index)
+
+
+def _range_max(values: np.ndarray, start: np.ndarray, stop: np.ndarray) -> np.ndarray:
+    """Return values[start:stop].max(axis=0) for each pair (stop > start): two overlapping runs
+    of 1, 2, 4, ... rows cover any range."""
+    out = np.empty((len(start), values.shape[1]))
+    level = np.floor(np.log2(stop - start)).astype("int64")
+    best = values  # row i = the maximum of the 2^k rows from i
+    for k in range(int(level.max()) + 1 if len(level) else 0):
+        if k:
+            half = 2 ** (k - 1)
+            best = np.maximum(best[:-half], best[half:])
+        m = level == k
+        out[m] = np.maximum(best[start[m]], best[stop[m] - 2**k])
+    return out
 
 
 def _episodes(

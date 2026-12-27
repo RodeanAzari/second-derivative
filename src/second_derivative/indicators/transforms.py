@@ -194,15 +194,10 @@ def streak(x: pd.Series, negative: bool) -> pd.Series:
     """Return how many consecutive observations, up to and including t, x has been negative
     (or positive): 0 when it is not. NaN where x is NaN."""
     values = x.to_numpy(dtype="float64")
-    out = np.full(len(values), np.nan)
-    run = 0
-    for i, v in enumerate(values):
-        if np.isnan(v):
-            run = 0
-            continue
-        run = run + 1 if (v < 0 if negative else v > 0) else 0
-        out[i] = run
-    return pd.Series(out, index=x.index)
+    at = np.arange(len(values))
+    # Rows since the last one that broke the run (-1 = none yet).
+    broken = np.maximum.accumulate(np.where(values < 0 if negative else values > 0, -1, at))
+    return pd.Series(np.where(np.isnan(values), np.nan, at - broken), index=x.index)
 
 
 def count_in_window(x: pd.Series, threshold: float, above: bool, window: Window) -> pd.Series:

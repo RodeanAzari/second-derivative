@@ -11,7 +11,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from second_derivative.analog.events import declines_from_highs
+from second_derivative.analog.events import decline_positions
+from second_derivative.conventions.calendar import count_to
 from second_derivative.errors import DataError
 
 # A drop counts when it reaches the threshold within float rounding.
@@ -56,12 +57,10 @@ def forward_min_return(closes: pd.Series, horizon_months: int) -> pd.Series:
         raise ValueError("horizon_months must be at least 1")
     dates = pd.DatetimeIndex(closes.index)
     values = closes.to_numpy(dtype="float64")
-    ends = add_months(dates, horizon_months)
-    stop = dates.searchsorted(ends, side="right")
+    stop = count_to(dates, horizon_months)
+    passed = count_to(dates, horizon_months, "left") < len(dates)  # the last date reaches the end
     out = np.full(len(values), np.nan)
-    if len(values) == 0:
-        return pd.Series(out, index=dates, name=f"fwd_min_return_{horizon_months}m")
-    rows = np.flatnonzero((ends <= dates[-1]) & (stop > np.arange(len(values)) + 1))
+    rows = np.flatnonzero(passed & (stop > np.arange(len(values)) + 1))
     out[rows] = _range_min(values, rows + 1, stop[rows]) / values[rows] - 1.0
     return pd.Series(out, index=dates, name=f"fwd_min_return_{horizon_months}m")
 
@@ -215,15 +214,13 @@ def drawdown_episodes(closes: pd.Series, depth: float = EPISODE_DEPTH) -> list[E
     dates = pd.DatetimeIndex(closes.index)
     values = closes.to_numpy(dtype="float64")
     out: list[Episode] = []
-    for d in declines_from_highs(closes, min_depth=depth):
-        if d.recovery is None:
+    year_after = count_to(dates, 12) - 1
+    for peak, trough, rec in decline_positions(values, depth):
+        if rec == len(values):
             continue
-        peak, trough, rec = (int(i) for i in dates.searchsorted([d.peak, d.trough, d.recovery]))
-        below = np.flatnonzero(values[peak : trough + 1] <= d.peak_close * (1.0 - depth)
+        below = np.flatnonzero(values[peak : trough + 1] <= values[peak] * (1.0 - depth)
                                + _THRESHOLD_TOL)  # fmt: skip
-        start = peak + int(below[0])
-        year_after = int(dates.searchsorted(add_months(dates[[trough]], 12), side="right")[0]) - 1
-        out.append(Episode(start, trough, min(rec, year_after)))
+        out.append(Episode(peak + int(below[0]), trough, min(rec, int(year_after[trough]))))
     return out
 
 
@@ -249,14 +246,13 @@ def rebound_label(closes: pd.Series, depth: float = EPISODE_DEPTH) -> pd.Series:
     values = closes.to_numpy(dtype="float64")
     fwd_min = forward_min_return(closes, 12).to_numpy()
     out = np.full(len(values), np.nan)
-    six = dates.searchsorted(add_months(dates, 6), side="right") - 1
-    twelve = dates.searchsorted(add_months(dates, 12), side="right") - 1
+    six, twelve = count_to(dates, 6) - 1, count_to(dates, 12) - 1
     for e in drawdown_episodes(closes, depth):
-        low_so_far = np.minimum.accumulate(values[e.start : e.end + 1])
-        for j, t in enumerate(range(e.start, e.end + 1)):
-            if np.isnan(fwd_min[t]):
-                continue
-            behind = values[t] * (1.0 + fwd_min[t]) >= low_so_far[j] - _THRESHOLD_TOL
-            higher = values[six[t]] > values[t] and values[twelve[t]] > values[t]
-            out[t] = float(behind and higher)
+        t = np.arange(e.start, e.end + 1)
+        low_so_far = np.minimum.accumulate(values[t])
+        known = ~np.isnan(fwd_min[t])
+        t, low_so_far = t[known], low_so_far[known]
+        behind = values[t] * (1.0 + fwd_min[t]) >= low_so_far - _THRESHOLD_TOL
+        higher = (values[six[t]] > values[t]) & (values[twelve[t]] > values[t])
+        out[t] = behind & higher
     return pd.Series(out, index=closes.index, name="rebound")
