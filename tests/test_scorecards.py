@@ -24,6 +24,7 @@ from second_derivative.backtest.scorecards import (
 )
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.registry import load_indicators
+from second_derivative.validation import panel as pn
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.international import load_international
 from second_derivative.validation.markets import load_markets
@@ -410,6 +411,33 @@ def test_pooled_p_finds_a_shared_signal() -> None:
     null = sc.Pool(pool.codes, months, np.column_stack([_pct(_ar1(360, 0.8, rng))
                                                          for _ in range(4)]), y, masks)  # fmt: skip
     assert sc.pooled_p(null, masks, FAST, rng)[1] > 0.01
+
+
+def test_the_pooled_test_and_the_sector_noise_line_use_the_filled_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the surrogates are made from: a late sample follows the others before it starts."""
+    rng = np.random.default_rng(7)
+    x = np.cumsum(rng.normal(size=(300, 3)), axis=0) + np.cumsum(rng.normal(size=300))[:, None]
+    x[:150, 1] = np.nan
+    y = (rng.random((300, 3)) < 0.3).astype("float64")
+    days = pd.date_range("1970-01-02", periods=300, freq="W-FRI")
+    seen = []
+
+    def watched(filled: np.ndarray, reps: int, *_: object, **__: object) -> np.ndarray:
+        seen.append(filled)
+        return np.repeat(filled[None], reps, axis=0)
+
+    monkeypatch.setattr(sc, "iaaft", watched)
+    monkeypatch.setattr(pn, "iaaft", watched)
+    pool = sc.Pool(("US", "AA", "BB"), days, x, y, ~np.isnan(x))
+    next(sc._pool_draws(pool, FAST, rng))
+    flag = np.where(np.isnan(x), np.nan, 0.0)
+    panel = pn.Panel(pool.codes, days, x, y, y == 0, flag, 12, ((), (), ()))
+    next(iter(pn._noise_panels(panel, FAST, rng)))
+    assert len(seen) == 2
+    for filled in seen:
+        np.testing.assert_array_equal(filled, sc.fill_columns(x))
 
 
 def test_the_pool_holds_every_sample_from_1950_to_1999(monkeypatch: pytest.MonkeyPatch) -> None:

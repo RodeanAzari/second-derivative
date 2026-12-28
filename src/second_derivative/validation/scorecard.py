@@ -258,8 +258,7 @@ def fill_columns(x: Floats) -> Floats:
         if done and unknown[j]:
             common = out[:, done].mean(axis=1)
             ok = ~np.isnan(col)
-            # A constant column must stay exactly constant, so it gets no slope.
-            if ok.any() and np.ptp(col[ok]) > 0 and np.ptp(common[ok]) > 0:
+            if ok.any() and np.ptp(common[ok]) > 0:
                 centred = common[ok] - common[ok].mean()
                 fitted = (
                     common * float(centred @ (col[ok] - col[ok].mean())) / float(centred @ centred)
