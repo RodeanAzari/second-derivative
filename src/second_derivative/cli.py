@@ -80,16 +80,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--end", type=date.fromisoformat, help="last day of the window (default: last run day)"
     )
 
-    m7 = commands.add_parser("m7", help="run the power study (reports/m7_v2.md)")
-    m7.add_argument("--ar1", type=int, default=2400, help="Gaussian AR(1) null runs")
-    m7.add_argument("--regime", type=int, default=600, help="regime-switching null runs")
+    m7 = commands.add_parser("m7", help="run the power study (reports/m7_v3.md)")
+    m7.add_argument("--ar1", type=int, default=4800, help="Gaussian AR(1) null runs")
+    m7.add_argument("--regime", type=int, default=1200, help="regime-switching null runs")
     m7.add_argument("--signal", type=int, default=100, help="useful runs per strength")
-    m7.add_argument("--pool-ar1", type=int, default=1500)
-    m7.add_argument("--pool-regime", type=int, default=500)
+    m7.add_argument("--pool-ar1", type=int, default=3000)
+    m7.add_argument("--pool-regime", type=int, default=1000)
     m7.add_argument("--pool-signal", type=int, default=60)
     m7.add_argument("--baskets", type=int, default=4000)
     m7.add_argument("--workers", type=int, default=13)
-    m7.add_argument("--seed", type=int, default=20261228)
+    m7.add_argument("--seed", type=int, default=20261229)
 
     cards = commands.add_parser(
         "scorecards",

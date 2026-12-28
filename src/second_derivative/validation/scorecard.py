@@ -239,6 +239,37 @@ def _mirror_fill(col: Floats) -> Floats:
     return out
 
 
+def fill_columns(x: Floats) -> Floats:
+    """Return x (rows x columns) with every unknown value filled, so that multivariate surrogates
+    keep the correlation between columns known for different spans. Known values are kept;
+    filled ones are masked out of every statistic.
+
+    The column with the fewest unknown rows is filled by `_mirror_fill`. Each next one gets the
+    least-squares fit on the average of the columns already filled (one slope, over its own
+    known rows) plus its mirrored residual. Mirroring the values themselves, as before
+    2026-12-28, put months unrelated to the other columns there, so the surrogates varied less
+    than the real statistic and useless indicators passed too often (spec/decisions.md)."""
+    out = np.empty_like(x)
+    unknown = np.isnan(x).sum(axis=0)
+    done: list[int] = []
+    for j in np.argsort(unknown, kind="stable"):
+        col = x[:, j]
+        fitted = np.zeros(len(col))
+        if done and unknown[j]:
+            common = out[:, done].mean(axis=1)
+            ok = ~np.isnan(col)
+            # A constant column must stay exactly constant, so it gets no slope.
+            if ok.any() and np.ptp(col[ok]) > 0 and np.ptp(common[ok]) > 0:
+                centred = common[ok] - common[ok].mean()
+                fitted = (
+                    common * float(centred @ (col[ok] - col[ok].mean())) / float(centred @ centred)
+                )
+        filled = fitted + _mirror_fill(col - fitted)
+        out[:, j] = np.where(np.isnan(col), filled, col)
+        done.append(int(j))
+    return out
+
+
 def pooled_p(
     pool: Pool, masks: Bools, settings: Settings, rng: np.random.Generator
 ) -> tuple[float, float]:
@@ -251,7 +282,7 @@ def pooled_p(
 
 def _pool_draws(pool: Pool, settings: Settings, rng: np.random.Generator) -> Iterator[Floats]:
     """Yield the pool's multivariate surrogates in batches (draws x months x samples)."""
-    filled = np.column_stack([_mirror_fill(pool.x[:, j]) for j in range(pool.x.shape[1])])
+    filled = fill_columns(pool.x)
     for start in range(0, settings.surrogates, 100):
         yield iaaft(
             filled, min(100, settings.surrogates - start), rng, max_iter=settings.iaaft_iter

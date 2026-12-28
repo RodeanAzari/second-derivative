@@ -304,7 +304,7 @@ def run_test(
     sub = sc.Pool(tuple(pool.codes[j] for j in keep), pool.months, pool.x[:, keep],
                   pool.y[:, keep], pool.masks[:, keep])  # fmt: skip
     res.auc, res.p = sc.pooled_p(sub, sub.masks, settings, rng)
-    filled = np.column_stack([sc._mirror_fill(sub.x[:, j]) for j in range(sub.x.shape[1])])
+    filled = sc.fill_columns(sub.x)
     block = bs.block_length(filled, MIN_BLOCK_MONTHS)
 
     def stat(idx: np.ndarray) -> float:

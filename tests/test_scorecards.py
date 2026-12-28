@@ -237,6 +237,40 @@ def test_mirror_fill_keeps_the_observed_run_and_fills_both_ends() -> None:
     assert out[7] == 2.0  # reflection forwards, around the last value: run[-2]
 
 
+def test_filled_columns_keep_the_correlation_with_the_other_columns() -> None:
+    rng = np.random.default_rng(0)
+    common = np.cumsum(rng.normal(size=600)) / 10
+    truth = common[:, None] * [1.0, 2.0, -1.0] + rng.normal(0, 0.05, (600, 3)) + [0.0, 5.0, 1.0]
+    x = truth.copy()
+    x[:240, 1] = np.nan
+    x[:400, 2] = np.nan
+    x[450, 2] = np.nan  # an inner gap
+    out = sc.fill_columns(x)
+    known = ~np.isnan(x)
+    np.testing.assert_array_equal(out[known], x[known])
+    assert not np.isnan(out).any()
+    for j, first in ((1, 240), (2, 400)):
+        # The filled months follow the common movement, as the true ones did.
+        assert abs(np.corrcoef(out[:first, j], truth[:first, j])[0, 1]) > 0.8
+        old = sc._mirror_fill(x[:, j])[:first]
+        assert np.corrcoef(old, truth[:first, j])[0, 1] < 0.8
+    # The order of the columns does not matter to a column's own filling.
+    np.testing.assert_allclose(sc.fill_columns(x[:, [2, 0, 1]]), out[:, [2, 0, 1]])
+
+
+def test_filled_columns_without_anything_to_learn_from_are_mirrored() -> None:
+    col = np.array([np.nan, np.nan, 1.0, 3.0, 2.0, 4.0])
+    np.testing.assert_array_equal(sc.fill_columns(col[:, None])[:, 0], sc._mirror_fill(col))
+    flat = np.full(6, 7.0)
+    np.testing.assert_array_equal(sc.fill_columns(np.c_[flat, col])[:, 1], sc._mirror_fill(col))
+    # A constant column stays exactly constant: its AUC must stay exactly 0.5.
+    constant = np.array([np.nan, np.nan, 0.1, 0.1, 0.1, 0.1])
+    moving = np.arange(6.0) ** 2
+    assert np.unique(sc.fill_columns(np.c_[moving, constant])[:, 1]).tolist() == [0.1]
+    with pytest.raises(DataError, match="empty column"):
+        sc.fill_columns(np.c_[moving, np.full(6, np.nan)])
+
+
 def test_detection_delay_and_false_detections() -> None:
     n = 120
     dates = pd.date_range("1970-01-02", periods=n, freq="W-FRI")

@@ -159,16 +159,16 @@ def test_a_pooled_run_is_seeded_and_fills_unknown_months_as_production_does(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     job = pw.Job("signal", 0.97, 0, 0.8, 5)
-    seen: list[int] = []
-    fill = sc._mirror_fill
+    seen: list[list[int]] = []
+    fill = sc.fill_columns
 
-    def watched(col: np.ndarray) -> np.ndarray:
-        seen.append(int(np.isnan(col).sum()))
-        return fill(col)
+    def watched(x: np.ndarray) -> np.ndarray:
+        seen.append(np.isnan(x).sum(axis=0).tolist())
+        return fill(x)
 
-    monkeypatch.setattr(sc, "_mirror_fill", watched)
+    monkeypatch.setattr(sc, "fill_columns", watched)
     a = pw.simulate_pool(job, WORLD, FAST)
-    assert seen == [0, 120, 424]
+    assert seen == [[0, 120, 424]]
     assert a == pw.simulate_pool(job, WORLD, FAST)
     assert a.ind_corr in ps.IND_CORRS
     assert 0.5 < a.true_auc < 1
@@ -209,17 +209,17 @@ def _tests(n: int, tier: str = "A", score: str = "s", area: str = "market") -> l
 def test_baskets_by_hand() -> None:
     rng = np.random.default_rng(4)
     every = np.ones(50, dtype=bool)
-    clean = pw.draw_baskets(_tests(50), _draws(0.5, 1e-6), 0.2, 30, rng)[pw.IN_FORCE]
+    clean = pw.draw_baskets(_tests(50), _draws(0.5, 1e-6), 0.2, 30, rng)[pw.JUDGED]
     assert (clean.useful.sum(axis=1) == 10).all()
     assert (clean.false_share(every), clean.any_false(every), clean.power(every)) == (0, 0, 1)
-    dirty = pw.draw_baskets(_tests(50), _draws(1e-6, 1e-6), 0.2, 30, rng)[pw.IN_FORCE]
+    dirty = pw.draw_baskets(_tests(50), _draws(1e-6, 1e-6), 0.2, 30, rng)[pw.JUDGED]
     assert dirty.false_share(every) == pytest.approx(0.8)
     assert dirty.false_finds(every) == pytest.approx(40)
     assert dirty.null_grade_c(30.0) == 1.0
     assert dirty.null_grade_c(45.0) == 0.0  # the noise line lies above their score
     # The hurdle: p = 0.003 passes tier A (0.0062) and fails tier B (0.00135).
     mixed = _tests(10) + _tests(10, tier="B")
-    b = pw.draw_baskets(mixed, _draws(0.5, 0.003), 1.0, 5, rng)[pw.IN_FORCE]
+    b = pw.draw_baskets(mixed, _draws(0.5, 0.003), 1.0, 5, rng)[pw.JUDGED]
     assert b.passed[:, :10].all()
     assert not b.passed[:, 10:].any()
 
@@ -235,26 +235,34 @@ def test_the_false_share_is_of_the_finds_averaged_over_baskets() -> None:
     assert b.false_share(np.array([False, True, False, False])) == pytest.approx(1 / 3)
 
 
+REPAIR_4 = "tier and score (repair 4)"
+
+
 def test_families_decide_who_pays_for_whose_tests() -> None:
-    """One useful test at p = 0.004: alone in its family it passes; among 49 hopeless ones of
-    its tier (q = 0.2) it does not."""
-    tests = [*_tests(1, score="rare"), *_tests(49, score="crowded")]
-    draws = dict(_draws(0.5, 0.004))
-    rules = list(pw.FAMILY_RULES)
-    rng = np.random.default_rng(5)
-    b = pw.draw_baskets(tests, draws, 0.02, 400, rng, rules)
-    first = b[rules[0]].useful[:, 0]
-    assert 0 < first.sum() < 400
-    assert b[rules[0]].passed[first, 0].all()
-    assert not b[rules[0]].passed[~first].any()  # as one of 49, q is 0.196
-    for rule in rules[1:]:
-        assert not b[rule].passed.any()
-    # Sectors are apart from the market before repair 4, and only joined by the third rule.
-    apart = [*_tests(1), *_tests(49, area="sector 1")]
-    c = pw.draw_baskets(apart, draws, 0.02, 400, rng, rules)
-    lone = c[rules[1]].useful[:, 0]
-    assert c[rules[1]].passed[lone, 0].all()
-    assert not c[rules[2]].passed.any()
+    """One useful test at p = 0.004: alone in its family it passes; among 49 hopeless ones
+    (q = 0.2) it does not, whatever their tier, score or area."""
+    draws = _draws(0.5, 0.004)
+    joint, apart, repair_4 = rules = list(pw.FAMILY_RULES)
+    assert (joint, repair_4) == (pw.JUDGED, REPAIR_4)
+
+    def first_passes(others: list[pw.RealTest]) -> dict[str, bool]:
+        rng = np.random.default_rng(5)
+        got = pw.draw_baskets([*_tests(1), *others], draws, 0.02, 400, rng, rules)
+        out = {}
+        for rule, b in got.items():
+            first = b.useful[:, 0]
+            assert 0 < first.sum() < 400
+            assert not b.passed[~first].any()  # as one of 49, q is 0.196
+            out[rule] = bool(b.passed[first, 0].all())
+        return out
+
+    assert first_passes(_tests(49, score="other")) == {joint: False, apart: False, repair_4: True}
+    assert first_passes(_tests(49, tier="B")) == {joint: False, apart: False, repair_4: True}
+    assert first_passes(_tests(49, area="sector 1")) == {joint: False, apart: True, repair_4: True}
+    # Both sector batches are one family.
+    sectors = [*_tests(1, area="sector 1"), *_tests(49, area="sector 2")]
+    b = pw.draw_baskets(sectors, draws, 0.02, 400, np.random.default_rng(5), rules)
+    assert not b[apart].passed.any()
 
 
 def test_many_small_families_let_false_finds_add_up() -> None:
@@ -265,9 +273,9 @@ def test_many_small_families_let_false_finds_add_up() -> None:
     draws = {key: (p, p * np.nan) for key in _draws(0.5, 0.5)}
     every = np.ones(30, dtype=bool)
     lonely = [pw.RealTest("market", "A", str(i), "leading", "correction") for i in range(30)]
-    b = pw.draw_baskets(lonely, draws, 0.0, 20_000, rng)[pw.IN_FORCE]
+    b = pw.draw_baskets(lonely, draws, 0.0, 20_000, rng, [REPAIR_4])[REPAIR_4]
     assert b.false_finds(every) == pytest.approx(30 * hurdle_p("A"), rel=0.08)
-    one = pw.draw_baskets(_tests(30), draws, 0.0, 20_000, rng)[pw.IN_FORCE]
+    one = pw.draw_baskets(lonely, draws, 0.0, 20_000, rng)[pw.JUDGED]
     assert one.any_false(every) == pytest.approx(0.10, abs=0.01)
     assert one.any_false(every) < b.any_false(every)
 
@@ -345,7 +353,7 @@ def test_the_made_up_pool_has_the_real_spans() -> None:
     assert pool.spells == 1
 
 
-def _line(share: float, false: float, grade_c: float = 0.0, rule: str = pw.IN_FORCE) -> rep.Line:
+def _line(share: float, false: float, grade_c: float = 0.0, rule: str = pw.JUDGED) -> rep.Line:
     return rep.Line(share, rule, "market", false, 0.01, 0.1, 0.1, 0.3, grade_c)
 
 
@@ -357,7 +365,7 @@ def test_the_verdict_follows_the_design() -> None:
     good, sizes = [_line(0.0, 0.5), _line(0.05, 0.10)], [_size(50)] * 20
     assert rep.verdict(good, sizes) == rep.Verdict(True, True, True)  # 0% useful is not judged
     assert not rep.verdict([*good, _line(0.2, 0.101)], sizes).false_ok
-    other = _line(0.2, 0.9, 0.9, "tier (before repair 4)")
+    other = _line(0.2, 0.9, 0.9, REPAIR_4)
     assert rep.verdict([*good, other], sizes) == rep.Verdict(True, True, True)  # only shown
     assert not rep.verdict([*good, _line(0.1, 0.0, 0.051)], sizes).grade_c_ok
     # 20 tests share the 1%: 70 of 1,000 (p 0.004) pass, 76 (p 0.0002) do not.
