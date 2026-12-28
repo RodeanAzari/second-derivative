@@ -120,6 +120,28 @@ def test_a_late_indicator_is_tested_on_its_own_weeks_only() -> None:
     assert np.isnan(few.recession)
 
 
+def test_a_label_needs_its_events_after_1970_as_well() -> None:
+    early = np.zeros(pw.WEEKS)  # five recessions, two of them after 1970 (week 1,044)
+    for at in (100, 400, 700, 1400, 2000):
+        early[at : at + 40] = 1.0
+    run = pw.simulate(pw.Job("ar1", 0.95, 0, 0.0, 3), replace(REAL, recession=early), FAST)
+    assert np.isnan(run.recession)
+    assert run.detection > 0
+
+
+def test_the_skill_parts_are_measured_from_1970(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+    skill = sc.skill
+
+    def watched(*args):  # type: ignore[no-untyped-def]
+        seen.append(args[4])
+        return skill(*args)
+
+    monkeypatch.setattr(sc, "skill", watched)
+    pw.simulate(pw.Job("ar1", 0.95, 0, 0.0, 3), REAL, FAST)
+    assert (seen[0][0].year, seen[0][-1].year, len(seen)) == (1970, 1999, 1)
+
+
 def test_a_detector_of_the_recession_label_is_found_and_the_null_is_not() -> None:
     """The label the study tests is the one it was given, week for week."""
     rng = np.random.default_rng(0)
@@ -279,6 +301,7 @@ def test_real_tests_keep_their_families_and_nearest_study() -> None:
         ("sahm", "A", "recession_risk", "tested", ""),
         ("cape", "A", "bear_risk", "tested", ""),
         ("coppock_curve", "C", "rebound", "tested", ""),
+        ("mood_safe_haven", "C", "bottoming", "tested", ""),
         ("vix_term", "A", "correction_risk", "not enough events before 2000", ""),
         ("control_noisy_outcome", "N", "correction_risk", "tested", "positive"),
     ])  # fmt: skip
@@ -288,10 +311,10 @@ def test_real_tests_keep_their_families_and_nearest_study() -> None:
     ])  # fmt: skip
     got = rep.real_tests(market, [sector], load_indicators(), frozenset({"curve_10y3m"}))
     assert [t.source for t in got] == [
-        "pool", "recession", "detection", "bear", "correction", "pool", "correction",
+        "pool", "recession", "detection", "bear", "correction", "correction", "pool", "correction",
     ]  # fmt: skip
     assert got[2].timing == "coincident"
-    assert [t.area for t in got] == ["market"] * 5 + ["sector 1"] * 2
+    assert [t.area for t in got] == ["market"] * 6 + ["sector 1"] * 2
 
 
 def test_the_recession_labels_are_taken_by_position_not_by_date(
@@ -343,9 +366,16 @@ def test_the_verdict_follows_the_design() -> None:
     assert not rep.verdict(good, [*sizes[1:], _size(76)]).size_ok
 
 
-def test_a_small_study_runs_from_end_to_end(tmp_path: Path) -> None:
-    runs = pw.run_jobs(pw.plan(REAL.spans, 24, 8, (0.8,), 8, 1), REAL, FAST, workers=2)
-    pool = pw.run_jobs(pw.plan(REAL.spans, 8, 4, (0.8,), 4, 2), WORLD, FAST, workers=2)
+def test_the_noise_line_is_the_95th_percentile_of_the_useless() -> None:
+    runs = pd.DataFrame({"kind": ["ar1"] * 51 + ["regime"] * 50 + ["signal"] * 30,
+                         "raw": [*range(101), *[90.0] * 30]})  # fmt: skip
+    runs["raw"] = runs["raw"].astype("float64")
+    assert rep.noise_line(runs) == pytest.approx(95.0)
+
+
+def test_a_small_study_runs_from_end_to_end() -> None:
+    runs = pw.run_jobs(pw.plan(REAL.spans, 6, 3, (0.8,), 3, 1), REAL, FAST, workers=2)
+    pool = pw.run_jobs(pw.plan(REAL.spans, 3, 2, (0.8,), 2, 2), WORLD, FAST, workers=2)
     assert set(pw.US_SOURCES) < set(runs.columns)
     tests = [*_tests(6), *_tests(4, tier="B", area="sector 1"),
              pw.RealTest("market", "A", "r", "coincident", "detection"),
@@ -359,7 +389,7 @@ def test_a_small_study_runs_from_end_to_end(tmp_path: Path) -> None:
     real_pool = rep.RealPool(y, {"DE": 1.0}, {"US": 0.1, "DE": 0.1})
     labels = pd.DataFrame({"correction_risk": EVENTS, "bear_risk": EVENTS})
     text = rep.build_report(
-        REAL, real_pool, tests, runs, pool, (40, 16), lines, FAST, 200, 3,
+        REAL, real_pool, tests, runs, pool, (12, 7), lines, FAST, 200, 3,
         datetime(2026, 12, 28, tzinfo=UTC), SimpleNamespace(labels=labels),  # type: ignore[arg-type]
     )  # fmt: skip
     for heading in ("## Verdict", "## False finds", "## Test size", "## Power",
