@@ -279,6 +279,36 @@ def test_a_mostly_constant_indicator_without_a_resting_value_is_refused() -> Non
     pd.testing.assert_series_equal(f.tested, f.pct)
 
 
+def test_only_the_weeks_before_2000_can_refuse_an_undeclared_resting_value() -> None:
+    def feature(first: str, values: list[float]) -> ft.WeeklyFeature:
+        v = pd.Series(values, index=pd.date_range(first, periods=len(values), freq="W-FRI"))
+        return ft.WeeklyFeature(v, v.rank(pct=True) * 100, "once", None)
+
+    moving, stuck = [float(i) for i in range(1, 11)], [0.0] * 30
+    late = feature("1999-10-29", moving + stuck)  # its tenth week is 1999-12-31
+    assert late.value.index[9] == pd.Timestamp("1999-12-31")
+    pd.testing.assert_series_equal(late.tested, late.pct)
+    for refused in (feature("1999-06-04", stuck + moving), feature("2001-01-05", moving + stuck)):
+        with pytest.raises(DataError, match="resting_value"):
+            _ = refused.tested
+
+
+def test_a_series_too_short_for_a_training_test_is_checked_on_all_its_weeks() -> None:
+    """Regression: a series first published in late 1999 has one value in its few weeks before
+    2000, which refused it at the holdout whatever it did later."""
+
+    def feature(values: list[float]) -> ft.WeeklyFeature:
+        v = pd.Series(values, index=pd.date_range("1999-12-17", periods=len(values), freq="W-FRI"))
+        return ft.WeeklyFeature(
+            v, (v.rank(pct=True) * 100).where(v.index >= pd.Timestamp("2001-01-01")), "once"
+        )
+
+    new = feature([5.0] * 3 + [float(i) for i in range(100)])
+    pd.testing.assert_series_equal(new.tested, new.pct)
+    with pytest.raises(DataError, match="resting_value"):
+        _ = feature([5.0] * 3 + [0.0] * 60 + [float(i) for i in range(40)]).tested
+
+
 def test_every_on_off_indicator_declares_its_resting_value() -> None:
     for spec in load_indicators().values():
         if any(t.unit == "flag" for t in spec.thresholds):

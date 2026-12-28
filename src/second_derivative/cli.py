@@ -80,21 +80,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--end", type=date.fromisoformat, help="last day of the window (default: last run day)"
     )
 
-    m7 = commands.add_parser("m7", help="run the M7 simulation study (reports/m7_v1.md)")
-    m7.add_argument("--null", type=int, default=2400, help="Gaussian AR(1) null runs")
+    m7 = commands.add_parser("m7", help="run the power study (reports/m7_v2.md)")
+    m7.add_argument("--ar1", type=int, default=2400, help="Gaussian AR(1) null runs")
     m7.add_argument("--regime", type=int, default=600, help="regime-switching null runs")
-    m7.add_argument("--signal", type=int, default=300, help="useful runs per strength")
-    m7.add_argument("--workers", type=int, default=15)
-    m7.add_argument("--seed", type=int, default=20261119)
-
-    pooled = commands.add_parser(
-        "m7-pooled", help="run the pooled-discovery M7 study (reports/m7_pooled_v1.md)"
-    )
-    pooled.add_argument("--null", type=int, default=2000, help="Gaussian AR(1) null runs")
-    pooled.add_argument("--regime", type=int, default=500, help="regime-switching null runs")
-    pooled.add_argument("--signal", type=int, default=250, help="useful runs per strength")
-    pooled.add_argument("--workers", type=int, default=15)
-    pooled.add_argument("--seed", type=int, default=20261120)
+    m7.add_argument("--signal", type=int, default=100, help="useful runs per strength")
+    m7.add_argument("--pool-ar1", type=int, default=1500)
+    m7.add_argument("--pool-regime", type=int, default=500)
+    m7.add_argument("--pool-signal", type=int, default=60)
+    m7.add_argument("--baskets", type=int, default=4000)
+    m7.add_argument("--workers", type=int, default=13)
+    m7.add_argument("--seed", type=int, default=20261228)
 
     cards = commands.add_parser(
         "scorecards",
@@ -425,17 +420,7 @@ def _ingest(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-M7_REPORT = Path("reports/m7_v1.md")
-M7_RUNS = Path("reports/m7_v1_runs.csv")
-HURDLES = Path("config/hurdles.yaml")
-POOLED_REPORT = Path("reports/m7_pooled_v1.md")
-POOLED_RUNS = Path("reports/m7_pooled_v1_runs.csv")
-MARKET_LABELS = Path("config/market_labels.yaml")
-# Basket of the real size (research/indicator_registry.csv, 2026-11-19): tiers as registered,
-# the 264 rows tiered at pre-registration split between A and B in the A:B ratio (101:153).
-M7_TIERS = {"A": 206, "B": 312, "C": 39, "P": 87, "M": 6}
 M7_STRENGTHS = (0.15, 0.3, 0.5, 0.8)
-M7_SIGNAL_SHARES = (0.0, 0.05, 0.10, 0.20)
 
 
 def _m7(args: argparse.Namespace) -> int:
@@ -444,114 +429,47 @@ def _m7(args: argparse.Namespace) -> int:
     # One maths thread per worker process; the study is parallel across runs.
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(var, "1")
-    import numpy as np
-    import yaml
+    import pandas as pd
 
+    from second_derivative.backtest import scorecards as scs
+    from second_derivative.backtest.graveyard_report import read_scorecards
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.provenance import git_hash
     from second_derivative.settings import Settings
     from second_derivative.store.schema import connect
-    from second_derivative.validation import m7_report as rep
-    from second_derivative.validation import simulation_study as sim
-    from second_derivative.validation.score import FDR_Q, HURDLE_T
-
-    con = connect(Settings().data_dir / "second_derivative.duckdb")
-    real = rep.real_inputs(con)
-    con.close()
-    settings = sim.Settings()
-    jobs = sim.plan_jobs(
-        sorted(real.persistence.values()), args.null, args.regime, M7_STRENGTHS, args.signal,
-        args.seed,
-    )  # fmt: skip
-    runs = sim.run_study(jobs, settings, args.workers)
-    rng = np.random.default_rng(args.seed + 1)
-    noise = rep.noise_lines(runs)["all"]
-    baskets = [
-        sim.compose_baskets(runs, M7_TIERS, share, noise, 2000, rng) for share in M7_SIGNAL_SHARES
-    ]
-    now = datetime.now(NEW_YORK)
-    text = rep.build_report(
-        real, runs, len(jobs) - len(runs), baskets, M7_TIERS, settings, args.seed, now
-    )
-    runs.to_csv(M7_RUNS, index=False, float_format="%.6g")
-    verdict = rep.verdict(runs, baskets)
-    hurdles = {
-        "frozen": verdict.freeze_unchanged,
-        "decided": now.date().isoformat(),
-        "source": str(M7_REPORT),
-        "fdr_q": FDR_Q,
-        "hurdle_t": {k: v for k, v in HURDLE_T.items() if k != "N"},  # N reuses A's
-        "surrogates": {"A": 10_000, "B": 10_000, "M": 10_000, "C": 50_000, "P": 50_000},
-        "bootstrap_reps": 2000,
-        "noise_line": "95th percentile of the raw Accuracy Score of M3 surrogates of the "
-        "indicator itself, same events (spec/10 §10c.7 gate 3)",
-        "m7_seed": args.seed,
-        "markets_seed": 20261119,
-    }
-    HURDLES.write_text(
-        "# Frozen testing hurdles (spec/10 §10b.10(b), §10c.5, §10c.7), set by the M7 study.\n"
-        "# Generated by `uv run sd m7`; changed only through a new frozen version.\n"
-        + yaml.safe_dump(hurdles, sort_keys=False),
-        encoding="utf-8",
-    )
-    return _write(M7_REPORT, text)
-
-
-def _m7_pooled(args: argparse.Namespace) -> int:
-    import os
-
-    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ.setdefault(var, "1")
-    import numpy as np
-    import yaml
-
-    from second_derivative.settings import Settings
-    from second_derivative.store.schema import connect
-    from second_derivative.validation import m7_pooled_report as prep
-    from second_derivative.validation import m7_report as rep
     from second_derivative.validation import pooled_study as ps
-    from second_derivative.validation import simulation_study as sim
+    from second_derivative.validation import power_report as rep
+    from second_derivative.validation import power_study as pw
+    from second_derivative.validation.international import load_international
     from second_derivative.validation.markets import load_markets
 
+    code = git_hash()  # before the runs are saved: a new file in the checkout reads as "dirty"
     con = connect(Settings().data_dir / "second_derivative.duckdb")
-    persistence = rep.real_inputs(con).persistence
-    inputs = prep.pooled_inputs(con, load_markets())
+    common = scs.common_inputs(con)
+    real = rep.real_inputs(con, common)
+    pool_ = rep.real_pool(con, common, load_markets())
     con.close()
-    settings = ps.PooledSettings(prep.market_specs(inputs), prep.RET_CORR)
-    jobs = sim.plan_jobs(
-        sorted(persistence.values()), args.null, args.regime, M7_STRENGTHS, args.signal,
-        args.seed,
+    tests = rep.real_tests(
+        read_scorecards(SCORECARDS_CSV),
+        [read_scorecards(Path(str(SECTOR_SCORECARDS_CSV).format(batch=b))) for b in (1, 2)],
+        load_indicators(), frozenset(load_international().indicators),
     )  # fmt: skip
-    runs = ps.run_pooled(jobs, settings, args.workers)
-    rng = np.random.default_rng(args.seed + 1)
-    frame = prep.baskets_frame(runs)
-    baskets = [
-        sim.compose_baskets(frame, M7_TIERS, share, 25.0, 2000, rng) for share in M7_SIGNAL_SHARES
-    ]
-    now = datetime.now(NEW_YORK)
-    text = prep.build_report(
-        inputs, runs, len(jobs) - len(runs), baskets, M7_TIERS, settings, args.seed, now
-    )
-    runs.to_csv(POOLED_RUNS, index=False, float_format="%.6g")
-    labels = {
-        "frozen": True,
-        "decided": now.date().isoformat(),
-        "source": str(POOLED_REPORT),
-        "rule": "T_m = 10% x vol_m / vol_US (annualised, monthly log changes of monthly-average "
-        "indices, 1970-1999), rounded to the nearest 5%, at least 10% (spec/10 §10c.3)",
-        "vol_us": round(inputs.vol_us_monthly, 6),
-        "discovery": {
-            m.code: {"threshold": m.threshold, "vol": round(m.vol, 6), "from": m.first}
-            for m in inputs.markets[1:]
-        },
-        "heldout": "set from held-out data at the frozen test only",
-    }
-    MARKET_LABELS.write_text(
-        "# International Correction Risk label thresholds T_m, discovery markets\n"
-        "# (spec/10 §10c.3).\n"
-        "# Generated by `uv run sd m7-pooled`; frozen before any indicator is tested.\n"
-        + yaml.safe_dump(labels, sort_keys=False),
-        encoding="utf-8",
-    )
-    return _write(POOLED_REPORT, text)
+    s = pw.Settings()
+    jobs = pw.plan(real.spans, args.ar1, args.regime, M7_STRENGTHS, args.signal, args.seed)
+    more = pw.plan(real.spans, args.pool_ar1, args.pool_regime, M7_STRENGTHS, args.pool_signal,
+                   args.seed + 1)  # fmt: skip
+    world = ps.PooledSettings(pool_.samples(), rep.RET_CORR)
+    frames: dict[Path, pd.DataFrame] = {}
+    for path, todo, where in ((rep.RUNS, jobs, real), (rep.POOL_RUNS, more, world)):
+        frames[path] = pw.run_jobs(todo, where, s, args.workers)
+        frames[path].to_csv(path, index=False, float_format="%.6g")  # hours of work: saved first
+    runs, pool = frames[rep.RUNS], frames[rep.POOL_RUNS]
+    lines = rep.basket_lines(tests, runs, pool, args.baskets, args.seed + 2)
+    text = rep.build_report(
+        real, pool_, tests, runs, pool, (len(jobs), len(more)), lines, s, args.baskets,
+        args.seed, datetime.now(NEW_YORK), common, code,
+    )  # fmt: skip
+    return _write(rep.REPORT, text)
 
 
 def _scorecards(args: argparse.Namespace) -> int:
@@ -3100,8 +3018,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _holdout_run(args)
     if args.command == "freeze-check":
         return _freeze_check(args)
-    if args.command == "m7-pooled":
-        return _m7_pooled(args)
     if args.command == "m7":
         return _m7(args)
     return _report(args)

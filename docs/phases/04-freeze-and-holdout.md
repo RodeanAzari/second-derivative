@@ -70,13 +70,11 @@ For the owner, before the tag:
 - `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
   panel revisions force the live path, which does not read panels; none is in a score): fix
   before the freeze, or freeze them as not tested?
-- The check that one value fills at most 30% of the weeks runs over the holdout years too, so an
-  indicator without a declared resting value could cross it after 1999 and be refused at the
-  opening (highest sector share before 2000: 23%, `homebuilders__permits_off_high`). Judge it on
-  the pre-2000 weeks only?
 - Six old reports fail `sd freeze-check` because code changed since they were made:
   `baselines_v1`, `events_v1`, `m7_v1`, `m7_pooled_v1`, `sectors_v1`, `sector_scorecards_v1`
   (batch 1; decision (b) covered only v2). Rerun each, or exempt it in `holdout.NOT_CHECKED`?
+  The two `m7` ones can only be exempted: they record how the hurdles were frozen, and their code
+  was replaced by `m7_v2` (2026-12-28; it is in git at `2f4d795`).
 - Volatility holdout letter: A >= 70, B >= 50, C >= 25 from the Accuracy Score alone
   (pre-registered 2026-12-20; A/B extra conditions exist only for indicators). Amend first?
 - Sector scorecards v2 rerun (~38 h)? Five pre-1970 replication p values are wrong
