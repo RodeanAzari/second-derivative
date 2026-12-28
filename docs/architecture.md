@@ -57,7 +57,7 @@ second-derivative/             # repo name (hyphen); Python package is second_de
     sectors/                   # registry.py, baskets.py (point-in-time membership), labels.py, model.py (3-layer panel), analog.py
     backtest/                  # harness.py, labels.py, metrics.py, baselines.py, report.py
     validation/                # §10b/§10c: metrics.py, bootstrap.py, tests.py, events.py, grade.py, report.py,
-                               # montecarlo.py, surrogates.py, cv.py, score.py, simulation_study.py, compare.py, discovery.py
+                               # montecarlo.py, surrogates.py, cv.py, score.py, power_study.py, simulation_study.py, compare.py, discovery.py
     portfolio/                 # §9c: adapters/, positions.py, factor_model.py, simulate.py, margin.py, report.py
     volatility/                # §20: realised.py, models.py, forecast.py, implied.py, touch.py, evaluate.py, report.py
     web/                       # the local web app: build.py (`sd ui-data`), app.py (`sd serve`), pages.py, volatility.py, analogs.py, portfolios.py, evidence.py, charts.py (SVG), templates/, static/

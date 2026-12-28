@@ -1,17 +1,12 @@
 """International labels and the pooled-discovery M7 study (spec/10 §10c.3, §10c.5)."""
 
-from datetime import UTC, datetime
-
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
 
 from second_derivative.backtest.labels import market_label, market_threshold
 from second_derivative.errors import DataError
-from second_derivative.validation import m7_pooled_report as prep
 from second_derivative.validation import pooled_study as ps
-from second_derivative.validation import simulation_study as sim
 from second_derivative.validation.metrics import auc
 
 # --- International labels ----------------------------------------------------------------------
@@ -98,7 +93,7 @@ SPECS = (
     ps.MarketSpec("AA", 0.20, 0.15, 0, 360, True),
     ps.MarketSpec("BB", 0.17, 0.10, 180, 360, True),
 )
-SMALL = ps.PooledSettings(SPECS, 0.65, surrogates=19, boot_reps=10, true_months=600)
+SMALL = ps.PooledSettings(SPECS, 0.65, true_months=600)
 
 
 def test_world_follows_each_samples_span_and_label_rule() -> None:
@@ -107,8 +102,9 @@ def test_world_follows_each_samples_span_and_label_rule() -> None:
     assert w.masks[:240, 0].all()
     assert not w.masks[240:, 0].any()
     assert not w.masks[:180, 2].any()
-    assert w.masks[180:, 2].all()
-    assert w.masks[:, 1].all()
+    assert w.masks[180:360, 2].all()
+    assert w.masks[:360, 1].all()
+    assert not w.masks[360:].any()
     assert set(np.unique(w.labels[w.masks])) <= {0.0, 1.0}
     assert (w.feature >= 0).all()
     assert (w.feature <= 100).all()
@@ -139,70 +135,6 @@ def test_label_corr_averages_pairs_on_shared_months() -> None:
     assert ps.label_corr(y, masks) == pytest.approx(-1 / 3)
     masks[:, 2] = False
     assert ps.label_corr(y, masks) == pytest.approx(1.0)
-
-
-def test_simulate_pooled_is_seeded_and_complete() -> None:
-    a = ps.simulate_pooled("signal", 0.97, 0.8, 5, SMALL)
-    assert a == ps.simulate_pooled("signal", 0.97, 0.8, 5, SMALL)
-    assert a.ind_corr in ps.IND_CORRS
-    assert 0.5 < a.true_auc < 1.0
-    assert 0 < a.p_pooled <= 1
-    assert 0 < a.p_us <= 1
-    assert a.ci_lo < a.ci_hi
-    null = ps.simulate_pooled("regime", 0.97, 0.0, 5, SMALL)
-    assert null.true_auc == 0.5
-
-
-def test_market_specs_use_the_real_spans_and_scaled_volatility() -> None:
-    inputs = prep.PooledInputs(
-        [
-            prep.MarketInputs("US", "1970-01", 240, 0.12, 0.10, 16, 0.42),
-            prep.MarketInputs("BE", "1985-04", 177, 0.18, 0.15, 4, 0.15),
-        ],
-        0.39,
-        0.12,
-    )
-    us, be = prep.market_specs(inputs)
-    assert (us.first_month, us.last_month, us.monthly_average) == (0, 240, False)
-    assert be.first_month == 15 * 12 + 3
-    assert be.last_month == ps.MONTHS
-    assert be.vol == pytest.approx(prep.VOL_SCALE * sim.VOL * 1.5)
-    assert be.threshold == 0.15
-
-
-def test_pooled_verdict_flags_an_oversized_test() -> None:
-    rng = np.random.default_rng(3)
-    good = pd.DataFrame({"kind": ["ar1"] * 500 + ["regime"] * 500, "p_pooled": rng.random(1000)})
-    ok_basket = [sim.BasketResult(0.1, 0.05, 0.1, 0.5, 0.0)]
-    assert prep.verdict(good, ok_basket).size_ok
-    bad = good.assign(p_pooled=good.p_pooled * 0.5)  # rejects twice as often as it should
-    assert not prep.verdict(bad, ok_basket).size_ok
-    assert not prep.verdict(good, [sim.BasketResult(0.1, 0.2, 0.3, 0.5, 0.0)]).fdr_ok
-
-
-def test_small_pooled_study_holds_size_and_report_renders() -> None:
-    # A small pooled run (CI): rejections at 10% within a 1% binomial bound, and the report
-    # has every section.
-    jobs = sim.plan_jobs([0.9, 0.97], 40, 10, (0.8,), 10, seed=8)
-    runs = ps.run_pooled(jobs, SMALL, workers=2)
-    nulls = runs[runs.kind != "signal"]
-    k = int(np.sum(nulls.p_pooled <= 0.10))
-    assert k <= stats.binom.ppf(0.99, len(nulls), 0.10)
-    baskets = [
-        sim.compose_baskets(prep.baskets_frame(runs), {"A": 30}, s, 25.0, 50,
-                            np.random.default_rng(0))
-        for s in (0.0, 0.2)
-    ]  # fmt: skip
-    inputs = prep.PooledInputs(
-        [prep.MarketInputs(s.code, "1970-01", 240, 0.12, s.threshold, 10, 0.3) for s in SPECS],
-        0.39,
-        0.12,
-    )
-    text = prep.build_report(inputs, runs, len(jobs) - len(runs), baskets, {"A": 30}, SMALL,
-                             8, datetime(2026, 11, 20, tzinfo=UTC))  # fmt: skip
-    for heading in ("## Verdict", "## Real inputs", "## Test size", "## Power",
-                    "## Calendar-block bootstrap coverage", "## Baskets", "## Limits"):  # fmt: skip
-        assert heading in text
 
 
 def test_markets_react_to_last_weeks_indicator_only() -> None:

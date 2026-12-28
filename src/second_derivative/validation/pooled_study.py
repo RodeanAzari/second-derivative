@@ -1,31 +1,28 @@
-"""M7, pooled discovery (spec/10 §10c.5 and "Hurdles in Monte Carlo terms").
+"""The pooled discovery test (spec/10 §10c.5 and "Hurdles in Monte Carlo terms") and the made-up
+pools the power study checks it on (`power_study`).
 
-The tier hurdles are tested on the pooled discovery samples: US 1970-1989 plus the discovery
-markets. The pooled statistic is the event-weighted average AUC over the samples; its null comes
-from multivariate IAAFT surrogates of every sample's indicator at once (one set of phases, so
-the cross-market correlation of the indicators is kept). This module checks that test the way
-the US-only study (`simulation_study.py`) checks the single-sample one.
+The pooled statistic is the event-weighted average AUC over the samples (the US and the discovery
+markets, before 2000); its null comes from multivariate IAAFT surrogates of every sample's
+indicator at once (one set of phases, so the cross-market correlation of the indicators is kept).
 
-Each run is one indicator in one synthetic world of correlated markets on a common calendar of
-360 months (like 1970-1999), after a ten-year burn-in:
-- Markets: weekly GARCH(1,1) with Student-t(5) shocks (as in the US-only study) whose shocks
-  share a common factor (`ret_corr`), each with its own volatility; the US label uses weekly
-  closes and a 10% drop, the other markets' labels use monthly *averages* and their own
-  threshold T_m, like the OECD data.
+A made-up pool is one indicator in correlated markets on a common calendar of 600 months (like
+1950-1999), after a ten-year burn-in:
+- Markets: weekly GARCH(1,1) with Student-t(5) shocks (as in `simulation_study`) that share a
+  common factor (`ret_corr`), each with its own volatility; the US label uses weekly closes and
+  a 10% drop, the other markets' labels monthly *averages* and their own threshold T_m, like the
+  OECD data.
 - Indicators: one per market, AR(1) with the persistence of a real indicator and innovations
   correlated across markets (`ind_corr`, drawn per run from `IND_CORRS`). Regime nulls share
   one hidden chain across markets (the worst case for correlated level shifts).
-- Signals drive their own market (as in the US-only study); nulls are unrelated to every market.
-- Samples: the US for months 0-239 (1970-1989); the other markets for their real pre-2000 span.
+- Signals drive their own market; nulls are unrelated to every market.
+- Samples: each market for its real span before 2000.
 
 Weights: each sample's AUC counts in proportion to its number of events (positive label spells)
 in the sample, which is what its precision depends on. The weights depend on the labels only,
 so they are the same for the observed indicator and its surrogates.
 """
 
-from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -34,17 +31,14 @@ from numpy.typing import NDArray
 from second_derivative.backtest.labels import market_label
 from second_derivative.errors import DataError
 from second_derivative.indicators.normalize import expanding_percentile
-from second_derivative.validation import bootstrap as bs
 from second_derivative.validation import simulation_study as sim
 from second_derivative.validation.metrics import auc
-from second_derivative.validation.surrogates import iaaft, tail_p
 
 Floats = NDArray[np.float64]
 
-MONTHS = 360  # the common calendar, like 1970-1999
+MONTHS = 600  # the common calendar, 1950-1999
 BURN_MONTHS = 120
 WEEKS_PER_MONTH = 52 / 12
-US_DISCOVERY_MONTHS = 240  # 1970-1989; US 1990-1999 is replication, not pooled
 IND_CORRS = (0.3, 0.6, 0.9)  # cross-market correlation of the indicators' innovations
 
 
@@ -55,7 +49,7 @@ class MarketSpec:
     code: str
     vol: float  # annual volatility of weekly log returns in the synthetic world
     threshold: float  # label drop (US: from weekly closes; others: from monthly averages)
-    first_month: int  # first month of its discovery sample (0 = 1970-01)
+    first_month: int  # first month of its discovery sample (0 = 1950-01)
     last_month: int  # one past the last
     monthly_average: bool  # True: label on monthly averages (OECD data)
 
@@ -66,30 +60,7 @@ class PooledSettings:
 
     markets: tuple[MarketSpec, ...]
     ret_corr: float  # share of each weekly shock that is common to all markets
-    surrogates: int = 999
-    boot_reps: int = 200
-    min_block_months: float = 12.0  # the label horizon: block lengths never go below it
     true_months: int = 3600  # one long world per signal run for its true pooled AUC
-
-
-@dataclass(frozen=True)
-class PooledRun:
-    """One indicator tested on one synthetic pool."""
-
-    kind: str
-    phi: float
-    strength: float
-    seed: int
-    ind_corr: float
-    true_auc: float  # pooled AUC on a long independent world (0.5 for nulls)
-    events: int  # positive spells across the samples
-    label_corr: float  # average pairwise correlation of the labels (shared months)
-    auc_pooled: float
-    p_pooled: float
-    auc_us: float
-    p_us: float  # the US discovery sample alone, same months (for comparison)
-    ci_lo: float  # calendar-block bootstrap 95% interval of the pooled AUC
-    ci_hi: float
 
 
 def _month_ends(months: int) -> NDArray[np.int64]:
@@ -248,51 +219,3 @@ def true_pooled_auc(
     w = build_world("signal", phi, strength, ind_corr, settings, settings.true_months, rng,
                     full=True)  # fmt: skip
     return pooled_auc(w.feature, w.labels, w.masks)
-
-
-def simulate_pooled(
-    kind: str, phi: float, strength: float, seed: int, settings: PooledSettings
-) -> PooledRun:
-    """Return one run: build a pool, test its indicator on the pooled discovery samples."""
-    rng = np.random.default_rng(seed)
-    ind_corr = float(rng.choice(IND_CORRS))
-    w = build_world(kind, phi, strength, ind_corr, settings, MONTHS, rng)
-    obs = pooled_auc(w.feature, w.labels, w.masks)
-    sur = iaaft(w.feature, settings.surrogates, rng, max_iter=50)
-    null = np.array([pooled_auc(s, w.labels, w.masks) for s in sur])
-    us = w.masks[:, 0]
-    y_us, x_us = w.labels[us, 0], w.feature[us, 0]
-    if y_us.min() == y_us.max():
-        raise DataError("the US sample has one class only")
-    auc_us = auc(y_us, x_us)
-    null_us = np.array([auc(y_us, s[us, 0]) for s in sur])
-
-    def stat(idx: NDArray[np.int64]) -> float:
-        return pooled_auc(w.feature[idx], w.labels[idx], w.masks[idx])
-
-    block = bs.block_length(w.feature, settings.min_block_months)  # Politis-White, all samples
-    draws = bs.stationary_bootstrap(stat, MONTHS, block, settings.boot_reps, rng)
-    lo, hi = bs.interval(draws)
-    ta = true_pooled_auc(phi, strength, ind_corr, settings, rng) if kind == "signal" else 0.5
-    events = sum(_spells(w.labels[w.masks[:, j], j]) for j in range(w.labels.shape[1]))
-    return PooledRun(
-        kind=kind, phi=phi, strength=strength, seed=seed, ind_corr=ind_corr, true_auc=ta,
-        events=events, label_corr=label_corr(w.labels, w.masks), auc_pooled=obs,
-        p_pooled=tail_p(obs, null), auc_us=auc_us, p_us=tail_p(auc_us, null_us),
-        ci_lo=lo, ci_hi=hi,
-    )  # fmt: skip
-
-
-def _do(job_and_settings: tuple[sim.Job, PooledSettings]) -> dict[str, object] | None:
-    job, settings = job_and_settings
-    try:
-        return asdict(simulate_pooled(job.kind, job.phi, job.strength, job.seed, settings))
-    except DataError:
-        return None
-
-
-def run_pooled(jobs: Sequence[sim.Job], settings: PooledSettings, workers: int) -> pd.DataFrame:
-    """Return one row per completed run (runs with no usable sample are dropped, counted)."""
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        rows = list(pool.map(_do, [(j, settings) for j in jobs], chunksize=1))
-    return pd.DataFrame([r for r in rows if r is not None])
