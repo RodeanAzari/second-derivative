@@ -383,6 +383,9 @@ def test_the_last_explosive_price_statistic_equals_the_whole_series_one() -> Non
     np.testing.assert_allclose(sx._last_bsadf(z, 12), want, rtol=1e-9)
 
 
+REAL_DISCOVERY = pn.DISCOVERY  # read before `_years` moves it
+
+
 # --- The runner ---------------------------------------------------------------------------------
 
 TESTED = {
@@ -602,7 +605,7 @@ def _signal(m: int = 2) -> pn.Panel:
 
 @pytest.fixture
 def _real_years(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pn, "DISCOVERY", sc.DISCOVERY_YEARS)
+    monkeypatch.setattr(pn, "DISCOVERY", REAL_DISCOVERY)
     monkeypatch.setattr(pn, "TRAINING", (1970, 1999))
 
 
