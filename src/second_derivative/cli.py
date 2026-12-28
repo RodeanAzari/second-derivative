@@ -434,6 +434,7 @@ def _m7(args: argparse.Namespace) -> int:
     from second_derivative.backtest import scorecards as scs
     from second_derivative.backtest.graveyard_report import read_scorecards
     from second_derivative.indicators.registry import load_indicators
+    from second_derivative.provenance import git_hash
     from second_derivative.settings import Settings
     from second_derivative.store.schema import connect
     from second_derivative.validation import pooled_study as ps
@@ -442,6 +443,7 @@ def _m7(args: argparse.Namespace) -> int:
     from second_derivative.validation.international import load_international
     from second_derivative.validation.markets import load_markets
 
+    code = git_hash()  # before the runs are saved: a new file in the checkout reads as "dirty"
     con = connect(Settings().data_dir / "second_derivative.duckdb")
     common = scs.common_inputs(con)
     real = rep.real_inputs(con, common)
@@ -465,7 +467,7 @@ def _m7(args: argparse.Namespace) -> int:
     lines = rep.basket_lines(tests, runs, pool, args.baskets, args.seed + 2)
     text = rep.build_report(
         real, pool_, tests, runs, pool, (len(jobs), len(more)), lines, s, args.baskets,
-        args.seed, datetime.now(NEW_YORK), common,
+        args.seed, datetime.now(NEW_YORK), common, code,
     )  # fmt: skip
     return _write(rep.REPORT, text)
 

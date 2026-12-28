@@ -391,7 +391,9 @@ def test_a_small_study_runs_from_end_to_end() -> None:
     text = rep.build_report(
         REAL, real_pool, tests, runs, pool, (12, 7), lines, FAST, 200, 3,
         datetime(2026, 12, 28, tzinfo=UTC), SimpleNamespace(labels=labels),  # type: ignore[arg-type]
+        "abc123",
     )  # fmt: skip
+    assert "code `abc123`" in text
     for heading in ("## Verdict", "## False finds", "## Test size", "## Power",
                     "## Accuracy Score", "## How close", "## Limits"):  # fmt: skip
         assert heading in text
@@ -405,5 +407,7 @@ def test_the_study_never_writes_a_frozen_file() -> None:
     body = source[source.index("def _m7(") : source.index("def _scorecards(")]
     assert "config/" not in body
     assert "write_text" not in body
+    # The code version is read before the first file is saved, which would mark it "dirty".
+    assert body.index("= git_hash()") < body.index(".to_csv(")
     for path in (rep.REPORT, rep.RUNS, rep.POOL_RUNS):
         assert path.parts[0] == "reports"

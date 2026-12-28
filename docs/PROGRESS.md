@@ -69,7 +69,7 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    `spec/decisions.md` 2026-12-28) **missed its main target**: 10 to 33% of finds are false (allowed: 10%), because each of 28
    families gets its own 10%. Test size and the grade C target were met. **No regrade, and no change of hurdle or family, before
    the owner's answer.** Suggested: one family over all tests of a run (about 10 to 11%, but fewer useful ones found), and first
-   check the international pooled test, which rejects slightly too often. Either needs its own design entry, then `sd m7` on a
+   check the international pooled test: useless ones pass tier A at 1.15%, not 0.62%. Either needs its own design entry, then `sd m7` on a
    new seed (~3.5 h on 14 cores). Then the regrade; expect few grades.
 5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
