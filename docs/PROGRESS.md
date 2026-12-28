@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-27
+# Progress — updated 2026-12-28
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -37,7 +37,7 @@ margin reads and the gate report are left.
 - **Model portfolios:** first outlook logged for 2026-12-24 (entry 3).
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- The market score cache was rebuilt on 2026-12-27 (evening) for repair 5, which changed five sector YAMLs.
+- The market score cache was rebuilt on 2026-12-27 for repair 5.
 - Ingestion: daily green to 2026-12-25. Weekly red on 2026-12-19 and 26: the Labor Department refuses the state
   claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache, since rebuilt). The live
@@ -59,15 +59,18 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
-1-2. **Leave-one-out on one set of surrogates** and the **speed-up**: done.
 3. **Repair 4:** done (`spec/decisions.md` 2026-12-27, "Repair 4"). No training grade above C before the holdout, so §10b.6 gives at most half weight, and tiers C and P none.
    **Repair 5:** done (`spec/decisions.md` 2026-12-27, "Repair 5"). The 75-day industry lag stays: no live source. Five
    sector indicators declare a resting value. Coincident indicators are tested on detecting a recession (label, family and
    controls of their own); such a grade gives no weight in Recession Risk. The authors knew these recessions, so a pass is no
    independent evidence. Sector scores use a one-day lag with no live source: settle that before any is shown.
    At the regrade, say on the web evidence pages that a coincident grade means detection (the shown run still used the old label).
-4. **Start here:** rerun the power study, then regrade. The study (`validation/`: `simulation_study.py`, `pooled_study.py`, `m7_*report.py`) still has the old
-   design: move it to repair 4's first. Over 10% false finds in all: tell the owner before any regrade. Expect no graded Bottoming or Rebound indicator.
+4. **Start here: the owner decides on the family rule.** The power study on the repaired test (`reports/m7_v2.md`,
+   `spec/decisions.md` 2026-12-28) **missed its main target**: 10 to 33% of finds are false (allowed: 10%), because each of 28
+   families gets its own 10%. Test size and the grade C target were met. **No regrade, and no change of hurdle or family, before
+   the owner's answer.** Suggested: one family over all tests of a run (about 10 to 11%, but fewer useful ones found), and first
+   check the international pooled test, which rejects slightly too often. Either needs its own design entry, then `sd m7` on a
+   new seed (~3.5 h on 14 cores). Then the regrade; expect few grades.
 5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**
