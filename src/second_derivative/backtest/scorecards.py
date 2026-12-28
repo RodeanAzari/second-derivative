@@ -28,6 +28,7 @@ from second_derivative.backtest import controls as ctl
 from second_derivative.backtest.features import weekly_feature
 from second_derivative.backtest.labels import (
     bottoming_label,
+    detection_label,
     market_label,
     rebound_label,
 )
@@ -49,11 +50,13 @@ NEAR_HIGH = -0.05  # early-warning weeks: S&P 500 within 5% of its 52-week high 
 DEFAULT_FLAG_PCT = 80.0  # §10c.2
 HORIZON = {"correction_risk": 12, "bear_risk": 12, "recession_risk": 12, "bottoming": 3,
            "rebound": 12}  # fmt: skip
+DETECTION = "detection"  # the label coincident indicators are graded on, in `Common`
 NOT_INGESTED = {
     "aaii": "AAII survey not ingested: aaii.com blocks automated downloads",
 }
 MARKET_LABELS = Path("config/market_labels.yaml")
 CONTROL_SURROGATES_FROM = "A"  # tier N controls use tier A's surrogate count and hurdle
+DETECTION_CONTROL = " (detection)"
 CONTROL_STREAM = 6  # SeedSequence entropy word for the controls (M6)
 # LOEO windows: every S&P 500 episode (10%+ from the high) on record that peaks before 2000. The
 # check itself skips those that miss the tested weeks; that of 1929 recovered only in 1954.
@@ -67,8 +70,8 @@ class Common:
     S&P 500 episode windows for leave-one-episode-out."""
 
     grid: list[date]
-    labels: pd.DataFrame  # one column per score, on the grid
-    calm: pd.DataFrame  # one column per score
+    labels: pd.DataFrame  # one column per score and `DETECTION`, on the grid
+    calm: pd.DataFrame  # the same columns
     in_recession: np.ndarray
     recession_starts: np.ndarray
     windows: tuple[sc.Window, ...]
@@ -110,9 +113,12 @@ def common_inputs(
     month = idx.to_period("M").to_timestamp()
     rec = usrec.reindex(month).fillna(0.0).to_numpy() == 1.0
     starts = rec & ~np.r_[False, rec[:-1]]
+    dated = pd.Timestamp(window.label_as_of) - pd.DateOffset(months=bl.NBER_DATING_LAG_MONTHS)
+    labels[DETECTION] = detection_label(idx, usrec, dated)
     calm = pd.DataFrame(
         {"correction_risk": near, "bear_risk": near, "recession_risk": ~rec,
-         "bottoming": np.ones(len(idx), bool), "rebound": np.ones(len(idx), bool)},
+         "bottoming": np.ones(len(idx), bool), "rebound": np.ones(len(idx), bool),
+         DETECTION: np.ones(len(idx), bool)},
         index=idx,
     )  # fmt: skip
     windows = tuple(
@@ -218,11 +224,14 @@ def prepare(
     for score, sign in spec.feeds.items():
         x = tested if sign == 1 else 100.0 - tested
         coincident = spec.timing == "coincident"
+        if coincident and score != "recession_risk":
+            raise ConfigError(f"{spec.id}: only recessions have a detection label, not {score}")
+        graded_on = DETECTION if coincident else score
         samples[score] = sc.UsSample(
             dates=pd.DatetimeIndex(common.grid),
             x=x,
-            y=common.labels[score].to_numpy(dtype="float64"),
-            calm=common.calm[score].to_numpy(dtype=bool),
+            y=common.labels[graded_on].to_numpy(dtype="float64"),
+            calm=common.calm[graded_on].to_numpy(dtype=bool),
             flag=flag_from(spec, sign, f.value, f.pct),
             horizon_months=HORIZON[score],
             timing=spec.timing,
@@ -394,22 +403,38 @@ def control_jobs(
 ) -> list[Job]:
     """Return the generated controls (`backtest.controls`) as tier N jobs: the shuffled and
     lagged ones are drawn from the tested real indicators (not themselves controls). Their seeds
-    come from their own SeedSequence, so adding an indicator does not change them."""
+    come from their own SeedSequence, so adding an indicator does not change them. With a
+    coincident indicator, a second set is made on the detection label, from those indicators
+    alone and with seeds of its own (names end in `DETECTION_CONTROL`)."""
     real: dict[str, dict[str, np.ndarray]] = {}
     templates: dict[str, sc.UsSample] = {}
+    detectors: dict[str, sc.UsSample] = {}
     for ind, p in sorted(prepared.items()):
         if not isinstance(p, Prepared) or p.spec.tier == "N":
             continue
         for score, sample in p.samples.items():
             real.setdefault(score, {})[ind] = sample.x
-            templates.setdefault(score, sample)
-    build_seed, run_seed = np.random.SeedSequence([seed, CONTROL_STREAM]).spawn(2)
-    made = ctl.build(templates, real, drawdown, np.random.default_rng(build_seed))
-    seeds = run_seed.generate_state(len(made), dtype=np.uint32)
+            if sample.timing == "coincident":  # another label: never the score's template
+                detectors[ind] = sample
+            else:
+                templates.setdefault(score, sample)
+    streams = np.random.SeedSequence([seed, CONTROL_STREAM]).spawn(4)
+    made = ctl.build(templates, real, drawdown, np.random.default_rng(streams[0]))
+    seeds = list(streams[1].generate_state(len(made), dtype=np.uint32))
+    if detectors:
+        score = "recession_risk"
+        more = ctl.build(
+            {score: next(iter(detectors.values()))},
+            {score: {i: s.x for i, s in detectors.items()}},
+            drawdown,
+            np.random.default_rng(streams[2]),
+        )
+        made += [replace(c, name=c.name + DETECTION_CONTROL) for c in more]
+        seeds += list(streams[3].generate_state(len(more), dtype=np.uint32))
     own = _own_settings(settings, "N", "controls", surrogates_by_tier)
     return [
-        Job(sc.Card(c.name, c.score, "N", True, "leading", False, control=c.kind), c.sample,
-            None, common.windows, own, int(sd))
+        Job(sc.Card(c.name, c.score, "N", True, c.sample.timing, False, control=c.kind),
+            c.sample, None, common.windows, own, int(sd))
         for c, sd in zip(made, seeds, strict=True)
     ]  # fmt: skip
 

@@ -159,6 +159,26 @@ def test_each_score_is_a_family_of_its_own() -> None:
     assert frame.loc["c", "q"] == pytest.approx(0.9)
 
 
+def test_coincident_tests_are_a_family_of_their_own() -> None:
+    # Detectors pass easily; in one family they would loosen the bar of the leading tests.
+    easy = [_measured(0.0001, indicator=f"d{i}", score="recession_risk", timing="coincident",
+                      detect_delay_weeks=4.0, false_detection=0.0) for i in range(5)]  # fmt: skip
+    lead = [_measured(p, indicator=f"l{p}", score="recession_risk") for p in (0.004, 0.9)]
+    frame = sc.finish([*easy, *lead]).set_index("indicator")
+    assert frame.loc["l0.004", "q"] == pytest.approx(0.008)
+    assert frame.loc["d0", "q"] == pytest.approx(0.0001)
+
+
+def test_coincident_is_the_same_as_graded_on_detection_speed() -> None:
+    specs = load_indicators()
+    detectors = {i for i, s in specs.items() if s.timing == "coincident"}
+    assert detectors == {
+        i for i, s in specs.items() if s.primary_target.statistic == "detection_speed"
+    }
+    assert len(detectors) == 6
+    assert all(set(specs[i].feeds) == {"recession_risk"} for i in detectors)
+
+
 def _early_signal() -> sc.UsSample:
     """A feature that follows its events in 1950-1969 and 1990-1999 and is noise in between."""
     good, bad = _sample(True, 2), _sample(False, 3)
@@ -238,6 +258,23 @@ def test_detection_delay_and_false_detections() -> None:
     delay2, _ = sc.detection(s, np.ones(n, bool))
     assert delay2 == pytest.approx(np.median([4.0, 52.0]))
     assert sc.detection_quality(13.0, 0.5) == pytest.approx(0.25)
+
+
+def test_a_recession_before_the_first_reading_is_not_a_missed_one() -> None:
+    n = 120
+    in_event = np.zeros(n, bool)
+    in_event[20:40] = in_event[80:90] = True
+    starts = in_event & ~np.r_[False, in_event[:-1]]
+    flag = np.full(n, np.nan)
+    flag[50:] = 0.0
+    flag[83:95] = 1.0
+    dates = pd.date_range("1970-01-02", periods=n, freq="W-FRI")
+    s = sc.UsSample(dates, flag, np.zeros(n), np.ones(n, bool), flag, 12, "coincident",
+                    in_event, starts)  # fmt: skip
+    every = np.ones(n, bool)
+    assert sc.detection(s, every) == (3.0, 0.0)  # it was 27.5: the first one counted as 52
+    flag[78:81] = np.nan  # a gap once it has begun reading is no excuse
+    assert sc.detection(s, every)[0] == 3.0
 
 
 def test_loeo_reports_the_worst_window_and_skips_windows_outside_scope() -> None:

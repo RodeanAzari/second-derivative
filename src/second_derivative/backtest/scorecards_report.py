@@ -106,13 +106,19 @@ def build_report(
         "1950-1999; for the indicators with international versions (`config/international."
         "yaml`), Correction Risk is tested on the pooled discovery samples instead (US "
         "and the discovery markets before 2000 on their frozen T_m labels, event-weighted AUC, "
-        "multivariate surrogates). Benjamini-Hochberg within each tier and score, "
+        "multivariate surrogates). Benjamini-Hochberg within each tier and score (coincident "
+        "indicators apart), "
         f"q < {FDR_Q}, and the tier's p hurdle (A {_p(hurdle_p('A'))}, B "
         f"{_p(hurdle_p('B'))}).",
         "- **Simulated markets:** an indicator made from the same prices as the label is also "
         "tested against redrawn markets in which nothing can be forecast, and each of its p "
         "(discovery, leave-one-out) is the larger of the two. Its noise line comes "
         "from those markets too. See the section below.",
+        "- **Coincident indicators** are graded on detecting a recession, not on forecasting "
+        "one: their label is 1 in the first 26 weeks of a recession, unknown in the rest of it "
+        "and the year after, 0 otherwise, and the warning part W is their delay and false "
+        'detections. A grade says "detects a recession under way" and gives no weight in '
+        "Recession Risk (spec/decisions.md 2026-12-27).",
         "- **Replication:** none here, since every year before 2000 is in the test. Part R is 0 "
         "and no grade is above C until the holdout.",
         "- **Skill parts** on US 1970-1999 from out-of-fold CPCV probabilities (Firth logit, "
@@ -153,6 +159,8 @@ def build_report(
               "|---|---|---|---|---|---|---|"]  # fmt: skip
     for _, r in frame[frame.primary].sort_values(["grade", "indicator"]).iterrows():
         use = sc.WEIGHT_USE[r.grade] if r.status == "tested" else "not tested"
+        if r.status == "tested" and r.timing == "coincident":
+            use = "detection only, weight 0"
         lines.append(
             f"| {r.indicator} | {SCORE_NAMES[r.score]} | {r.grade if r.status == 'tested' else '-'}"
             f" | {_score(r.accuracy)} | {use} | {_row_line(r)} | {r.gates or ''} |"

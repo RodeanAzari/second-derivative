@@ -165,6 +165,31 @@ def recession_label(
     return label.mask(unknown | under_way)
 
 
+DETECTION_WEEKS = 26  # from a recession's first day: gate 5's scale (§10c.7)
+AFTER_WEEKS = 52  # after its last month: the detectors compare with a 52-week low
+
+
+def detection_label(
+    dates: pd.DatetimeIndex, usrec: pd.Series, dated_through: pd.Timestamp
+) -> pd.Series:
+    """Return what a coincident indicator is graded on (spec/decisions.md 2026-12-27): 1.0 in
+    the first `DETECTION_WEEKS` weeks from a recession's first day, even if it has ended by then;
+    NaN in the rest of it and in the `AFTER_WEEKS` weeks after its last month, and past
+    `dated_through` (see `recession_label`) unless a start is known; 0.0 otherwise. For a flag
+    without false alarms that comes on d weeks late, 2 x AUC - 1 = 1 - d / 26."""
+    starts = recession_starts(usrec)
+    months = pd.DatetimeIndex(usrec.index[usrec.to_numpy(dtype="float64") == 1.0])
+    first = np.zeros(len(dates), dtype=bool)
+    for s in starts:
+        first |= np.asarray((dates >= s) & (dates < s + pd.Timedelta(weeks=DETECTION_WEEKS)))
+    raised = np.zeros(len(dates), dtype=bool)
+    for m in months:
+        over = m + pd.DateOffset(months=1) + pd.Timedelta(weeks=AFTER_WEEKS)
+        raised |= np.asarray((dates >= m) & (dates < over))
+    label = pd.Series(first.astype("float64"), index=dates, name="detection")
+    return label.mask(~first & (raised | np.asarray(dates > dated_through)))
+
+
 def market_threshold(vol_market: float, vol_us: float) -> float:
     """Return a market's Correction Risk drop threshold T_m (spec/10 §10c.3, the §9b rule):
     10% x vol_market / vol_us rounded to the nearest 5% (halves round up), at least 10%.

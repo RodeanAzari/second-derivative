@@ -2,6 +2,7 @@
 that they are scored as their own families with tier A's hurdle, and that they never reach a
 score."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -209,6 +210,34 @@ def test_control_jobs_draw_from_real_indicators_only_and_keep_their_seeds() -> N
     assert all(j.settings.surrogates == SETTINGS.surrogates for j in jobs)
     frozen = control_jobs(base, common, np.zeros(len(DATES)), SETTINGS, 11, {"A": 123})  # type: ignore[arg-type]
     assert {j.settings.surrogates for j in frozen} == {123}  # tier A's count
+
+
+def test_detection_has_its_own_controls_and_never_lends_its_label() -> None:
+    specs = load_indicators()
+    lead, other = _template(2), _template(3)
+    begins = (other.y == 1) & ~np.r_[False, other.y[:-1] == 1]
+    det = replace(other, timing="coincident", in_event=other.y == 1, event_starts=begins)
+    common = SimpleNamespace(windows=())
+    none = np.zeros(len(DATES))
+    leading: dict[str, Prepared | str] = {
+        "curve_10y3m": Prepared(specs["curve_10y3m"], {"recession_risk": lead}, None, "once")
+    }
+    # cfnai_ma3 sorts first, so its sample used to be the one the controls were made on.
+    both = {"cfnai_ma3": Prepared(specs["cfnai_ma3"], {"recession_risk": det}, None, "once"),
+            **leading}  # fmt: skip
+    jobs = control_jobs(both, common, none, SETTINGS, 11)  # type: ignore[arg-type]
+    mine = [j for j in jobs if j.card.indicator.endswith("(detection)")]
+    rest = [j for j in jobs if j not in mine]
+    assert all(j.sample.y is lead.y and j.card.timing == "leading" for j in rest)
+    assert all(j.sample.y is det.y and j.card.timing == "coincident" for j in mine)
+    assert {j.card.control for j in mine} == {"negative", "positive"}
+    assert "placebo_lagged_24m:cfnai_ma3 (detection)" in {j.card.indicator for j in mine}
+    assert not any("curve_10y3m" in j.card.indicator for j in mine)
+    assert len({(j.card.indicator, j.card.score) for j in jobs}) == len(jobs)
+    assert len({j.seed for j in jobs}) == len(jobs)
+    alone = control_jobs(leading, common, none, SETTINGS, 11)  # type: ignore[arg-type]
+    walks = [(j.card.indicator, j.seed) for j in alone if "walk" in j.card.indicator]
+    assert walks == [(j.card.indicator, j.seed) for j in rest if "walk" in j.card.indicator]
 
 
 # --- tier N in the configuration ----------------------------------------------------------------

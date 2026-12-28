@@ -423,12 +423,13 @@ def market_aucs(pool: Pool) -> dict[str, float]:
 def detection(s: UsSample, rows: Bools) -> tuple[float, float]:
     """Coincident indicators (§10c.7 gate 5): median weeks from each event's first week to the
     flag's first week on (52 if never within a year), and the share of flag spells with no
-    event week inside them."""
+    event week inside them. Events from before the indicator's first reading do not count."""
     if s.in_event is None or s.event_starts is None:
         raise DataError("coincident scoring needs the event weeks")
     f = np.nan_to_num(s.flag) == 1
     delays: list[float] = []
-    for start in np.flatnonzero(s.event_starts & rows):
+    seen = np.maximum.accumulate(~np.isnan(s.flag))
+    for start in np.flatnonzero(s.event_starts & rows & seen):
         on = np.flatnonzero(f[start : start + 53])
         delays.append(float(on[0]) if len(on) else 52.0)
     spells, false = 0, 0
@@ -666,14 +667,16 @@ def run_card(
 
 
 def finish(cards: Sequence[Card]) -> pd.DataFrame:
-    """Return one row per test with BH q within each tier and score (on the hurdle p of every
-    tested card; negative and positive controls are separate families), the hurdle, the Accuracy
-    Score, gates and grade (§10c.7). `lookahead_risk` indicators are capped at grade B
-    (CLAUDE.md §5)."""
+    """Return one row per test with BH q within each tier, score and timing (on the hurdle p of
+    every tested card; coincident indicators are graded on another label than leading ones;
+    negative and positive controls are separate families), the hurdle, the Accuracy Score, gates
+    and grade (§10c.7). `lookahead_risk` indicators are capped at grade B (CLAUDE.md §5)."""
     rows = [asdict(c) for c in cards]
     frame = pd.DataFrame(rows)
     frame["q"] = np.nan
-    families = frame[frame.status == "tested"].groupby(["tier", "score", "control"]).groups
+    families = (
+        frame[frame.status == "tested"].groupby(["tier", "score", "timing", "control"]).groups
+    )
     for _, idx in families.items():
         frame.loc[idx, "q"] = benjamini_hochberg(frame.loc[idx, "p_hurdle"].to_numpy())
     out = []
