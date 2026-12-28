@@ -66,14 +66,16 @@ class WeeklyFeature:
     def tested(self) -> pd.Series:
         """The feature the significance tests rank: `pct`, or `resting_rank` for an indicator
         with a resting value. DataError if one value fills more than `MAX_TIED_SHARE` of the
-        weeks before 2000 (of all weeks for a series that starts later) and no resting value is
-        declared. Later weeks do not count, so that opening the holdout cannot refuse a test that
-        training accepted (owner, spec/decisions.md 2026-12-28)."""
+        weeks before 2000 and no resting value is declared. Later weeks do not count, so that
+        opening the holdout cannot refuse a test that training accepted (owner, spec/decisions.md
+        2026-12-28). An indicator with no percentile before 2000 had no training test: all its
+        weeks count, since the few before 2000 may well hold a single value."""
         if self.resting_value is not None:
             return resting_rank(self.value, self.resting_value).where(self.pct.notna())
         known = self.value.dropna()
-        before = known[known.index < pd.Timestamp(TIED_BEFORE)]
-        known = before if len(before) else known
+        early = self.pct.index < pd.Timestamp(TIED_BEFORE)
+        if self.pct[early].notna().any():
+            known = known[known.index < pd.Timestamp(TIED_BEFORE)]
         if len(known) and known.value_counts(normalize=True).iloc[0] > MAX_TIED_SHARE:
             raise DataError(
                 f"{self.value.name}: one value fills more than {MAX_TIED_SHARE:.0%} of the weeks; "
