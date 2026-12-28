@@ -34,6 +34,7 @@ margin reads and the gate report are left.
 - The full suite takes 5 to 9 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes ~3 min, over 5 while AlgoVerify runs its tests: then the Stop hook times out.
+- **Model portfolios:** first outlook logged for 2026-12-24 (entry 3).
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
 - The market score cache was rebuilt on 2026-12-27 at 19:03 for the current code; repair 4 does not touch its inputs.
@@ -45,8 +46,8 @@ margin reads and the gate report are left.
 ## Handoff
 **Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
 Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
-`spec/decisions.md` before each run. One PR per repair. **Next, in this order:**
-0. **Web app:** paused; the next work is item 3. Built: dashboard, a page per score, time machine, volatility outlook and level
+`spec/decisions.md` before each run. One PR per repair. **Next, in order:**
+0. **Web app:** paused; next is item 3. Built: dashboard, a page per score, time machine, volatility outlook and level
    calculator, analogs, model portfolios, evidence. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - **Check first:** after the Monday 2026-12-28 18:30 run, `data/logs/ui-data.log` must show no error and end
@@ -58,10 +59,10 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
-1-2. **Leave-one-out on one set of surrogates** (PR #180) and the **speed-up** (PR #182): done.
-3. **Repair 4:** done (`spec/decisions.md` 2026-12-27, last two entries). No training grade above C: A and B are earned on the holdout.
+1-2. **Leave-one-out on one set of surrogates** and the **speed-up**: done.
+3. **Repair 4:** done (`spec/decisions.md` 2026-12-27, last two entries). No training grade above C before the holdout, so §10b.6 gives at most half weight, and tiers C and P none.
    **Repair 5, start here:** the industry lag (one day only with a live same-day source). The 7 market indicators on French
-   industry data have no other live source, so by the plan's rule the 75 days stay; confirm and log it in `spec/decisions.md`.
+   data have no other live source, so by the plan's rule the 75 days stay; confirm and log it.
    Then scan the sector indicators for undeclared resting values: `build_panel` (`backtest/sector_scorecards.py`) ranks `pct`, not
    `tested`, so neither `resting_value` nor the 30% check reaches them.
    Four indicator files state a publication lag that is not the one applied (`spec/decisions.md` 2026-12-26).
@@ -69,9 +70,8 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    `uv_recession_classifier`) are to be graded
    on how fast they detect a recession (owner, 2026-12-23). Write the test and its null in `spec/decisions.md` first:
    today the hurdle p is the leading AUC (`validation/scorecard.py`, `run_card`), and `statistic: detection_speed` is not read.
-4. Rerun the power study, then regrade. The study (`validation/simulation_study.py`, `pooled_study.py`) still has the old periods
-   and one family per tier: move it to repair 4's design first. If false finds exceed 10% over all families, tell the owner
-   before any regrade. Expect no graded Bottoming or Rebound indicator.
+4. Rerun the power study, then regrade. The study (`validation/`: `simulation_study.py`, `pooled_study.py`, `m7_*report.py`) still has the old
+   design: move it to repair 4's first. Over 10% false finds in all: tell the owner before any regrade. Expect no graded Bottoming or Rebound indicator.
 5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**
