@@ -126,16 +126,17 @@ The owner wants the largest possible candidate basket, including unconventional 
 
 **a) Pre-register every candidate before it is tested.** Each YAML gets `tier`, `family`, a one-line `hypothesis` (mechanism and expected sign, or "no clear mechanism"), and fixed parameters chosen from a small menu (windows 13/26/52 weeks; thresholds = top/bottom quintile or decile by expanding percentile). Nothing is tuned after seeing results; every variant goes in the trial log.
 
-**b) Tiers are separate testing families with rising hurdles.**
+**b) Tiers are separate testing families with rising hurdles,** and within a tier each score fed is a family of its own: Benjamini-Hochberg runs per tier and score (repair 4, `spec/decisions.md` 2026-12-27). Every year before 2000 is in the discovery test, so the replication asked for below can only come from the holdout.
+
 | Tier | What | Discovery hurdle (training) | Extra requirement | Minimum grade to get weight |
 |---|---|---|---|---|
-| A | Published evidence of predictive power | FDR q < 0.10 within tier, HAC \|t\| ≥ 2.5 | — | C (half weight) |
+| A | Published evidence of predictive power | FDR q < 0.10 within tier and score, HAC \|t\| ≥ 2.5 | — | C (half weight) |
 | B | Plausible mechanism, limited evidence | q < 0.10, \|t\| ≥ 3.0 | replicate in one independent sample | C (half weight) |
 | C | Wild / no clear mechanism | q < 0.10, \|t\| ≥ 3.5 | replicate in **two** independent samples; placebo test at 1% level | B |
 | P | Pairs and combinations | q < 0.10, \|t\| ≥ 3.5, and the combination must beat each component alone (likelihood-ratio or ΔAUC test) | replicate in one independent sample | B |
 | M | Meta-indicators built from other indicators | as tier B | built only from indicators graded on training data | C |
 
-**c) Get more events without touching the frozen test.** Split the training era and add independent samples: **discovery** = US 1970–1989 plus the discovery half of the developed markets (randomly split before testing, §10c.3) and sector panels; **replication** = US 1990–1999 plus pre-1970 US history where the indicator exists (Shiller data from 1871, Baa spreads from 1919, French industries from 1926). The **frozen out-of-sample test is US 2000–2026 plus the held-out half of the markets**, still run once. Indicators with no international or pre-1970 equivalent can only replicate on sector panels or US 1990–1999.
+**c) Get more events without touching the frozen test.** **Discovery** = US 1950–1999 plus the discovery half of the developed markets before 2000 (randomly split before testing, §10c.3) and sector panels 1950–1999, all in one test. **Replication** = the **frozen out-of-sample test, US 2000–2026 plus the held-out half of the markets**, still run once. (Until 2026-12-27 discovery was 1970–1989, and the 1990s and 1950–1969 were held apart as replication: three small tests of which none had enough events.)
 
 **d) Combination rules (tier P).** Only fixed forms with no fitted weights: `ratio`, `spread`, `zproduct` (product of expanding-window z-scores), `and_quintile` (both in the risky quintile), `divergence` (13-week changes of opposite sign while one series is at a 52-week extreme), `conditional` (A's percentile counted only while B is in a stated state), `meta`. At most 3 components. Each pair needs a stated reason, or it is logged as tier C. An optional brute-force pair scan (e.g., all pairs among the top 30 training-period indicators, or tree-based interaction ranking) may run **on discovery data only** to generate hypotheses; every scanned pair counts in the trial log, and survivors still need replication and the frozen test.
 
@@ -168,9 +169,8 @@ Implementation: `src/second_derivative/indicators/combos.py` (the fixed combinat
 ### 3. Samples and validation schemes
 | Sample | Data | Use |
 |---|---|---|
-| Discovery | US 1970–1989; discovery markets; sector panels (§9b) | first significance test and tier hurdle |
-| Replication | US 1990–1999; US before 1970 where the indicator exists | replication requirement (§10b.10) |
-| Frozen holdout | US 2000–2026 **plus held-out markets** | run once per frozen version; headline out-of-sample score |
+| Discovery | US 1950–1999; discovery markets, each from its first month to 1999; sector panels 1950–1999 (§9b) | significance test and tier hurdle |
+| Frozen holdout | US 2000–2026 **plus held-out markets** | the replication (§10b.10); run once per frozen version; headline out-of-sample score |
 | Live | since launch | live score as 12-month windows close |
 
 **Held-out markets (new; changes §10b.2 and §10b.10(c)).** US 2000–2026 holds only ~11 corrections and ~5 bear markets, too few to tell a good indicator from a lucky one (10c.9). Before any testing, list the developed markets with ≥ 40 years of monthly share prices and interest rates (candidate source: OECD Main Economic Indicators on FRED, e.g. `SPASTT01xxM661N` share prices, `IRLTLT01xxM156N` 10-year yields, `IR3TIB01xxM156N` 3-month rates; verify IDs and coverage at build time) and **randomly split them** (seed recorded in `reports/`) into discovery markets and held-out markets. Held-out markets are not opened until the frozen test.
@@ -205,9 +205,9 @@ Implementation: `src/second_derivative/indicators/combos.py` (the fixed combinat
 
 **What Monte Carlo is not for:** simulating artificial price histories to "test" a real indicator. A simulated market does not contain the economic mechanism the indicator is meant to capture, so passing or failing there says nothing about real predictive power. Synthetic markets test the testing machinery (M7) and, since 2026-12-23, serve as a second null (next paragraph). Portfolio Risk uses Monte Carlo for a different job, scenario simulation (§9c).
 
-**Simulated markets as a second null** (repair 2; design in `spec/decisions.md`, 2026-12-23 and 2026-12-24). An indicator made from the same prices as its label is linked to it even when nothing can be forecast, and surrogates (M3) break that link, so their p is too small. Such an indicator must also beat markets redrawn from 1950 in blocks of whole days (21 on average), on which it and its label are recomputed. Simulated p = (1 + #{path AUC ≥ observed}) / (1 + paths); the larger of the two p-values counts for the hurdle, replication and LOEO, and the noise line comes from the paths. Beating them is necessary, never evidence of skill by itself. A run stops if the simulated p rejects at 5% in fewer than 3% or more than 7% of held-back paths. It covers market cards built from stock prices (`backtest/simulated.py`) and sector cards built from the industry files (`backtest/simulated_sectors.py`).
+**Simulated markets as a second null** (repair 2; design in `spec/decisions.md`, 2026-12-23 and 2026-12-24). An indicator made from the same prices as its label is linked to it even when nothing can be forecast, and surrogates (M3) break that link, so their p is too small. Such an indicator must also beat markets redrawn from 1950 in blocks of whole days (21 on average), on which it and its label are recomputed. Simulated p = (1 + #{path AUC ≥ observed}) / (1 + paths); the larger of the two p-values counts for the hurdle and LOEO, and the noise line comes from the paths. Beating them is necessary, never evidence of skill by itself. A run stops if the simulated p rejects at 5% in fewer than 3% or more than 7% of held-back paths. It covers market cards built from stock prices (`backtest/simulated.py`) and sector cards built from the industry files (`backtest/simulated_sectors.py`).
 
-**Hurdles in Monte Carlo terms.** The §10b.10(b) hurdles apply to M3 p-values through the one-sided normal equivalent z = Φ⁻¹(1 − p): |t| ≥ 2.5 ↔ p ≤ 0.0062; 3.0 ↔ p ≤ 0.00135; 3.5 ↔ p ≤ 0.00023. One 27-year sample rarely reaches these (10c.6), so the discovery test pools all discovery samples (US 1970–1989, discovery markets, sector panels): pooled statistic = n_eff-weighted average AUC, null from multivariate surrogates of all samples at once. Benjamini-Hochberg (Benjamini-Yekutieli for heavily overlapping variants) runs within each tier on these p-values. Newey-West, Hodrick (1992) 1B and IVX (Kostakis, Magdalinos & Stamatogiannis 2015) t-statistics are reported as secondary checks only: Newey-West over-rejects with persistent predictors and long overlapping horizons (Ang & Bekaert 2007; Stambaugh 1999 small-sample bias).
+**Hurdles in Monte Carlo terms.** The §10b.10(b) hurdles apply to M3 p-values through the one-sided normal equivalent z = Φ⁻¹(1 − p): |t| ≥ 2.5 ↔ p ≤ 0.0062; 3.0 ↔ p ≤ 0.00135; 3.5 ↔ p ≤ 0.00023. One 27-year sample rarely reaches these (10c.6), so the discovery test pools all discovery samples (US 1950–1999, discovery markets, sector panels): pooled statistic = n_eff-weighted average AUC, null from multivariate surrogates of all samples at once. Benjamini-Hochberg (Benjamini-Yekutieli for heavily overlapping variants) runs within each tier and score on these p-values. Newey-West, Hodrick (1992) 1B and IVX (Kostakis, Magdalinos & Stamatogiannis 2015) t-statistics are reported as secondary checks only: Newey-West over-rejects with persistent predictors and long overlapping horizons (Ang & Bekaert 2007; Stambaugh 1999 small-sample bias).
 
 **Comparing many indicators at once.** Claims about the best of a family use White's (2000) Reality Check or Hansen's (2005) SPA test against the best baseline; Romano-Wolf (2005) StepM identifies which indicators beat the base rate with family-wise error control; the Model Confidence Set (Hansen, Lunde & Nason 2011) gives the indicators that cannot be told apart from the best (shown as "top group" on the indicators page). All use the M1 bootstrap.
 
@@ -244,7 +244,7 @@ Noise line (95th percentile of useless indicators): 35. **Bootstrap intervals:**
 **Rules that follow (written into 10c.5 and 10c.7):**
 1. Naive and Newey-West p-values are never used for decisions.
 2. The surrogate test (M3) is the significance test; the circular-shift test (M2) is a screen.
-3. One 27-year sample rarely gives strong evidence: a useful indicator (true AUC 0.72) passes at 1% only about half the time. Tier hurdles are tested on the pooled discovery samples; replication stays separate.
+3. One 27-year sample rarely gives strong evidence: a useful indicator (true AUC 0.72) passes at 1% only about half the time. Tier hurdles are tested on the pooled discovery samples; replication stays separate (on the holdout).
 4. Skill parts use 10th percentiles; point estimates would let 7% of useless indicators reach 50.
 5. Before gates, 7.4% of useless indicators reach 25 on one sample. The training hurdle on separate data and the noise line must bring that below 1%; M7 confirms this before freezing.
 6. Power is limited: on one 27-year sample a useful indicator (true AUC 0.72) reaches an A-level score only about a third of the time, and a modest one (0.63) is missed about half the time. More independent events (held-out markets, live time) are the only real fix.
@@ -260,7 +260,7 @@ Computed per indicator × score fed, on the primary target, separately for train
 | K | Probability skill | clip(BSS₁₀ / 0.10, 0, 1) | Its probabilities beat the training base rate; full marks at +10% |
 | W | Warning quality | clip(J₁₀ / 0.40, 0, 1) on early-warning weeks | Hit rate minus false-alarm rate at the frozen threshold; full marks at 0.40 |
 | S | Stability | max(0, 2·share − 1) | share = fraction of decades and markets (each with at least one event) where AUC > 0.5; coin-flip consistency (50%) scores 0 |
-| R | Replication | share of independent samples with Monte Carlo p < 0.05, same sign | Works again on data it was not found on |
+| R | Replication | share of independent samples with Monte Carlo p < 0.05, same sign; 0 before the holdout | Works again on data it was not found on |
 
 Subscript ₁₀ = the 10th percentile of the M1 bootstrap distribution. Each skill part is scored at the pessimistic end of its range (the value it beats in 9 of 10 resamples), so a lucky streak in a small sample cannot earn a high score, and the same estimate earns more credit when it rests on more events. clip(v, 0, 1) limits v to 0–1.
 
@@ -275,8 +275,8 @@ Subscript ₁₀ = the 10th percentile of the M1 bootstrap distribution. Each sk
 | Grade | Accuracy Score | Also required |
 |---|---|---|
 | **A · Proven** | ≥ 70 | ≥ 8 independent events; tier hurdle passed; holdout Monte Carlo p < 0.01; survives LOEO |
-| **B · Supported** | ≥ 50 | ≥ 5 events; tier hurdle passed; holdout p < 0.05 (training grade: replication p < 0.05) |
-| **C · Weak** | ≥ 25 | tier hurdle passed in training |
+| **B · Supported** | ≥ 50 | ≥ 5 events; tier hurdle passed; holdout p < 0.05 |
+| **C · Weak** | ≥ 25 | tier hurdle passed in training; the highest grade before the holdout |
 | **U · Unproven** | < 25, or any gate failed | — |
 
 The weights, scaling constants and cut-offs are frozen with `frozen-v1` and change only through a new frozen version. They were checked against the calibration simulation (10c.6); rerun M7 with the real event counts and basket size before freezing, and adjust only if a random indicator reaches grade C more than 5% of the time.
@@ -305,8 +305,8 @@ The last row is a best case because markets crash together; use n_eff (10c.3). C
 ### 10. Order of work for each indicator
 1. Pre-register the YAML: sign, `primary_target`, `timing`, threshold, tier, family, hypothesis. Commit.
 2. Data audit: point-in-time check, revision gap, history ≥ `min_history_months`.
-3. Discovery test: M2 as a fast screen, then M3 on the pooled discovery samples, Benjamini-Hochberg within tier, tier hurdle.
-4. Replication: one-sided p < 0.05, same sign, in each required sample.
+3. Discovery test: M2 as a fast screen, then M3 on the pooled discovery samples, Benjamini-Hochberg within tier and score, tier hurdle.
+4. Replication: on the holdout only (step 9), one-sided p < 0.05, same sign.
 5. Robustness: LOEO, sensitivity grid on the parameter menu, sub-periods, revision bias, M4 and M5.
 6. Incremental value (for weights).
 7. Training Accuracy Score and grade → weight (§10b.6).

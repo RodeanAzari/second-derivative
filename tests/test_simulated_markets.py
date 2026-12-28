@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 from scipy.stats import mannwhitneyu
 
+from second_derivative.analog.events import declines_from_highs
 from second_derivative.backtest import features as ft
 from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest import simulated as sm
@@ -29,7 +30,7 @@ from second_derivative.errors import DataError
 from second_derivative.indicators.compute import input_refs
 from second_derivative.indicators.registry import load_indicators, series_key
 from second_derivative.indicators.schema import IndicatorSpec
-from second_derivative.store.asof import write_observations
+from second_derivative.store.asof import asof, write_observations
 from second_derivative.store.schema import connect
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.simulated_null import (
@@ -412,6 +413,15 @@ def test_labels_and_early_warning_weeks_are_the_pipelines(
         assert len(np.unique(y[~np.isnan(y)])) == 2, score
     assert not np.array_equal(got["correction_risk"], got["bear_risk"])
     np.testing.assert_array_equal(sm.path_calm(path, weeks), want.calm["correction_risk"])
+    # Repair 4: the pool's months and the episodes left out reach back to the first tested week.
+    spx = asof(its_store, "yahoo:^GSPC:close", SMALL.label_as_of)["value"]
+    spx.index = pd.DatetimeIndex(spx.index)
+    assert want.month_ends[0].year == weeks[0].year == 1950
+    peaks = [w.start + pd.Timedelta(weeks=104) for w in want.windows]
+    early = [d for d in declines_from_highs(spx, min_depth=0.10)
+             if d.recovery is not None and d.peak <= scs.WINDOW_LAST]  # fmt: skip
+    assert peaks == [d.peak for d in early]
+    assert min(peaks) < pd.Timestamp("1950-01-01")
 
 
 def test_later_prices_change_no_earlier_reading(
@@ -521,7 +531,7 @@ def test_a_card_takes_the_larger_p_everywhere() -> None:
     easy = np.linspace(0.3, 0.6, 99)  # no path comes near the signal
     missing = np.r_[easy, np.nan]  # one more path had too few events
     hard = np.linspace(0.97, 1.0, 99)  # most paths beat it
-    names = (DISCOVERY, "1990s", "pre1970", LOEO + "1973-01")
+    names = (DISCOVERY, LOEO + "1973-01")
     noise = _noise()
     plain = _run(None)
     passed = _run(SimulatedNull({**dict.fromkeys(names, easy), DISCOVERY: missing}, noise))
@@ -533,38 +543,32 @@ def test_a_card_takes_the_larger_p_everywhere() -> None:
     assert passed.sim_left_out == 1
     assert failed.p_disc_us == plain.p_disc_us
     assert failed.p_hurdle == failed.p_sim > 0.3
-    assert failed.replication == 0.0 < passed.replication
-    one = _run(SimulatedNull({**dict.fromkeys(names, easy), names[3]: hard}, noise))
+    one = _run(SimulatedNull({**dict.fromkeys(names, easy), names[1]: hard}, noise))
     assert one.rests_on_one_episode  # only the leave-one-out paths are hard
     assert one.p_hurdle == passed.p_hurdle
 
 
 def test_the_garch_p_is_shown_and_never_used() -> None:
-    names = (DISCOVERY, "1990s", "pre1970", LOEO + "1973-01")
+    names = (DISCOVERY, LOEO + "1973-01")
     low, high = np.linspace(0.3, 0.6, 99), np.linspace(0.97, 1.0, 99)
     card = _run(SimulatedNull(dict.fromkeys(names, low), _noise(), high))
     assert card.p_hurdle == card.p_sim == pytest.approx(0.01)
     assert card.p_sim_garch > 0.3
 
 
-def test_the_noise_line_scores_each_path_on_its_own_label_and_rank() -> None:
+def test_the_noise_line_scores_each_path_on_its_own_label() -> None:
     """One path whose feature follows its own label, not the real one."""
     s = _signal()
     train = np.asarray((DATES.year >= 1970) & (DATES.year <= 1999))
     roll = len(DATES) // 2
     own = NoiseDraw(1, np.roll(s.x, roll), np.roll(s.y, roll), s.calm, np.roll(s.flag, roll))
 
-    def line(draw: NoiseDraw, aucs: np.ndarray) -> float:
-        sim = SimulatedNull({"1990s": aucs, "pre1970": aucs}, (draw,))
+    def line(draw: NoiseDraw) -> float:
+        sim = SimulatedNull({}, (draw,))
         return sc.noise_line(s, train, None, FAST, np.random.default_rng(2), sim)
 
-    others = np.full(30, 0.5)
-    best = np.r_[0.5, 0.9, others]  # path 1 beats every other path
-    usual = np.r_[0.9, 0.5, others]  # path 1 is like the others: nothing replicates
-    top = line(own, best)
-    assert top > line(own, usual) + 5.0
     unrelated = NoiseDraw(1, own.x, s.y, s.calm, own.flag)
-    assert top > line(unrelated, best) + 5.0
+    assert line(own) > line(unrelated) + 5.0
 
 
 def test_run_all_hands_each_card_its_own_simulated_markets() -> None:
@@ -572,8 +576,7 @@ def test_run_all_hands_each_card_its_own_simulated_markets() -> None:
     ready = scs.Prepared(spec, dict.fromkeys(spec.feeds, _signal()), None, "once")
     common = scs.Common([], pd.DataFrame(), pd.DataFrame(), np.empty(0), np.empty(0), (), [],
                         pd.Series(dtype="float64"))  # fmt: skip
-    names = (DISCOVERY, "1990s", "pre1970")
-    null = SimulatedNull(dict.fromkeys(names, np.linspace(0.97, 1.0, 99)), _noise())
+    null = SimulatedNull({DISCOVERY: np.linspace(0.97, 1.0, 99)}, _noise())
     cards = scs.run_all({"cape": ready}, {"cape": spec}, common, FAST, 1, 1,
                         nulls={("cape", "bear_risk"): null})  # fmt: skip
     by_score = {c.score: c for c in cards}
@@ -614,7 +617,7 @@ def _study(store: duckdb.DuckDBPyConnection, real: sm.RealMarket) -> sr.Study:
     tests = (sr.SimTest("spx_drawdown", "bottoming", 1, 6, True),
              sr.SimTest("spx_drawdown", "correction_risk", -1, 6, True),
              sr.SimTest("mood_safe_haven", "correction_risk", -1, 4, True))  # fmt: skip
-    return sr.Study(real, plans, tests, weeks, {DISCOVERY: early, "1990s": ~early}, 2, 7)
+    return sr.Study(real, plans, tests, weeks, {DISCOVERY: early, "late": ~early}, 2, 7)
 
 
 def test_paths_do_not_depend_on_chunks_workers_or_saved_files(
@@ -667,35 +670,30 @@ def test_samples_are_the_scorecards_years_and_leave_whole_episodes_out() -> None
     weeks = pd.date_range("1950-01-06", "1999-12-31", freq="W-FRI")
     windows = (
         sc.Window("1973-01", pd.Timestamp("1971-01-08"), pd.Timestamp("1976-01-30")),
-        sc.Window("1961-12", pd.Timestamp("1960-01-01"), pd.Timestamp("1963-12-27")),
+        sc.Window("1929-09", pd.Timestamp("1927-09-01"), pd.Timestamp("1954-11-23")),
+        sc.Window("1937-03", pd.Timestamp("1935-03-01"), pd.Timestamp("1945-12-31")),
     )
     common = scs.Common([d.date() for d in weeks], pd.DataFrame(), pd.DataFrame(), np.empty(0),
                         np.empty(0), windows, [], pd.Series(dtype="float64"))  # fmt: skip
     got = {k: weeks[v] for k, v in sr.study_samples(common).items()}
-    assert set(got) == {DISCOVERY, "1990s", "pre1970", LOEO + "1973-01"}  # 1961 is outside
-    spans = {DISCOVERY: (1970, 1989), "1990s": (1990, 1999), "pre1970": (1950, 1969)}
-    for name, (a, b) in spans.items():
-        assert list(got[name]) == [d for d in weeks if a <= d.year <= b]
-    w = windows[0]
-    assert list(got[LOEO + "1973-01"]) == [
-        d for d in weeks if 1970 <= d.year <= 1989 and not w.start <= d <= w.end
-    ]
+    assert set(got) == {DISCOVERY, LOEO + "1973-01", LOEO + "1929-09"}  # 1937 is outside
+    assert list(got[DISCOVERY]) == list(weeks)
+    for w in windows[:2]:
+        assert list(got[LOEO + w.name]) == [d for d in weeks if not w.start <= d <= w.end]
 
 
-def test_a_path_with_two_events_counts_for_replication_only() -> None:
+def test_a_path_with_two_events_is_left_out() -> None:
     n = 400
     disc = np.arange(n) < 200
-    samples = {DISCOVERY: disc, LOEO + "a": disc & (np.arange(n) > 50), "1990s": ~disc}
+    samples = {DISCOVERY: disc, LOEO + "a": disc & (np.arange(n) > 50)}
     y = np.zeros(n)
     y[60:70] = y[120:130] = y[300:310] = 1.0
     x = np.arange(n, dtype="float64")
-    two = sr._path_aucs(x, y, samples)
-    assert np.isnan(two[:2]).all()
-    assert np.isfinite(two[2])
+    assert np.isnan(sr._path_aucs(x, y, samples)).all()
     y[160:165] = 1.0
     assert np.isfinite(sr._path_aucs(x, y, samples)).all()
     x[160:165] = np.nan  # the third event has no reading
-    assert np.isnan(sr._path_aucs(x, y, samples)[:2]).all()
+    assert np.isnan(sr._path_aucs(x, y, samples)).all()
 
 
 def test_the_runner_scores_what_the_scorecard_would(
@@ -709,7 +707,7 @@ def test_the_runner_scores_what_the_scorecard_would(
     signs = {"rebound": 1, "correction_risk": 1, "bear_risk": -1}
     tests = tuple(sr.SimTest(spec.id, s, k, 1, True) for s, k in signs.items())
     whole = np.ones(len(weeks), dtype=bool)
-    samples = {DISCOVERY: whole, "1990s": whole}
+    samples = {DISCOVERY: whole}
     study = sr.Study(real, {spec.id: plan}, tests, weeks, samples, 1, 7)
     chunk = sr.run_paths(study, "bootstrap", 0, 1)
     path = sm.draw_path(real, np.random.default_rng([7, 0, 0]))
@@ -717,6 +715,7 @@ def test_the_runner_scores_what_the_scorecard_would(
     labels = sm.path_labels(path, weeks)
     near = sm.path_calm(path, weeks)
     assert 0 < near.sum() < len(weeks)
+    compared = 0
     for t, test in enumerate(tests):
         (draw,) = chunk.noise[spec.id, test.score]
         y = labels[test.score]
@@ -726,8 +725,11 @@ def test_the_runner_scores_what_the_scorecard_would(
         np.testing.assert_array_equal(draw.y, y)
         event, calm = x[has & (y == 1)], x[has & (y == 0)]
         want = mannwhitneyu(event, calm).statistic / (len(event) * len(calm))
-        assert chunk.aucs[0, t, 1] == pytest.approx(want)
+        if np.isfinite(chunk.aucs[0, t, 0]):  # else too few events
+            compared += 1
+            assert chunk.aucs[0, t, 0] == pytest.approx(want)
         np.testing.assert_array_equal(draw.calm, whole if test.score == "rebound" else near)
+    assert compared > 0
     flag = chunk.noise[spec.id, "rebound"][0].flag  # its YAML threshold: value of 1 or more
     known = ~np.isnan(f.value) & ~np.isnan(f.pct)
     np.testing.assert_array_equal(flag[known], f.value[known] >= 1.0)
@@ -756,7 +758,7 @@ def test_only_price_based_tests_with_enough_events_are_simulated(
         "curve_10y3m": prepared("curve_10y3m", y), "vrp": "no usable data",
         "ma200": replace(control, spec=control.spec.model_copy(update={"tier": "N"})),
     }  # fmt: skip
-    # SMALL has no 1970-1989 weeks: take the whole window as discovery.
+    # Take the whole small window as discovery.
     study_samples = sr.study_samples
     sr.study_samples = lambda *_: {DISCOVERY: np.ones(n, dtype=bool)}
     try:

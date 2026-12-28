@@ -55,9 +55,9 @@ NOT_INGESTED = {
 MARKET_LABELS = Path("config/market_labels.yaml")
 CONTROL_SURROGATES_FROM = "A"  # tier N controls use tier A's surrogate count and hurdle
 CONTROL_STREAM = 6  # SeedSequence entropy word for the controls (M6)
-# LOEO windows: S&P 500 episodes (10%+ from the high) whose 104-week run-up reaches the
-# discovery sample (1970-1989) and those inside the training era.
-WINDOW_FIRST = pd.Timestamp("1966-01-01")
+# LOEO windows: every S&P 500 episode (10%+ from the high) on record that peaks before 2000. The
+# check itself skips those that miss the tested weeks; that of 1929 recovered only in 1954.
+WINDOW_FIRST = pd.Timestamp("1927-01-01")
 WINDOW_LAST = pd.Timestamp("1999-12-31")
 
 
@@ -72,7 +72,7 @@ class Common:
     in_recession: np.ndarray
     recession_starts: np.ndarray
     windows: tuple[sc.Window, ...]
-    month_ends: list[date]  # last grid date of each month 1970-1999
+    month_ends: list[date]  # last grid date of each month
     us_crs_monthly: pd.Series  # Correction Risk label on those dates
 
 
@@ -120,11 +120,7 @@ def common_inputs(
         for d in declines_from_highs(spx, min_depth=0.10)
         if d.recovery is not None and window_first <= d.peak <= window_last
     )  # fmt: skip
-    ends = [
-        d
-        for i, d in enumerate(grid)
-        if d.year >= 1970 and (i + 1 == len(grid) or grid[i + 1].month != d.month)
-    ]
+    ends = [d for i, d in enumerate(grid) if i + 1 == len(grid) or grid[i + 1].month != d.month]
     us = labels["correction_risk"].reindex(pd.DatetimeIndex(ends))
     return Common(grid, labels, calm, rec, starts, windows, ends, us)
 
@@ -175,7 +171,7 @@ def build_pool(
     cols_x, cols_y, masks, codes = (
         [us_x],
         [us_y],
-        [(ends.year <= 1989) & ~np.isnan(us_x) & ~np.isnan(us_y)],
+        [~np.isnan(us_x) & ~np.isnan(us_y)],
         ["US"],
     )
     entry = intl.indicators[us_spec.id]

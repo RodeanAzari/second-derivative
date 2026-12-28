@@ -48,7 +48,7 @@ def _row_line(r: pd.Series) -> str:
     """The test's plain sentence (§10b.7)."""
     if r.status != "tested":
         return str(r.status)
-    hurdle = "pooled" if r.pooled else "US 1970-1989"
+    hurdle = "pooled" if r.pooled else "US 1950-1999"
     return (
         f"AUC {_f(r.auc_train)} ({_f(r.auc_lo)}-{_f(r.auc_hi)}) on {int(r.n_events)} events; "
         f"discovery p {_p(r.p_hurdle)} ({hurdle}), needs {_p(hurdle_p(r.tier))}"
@@ -90,32 +90,31 @@ def build_report(
         "test (generalised Pareto "
         f"tail fit below 10 exceedances), {settings.boot_reps} block and {settings.boot_reps} "
         f"episode bootstrap draws, noise line from {settings.noise_reps} surrogates through the "
-        f"whole score ({settings.noise_rep_surrogates} surrogates for their replication test), "
-        f"M4 with {settings.alarm_reps} random alarm series",
+        f"whole score, M4 with {settings.alarm_reps} random alarm series",
         "",
         "## What this is",
         "",
         "Every pre-registered indicator (the MVP indicators of spec/08 §8.1, margin debt and "
         "wave 1 of the candidate basket, §8.4) against every score it feeds, on pre-2000 data "
-        "only (§2 rule 3), in one run so each tier's Benjamini-Hochberg family is whole; plus "
+        "only (§2 rule 3), in one run so each Benjamini-Hochberg family is whole; plus "
         "the controls. The holdout (US 2000-2026, held-out markets) is not opened.",
         "",
         "- **Feature:** the indicator's expanding percentile against its own history as known "
         "each week (§6), turned by its pre-registered sign so 100 = more risk. Weekly grid "
         "1950-1999.",
         "- **Discovery test (tier hurdle):** IAAFT surrogate p-value (M3) of the AUC on US "
-        "1970-1989; for the indicators with international versions (`config/international."
+        "1950-1999; for the indicators with international versions (`config/international."
         "yaml`), Correction Risk is tested on the pooled discovery samples instead (US "
-        "1970-1989 and the discovery markets on their frozen T_m labels, event-weighted AUC, "
-        "multivariate surrogates). Benjamini-Hochberg within each tier over every test, "
+        "and the discovery markets before 2000 on their frozen T_m labels, event-weighted AUC, "
+        "multivariate surrogates). Benjamini-Hochberg within each tier and score, "
         f"q < {FDR_Q}, and the tier's p hurdle (A {_p(hurdle_p('A'))}, B "
         f"{_p(hurdle_p('B'))}).",
         "- **Simulated markets:** an indicator made from the same prices as the label is also "
         "tested against redrawn markets in which nothing can be forecast, and each of its p "
-        "(discovery, replication, leave-one-out) is the larger of the two. Its noise line comes "
+        "(discovery, leave-one-out) is the larger of the two. Its noise line comes "
         "from those markets too. See the section below.",
-        "- **Replication:** M3 on US 1990-1999 and on US 1950-1969 where the indicator exists "
-        "(p < 0.05, AUC above 0.5).",
+        "- **Replication:** none here, since every year before 2000 is in the test. Part R is 0 "
+        "and no grade is above C until the holdout.",
         "- **Skill parts** on US 1970-1999 from out-of-fold CPCV probabilities (Firth logit, "
         "slope >= 0, §10c.2-3): AUC10, BSS10 (against the training base rate) and J10 (hit "
         "rate minus false-alarm rate of the frozen flag on early-warning weeks), each the "
@@ -161,27 +160,26 @@ def build_report(
     # Every test.
     lines += ["", "## Every test", "",
               "Raw = Accuracy Score before gates; noise = 95th percentile of the null score. "
-              "Rep = replication p (1990s; 1950-1969). Events = positive label spells, training.",
+              "Events = positive label spells, 1970-1999 (1950-1999).",
               "",
               "| Indicator | Score | Events (disc.) | AUC train (95% CI) | Disc. p US | Pooled p "
-              "| q "
-              "| Rep p 1990s | Rep p pre-1970 | AUC10 | BSS10 | J10 | S | R | LOEO worst | M4 p "
+              "| q | AUC10 | BSS10 | J10 | S | LOEO worst | M4 p "
               "| Noise | Raw | Accuracy | Grade |",
-              "|" + "---|" * 20]  # fmt: skip
+              "|" + "---|" * 17]  # fmt: skip
     for _, r in tested.iterrows():
         lo = f"{r.loeo_worst} {_p(r.loeo_worst_p)}" if r.loeo_run else "-"
         lines.append(
             f"| {r.indicator} | {r.score} | {int(r.n_events)} ({int(r.n_events_disc)}) | "
             f"{_f(r.auc_train)} ({_f(r.auc_lo)}-{_f(r.auc_hi)}) | {_p(r.p_disc_us)} | "
-            f"{_p(r.p_pooled)} | {_p(r.q)} | {_p(r.p_rep_1990s)} | {_p(r.p_rep_pre1970)} | "
+            f"{_p(r.p_pooled)} | {_p(r.q)} | "
             f"{_f(r.auc10)} | {_f(r.bss10, 3)} | {_f(r.j10)} | {_f(r.stability)} | "
-            f"{_f(r.replication)} | {lo} | {_p(r.p_m4)} | {_score(r.noise_line)} | "
+            f"{lo} | {_p(r.p_m4)} | {_score(r.noise_line)} | "
             f"{_score(r.raw)} | {_score(r.accuracy)} | {r.grade} |"
         )
     pooled = tested[tested.pooled]
     if not pooled.empty:
         lines += ["", "## Pooled discovery tests (Correction Risk)", "",
-                  "| Indicator | Pooled AUC | Pooled p | US 1970-1989 AUC | Market AUCs |",
+                  "| Indicator | Pooled AUC | Pooled p | US 1950-1999 AUC | Market AUCs |",
                   "|---|---|---|---|---|"]  # fmt: skip
         for _, r in pooled.iterrows():
             m = ", ".join(f"{k} {v:.2f}" for k, v in r.market_aucs.items())
@@ -209,8 +207,8 @@ def build_report(
         "",
         "- Training data only. These grades decide weights (§10b.6); the headline out-of-sample "
         "grades come from the frozen test in phase 4.",
-        "- Few independent events: Recession Risk has 4 recession starts in 1970-1989 and Bear "
-        "Risk a handful of bear markets, so their discovery p-values cannot reach the tier "
+        "- Few independent events: Recession Risk has 8 recession starts in 1950-1999 and Bear "
+        "Risk a handful of bear markets, so their discovery p-values can hardly reach the tier "
         "hurdles on US data alone; only Correction Risk has international labels.",
         "- The percentile history starts with the grid (1950) for indicators computed week by "
         "week, and with the data for those computed once; both use only data known each week.",

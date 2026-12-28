@@ -1,6 +1,6 @@
 """Run the sector scorecard tests on simulated markets (repair 2, spec/decisions.md 2026-12-24):
 per test, its AUC on each path and sample, and the first paths scored in full for the noise line.
-On a holdout window its scored years stand in for discovery and there is no replication sample.
+On a holdout window its scored years stand in for discovery.
 
 Path i is drawn from its own seed, so results do not depend on the number of workers.
 """
@@ -53,7 +53,7 @@ class SectorTest:
 class SectorStudy:
     """Everything a worker needs. `windows`: each sector's own real episode windows that touch
     the years `main` of the main p (discovery, or a holdout window's scored years).
-    `replication`: sample name -> years. `first_test_year`: of a holdout window, else None."""
+    `first_test_year`: of a holdout window, else None."""
 
     data: sx.SectorMarket
     sectors: tuple[SectorConfig, ...]
@@ -66,13 +66,12 @@ class SectorStudy:
     seed: int
     end: date
     main: tuple[int, int]
-    replication: Mapping[str, tuple[int, int]]
     first_test_year: int | None = None
 
     @property
     def samples(self) -> tuple[str, ...]:
         loeo = [pn.window_name(s, w) for s, ws in self.windows.items() for w in ws]
-        return (DISCOVERY, *self.replication, *loeo)
+        return (DISCOVERY, *loeo)
 
 
 @dataclass(frozen=True)
@@ -140,8 +139,7 @@ def build_study(
     }
     return SectorStudy(data, chosen, {c.id: thresholds[c.id] for c in chosen}, readings,
                        tuple(tests), dates, dict(sorted(windows.items())), settings, seed,
-                       window.grid_end, main, {} if hold else dict(pn.REDRAWN),
-                       window.first_test_year if hold else None)  # fmt: skip
+                       window.grid_end, main, window.first_test_year if hold else None)  # fmt: skip
 
 
 def path_panels(
@@ -210,9 +208,6 @@ def panel_aucs(p: pn.Panel, study: SectorStudy) -> Floats:
     names = study.samples
     out = dict.fromkeys(names, float("nan"))
     has, m = pn._has(p), range(len(p.codes))
-    for name, years in study.replication.items():
-        rows = pn._years(p.dates, *years)
-        out[name] = _mean([_cell(p, j, rows & has[:, j]) for j in m])
     disc = pn._years(p.dates, *study.main)
     cells = [_cell(p, j, disc & has[:, j]) for j in m]
     if pn.spells(p, disc) >= sc.MIN_EVENTS:
@@ -236,8 +231,7 @@ def score_draw(
         skill = pn.skill(p, settings.boot_reps, rng)
     except DataError:
         return None
-    rep = pn.replication(p, replace(settings, surrogates=settings.noise_rep_surrogates), rng)
-    return pn.ScoredDraw(path, skill, sc._stability(pn._stability_aucs(p)), rep)
+    return pn.ScoredDraw(path, skill, sc._stability(pn._stability_aucs(p)))
 
 
 def score_holdout_draw(
@@ -256,7 +250,7 @@ def score_holdout_draw(
         return None
     span = (first_test_year, int(p.dates[hold.any(axis=1)].year.max()))
     stability = sc._stability(pn._stability_aucs(p, span))
-    return pn.ScoredDraw(path, skill, stability, {DISCOVERY: found})
+    return pn.ScoredDraw(path, skill, stability, found)
 
 
 def _draw(study: SectorStudy, i: int) -> sx.SectorPath:
@@ -301,8 +295,7 @@ def study_key(study: SectorStudy) -> str:
         for k, r in study.readings.items()
     ]
     rest = (study.data, study.tests, study.dates, dict(study.windows), study.settings, study.seed,
-            study.end, dict(study.thresholds), study.main, dict(study.replication),
-            study.first_test_year)  # fmt: skip
+            study.end, dict(study.thresholds), study.main, study.first_test_year)  # fmt: skip
     return hashlib.sha256(pickle.dumps((readings, rest), protocol=5)).hexdigest()
 
 
@@ -324,7 +317,7 @@ def run_study(
     for k, t in enumerate(study.tests):
         key = (t.indicator, t.score)
         own = {pn.window_name(s, w) for s in t.sectors for w in study.windows[s]}
-        own |= {DISCOVERY, *study.replication}
+        own.add(DISCOVERY)
         mine = {name: aucs[: t.paths, k, j] for j, name in enumerate(study.samples) if name in own}
         draws = tuple(d for c in done for d in c.draws.get(key, ()))
         out[key] = pn.PanelNull(SimulatedNull(mine), draws)

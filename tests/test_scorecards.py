@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest.scorecards import (
     Job,
     Prepared,
@@ -24,6 +25,9 @@ from second_derivative.backtest.scorecards import (
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.validation import scorecard as sc
+from second_derivative.validation.international import load_international
+from second_derivative.validation.markets import load_markets
+from second_derivative.validation.metrics import auc
 from second_derivative.validation.score import hurdle_p
 
 FAST = sc.Settings(surrogates=199, boot_reps=40, noise_reps=12, noise_rep_surrogates=19,
@@ -80,7 +84,7 @@ def test_a_real_signal_scores_and_a_null_does_not() -> None:
     assert good.status == bad.status == "tested"
     assert good.auc_disc > 0.75
     assert good.p_disc_us < 0.01
-    assert good.replication == 1.0  # replicates in the 1990s and before 1970
+    assert (good.replication, good.confirm_p) == (0.0, 1.0)  # nothing is held back to replicate
     assert good.auc10 > 0.6
     assert good.bss10 > 0
     assert good.loeo_run
@@ -96,7 +100,7 @@ def test_a_real_signal_scores_and_a_null_does_not() -> None:
 def test_too_few_events_is_not_scored() -> None:
     s = _sample(True, 4)
     y = np.zeros(len(DATES))
-    y[100:110] = 1.0  # one spell, before 1970
+    y[100:110] = 1.0  # one spell
     card = sc.run_card(_card(), sc.UsSample(s.dates, s.x, y, s.calm, s.flag, 12), None,
                        WINDOWS, FAST, np.random.default_rng(0))  # fmt: skip
     assert card.status == "not enough events before 2000"
@@ -141,6 +145,53 @@ def test_bh_q_counts_every_test_in_the_tier() -> None:
     frame = sc.finish([_measured(0.001, indicator="x"), *many]).set_index("indicator")
     assert frame.loc["x", "q"] == pytest.approx(0.001 * 201)
     assert not frame.loc["x", "hurdle"]  # q 0.201 >= 0.10
+
+
+def test_each_score_is_a_family_of_its_own() -> None:
+    # Repair 4: 200 hopeless tests of one score must not sink a finding on another.
+    many = [_measured(0.5, indicator=f"n{i}") for i in range(200)]
+    mine = [_measured(p, indicator=f"r{p}", score="recession_risk") for p in (0.001, 0.004)]
+    control = _measured(0.9, indicator="c", score="recession_risk", control="negative")
+    frame = sc.finish([*many, *mine, control]).set_index("indicator")
+    assert frame.loc["r0.001", "q"] == pytest.approx(0.002)
+    assert frame.loc["r0.004", "q"] == pytest.approx(0.004)
+    assert frame.loc["r0.001", "hurdle"]
+    assert frame.loc["c", "q"] == pytest.approx(0.9)
+
+
+def _early_signal() -> sc.UsSample:
+    """A feature that follows its events in 1950-1969 and 1990-1999 and is noise in between."""
+    good, bad = _sample(True, 2), _sample(False, 3)
+    between = np.asarray((DATES.year >= 1970) & (DATES.year <= 1989))
+    x = np.where(between, bad.x, good.x)
+    return sc.UsSample(DATES, x, good.y, good.calm, (x >= 80).astype(float), 12)
+
+
+def test_the_test_covers_every_year_from_1950_to_1999() -> None:
+    s = _early_signal()
+    card = sc.run_card(_card(), s, None, WINDOWS, FAST, np.random.default_rng(1))
+    assert card.auc_disc == pytest.approx(auc(s.y, s.x))
+    assert card.p_disc_us < 0.05
+    assert card.n_events_disc > card.n_events > 0  # skill and event count stay on 1970-1999
+    assert card.loeo_worst == max(  # the 1998 decline now counts
+        ("1973-01", "1987-08", "1998-07"), key=lambda n: _p_without(s, n)
+    )
+
+
+def _p_without(s: sc.UsSample, name: str) -> float:
+    w = next(w for w in WINDOWS if w.name == name)
+    keep = ~np.asarray((w.start <= DATES) & (w.end >= DATES))
+    whole = np.ones(len(DATES), dtype=bool)
+    return sc.m3_windows(s, whole, [keep], FAST, np.random.default_rng(1))[0][1]
+
+
+def test_no_training_card_is_graded_above_c() -> None:
+    # A perfect card has nothing that replicates it before the holdout (repair 4).
+    card = _card(p_hurdle=0.0001, auc10=0.9, bss10=0.3, j10=0.6, stability=1.0, n_events=20,
+                 noise_line=10.0)  # fmt: skip
+    frame = sc.finish([card])
+    assert frame.loc[0, "accuracy"] == pytest.approx(90.0)
+    assert frame.loc[0, "grade"] == "C"
 
 
 def test_lookahead_risk_caps_at_b_and_gates_apply() -> None:
@@ -228,7 +279,7 @@ def test_pooled_p_finds_a_shared_signal() -> None:
         xs.append(_pct(state[:-2] + 0.3 * rng.normal(size=360)))
     x, y = np.column_stack(xs), np.column_stack(ys)
     masks = np.ones_like(y, dtype=bool)
-    masks[240:, 0] = False  # the US column stops in 1989
+    masks[240:, 0] = False  # a sample that stops early
     masks[:120, 3] = False  # a late starter
     pool = sc.Pool(("US", "AA", "BB", "CC"), months, x, y, masks)
     auc_p, p = sc.pooled_p(pool, masks, FAST, rng)
@@ -239,11 +290,25 @@ def test_pooled_p_finds_a_shared_signal() -> None:
     assert sc.pooled_p(null, masks, FAST, rng)[1] > 0.01
 
 
-def test_replication_counts_only_same_sign_passes() -> None:
-    share, confirm = sc._replication_share({"1990s": (0.62, 0.01), "pre1970": (0.40, 0.001)})
-    assert share == 0.5  # the pre-1970 "pass" has the wrong sign
-    assert confirm == 0.01
-    assert sc._replication_share({}) == (0.0, 1.0)
+def test_the_pool_holds_every_sample_from_1950_to_1999(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The US counts in the 1950s and 1990s, a market from its own first month (repair 4)."""
+    grid = [d.date() for d in DATES]
+    ends = [d for i, d in enumerate(grid) if i + 1 == len(grid) or grid[i + 1].month != d.month]
+    idx = pd.DatetimeIndex(ends)
+    pct = pd.Series(np.linspace(0, 100, len(ends)), index=idx)
+    late = pct.where(idx >= pd.Timestamp("1960-01-01"))
+    share = pd.Series(100.0, index=pd.date_range("1958-01-01", "2002-12-01", freq="MS"))
+    monkeypatch.setattr(scs, "weekly_feature", lambda *_: SimpleNamespace(tested=late))
+    monkeypatch.setattr(scs, "asof", lambda *_: pd.DataFrame({"value": share}))
+    common = SimpleNamespace(month_ends=ends, us_crs_monthly=pd.Series(0.0, index=idx))
+    us = load_indicators()["curve_10y3m"]
+    intl = load_international()
+    pool = scs.build_pool(None, common, us, pct, intl, load_markets())  # type: ignore[arg-type]
+    assert pool.codes[1:] == tuple(intl.indicators[us.id].markets)
+    assert pool.masks[:, 0].all()
+    assert (idx[0].year, idx[-1].year) == (1950, 1999)
+    for j in range(1, len(pool.codes)):
+        assert list(idx[pool.masks[:, j]]) == [d for d in idx if d.year >= 1960]
 
 
 def test_a_pool_makes_the_pooled_p_the_hurdle() -> None:
@@ -289,7 +354,10 @@ def test_run_all_needs_a_frozen_count_for_every_tier() -> None:
         run_all({"cape": prepared}, {"cape": spec}, common, FAST, 1, 1, {"B": 10})  # type: ignore[arg-type]
 
 
-def test_a_short_discovery_sample_skips_m2_instead_of_failing() -> None:
+def test_a_short_discovery_sample_skips_m2_instead_of_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sc, "DISCOVERY_YEARS", (1950, 1989))
     # An indicator starting in 1986 has about 200 discovery weeks: fewer than M2's two
     # 104-week minimum shifts, so M2 is not run (p_m2 n/a) and the card is still measured.
     s = _sample(True, 3)

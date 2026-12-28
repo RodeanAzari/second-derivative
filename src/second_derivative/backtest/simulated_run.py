@@ -25,7 +25,7 @@ from second_derivative.backtest.window import TRAINING, Window
 from second_derivative.errors import DataError
 from second_derivative.validation.metrics import auc
 from second_derivative.validation.pooled_study import event_count
-from second_derivative.validation.scorecard import MIN_EVENTS
+from second_derivative.validation.scorecard import DISCOVERY_YEARS, MIN_EVENTS
 from second_derivative.validation.simulated_null import (
     DISCOVERY,
     LOEO,
@@ -80,21 +80,16 @@ class Chunk:
 
 
 def study_samples(common: scs.Common, window: Window = TRAINING) -> dict[str, Bools]:
-    """Return the weeks of discovery, both replication samples, and discovery without each
-    leave-one-out window that touches it: the samples `scorecard.run_card` tests. On a holdout
-    window its scored weeks stand in for discovery and there is no replication sample, as in
-    `scorecard.holdout_card`."""
+    """Return the weeks of discovery and discovery without each leave-one-out window that
+    touches it: the samples `scorecard.run_card` tests. On a holdout window its scored weeks
+    stand in for discovery, as in `scorecard.holdout_card`."""
     d = pd.DatetimeIndex(common.grid)
     if window.frozen_fit:
         disc = np.asarray(d.year >= window.first_test_year)
-        out = {DISCOVERY: disc}
     else:
-        disc = np.asarray((d.year >= 1970) & (d.year <= 1989))
-        out = {
-            DISCOVERY: disc,
-            "1990s": np.asarray((d.year >= 1990) & (d.year <= 1999)),
-            "pre1970": np.asarray((d.year >= 1950) & (d.year <= 1969)),
-        }
+        first, last = DISCOVERY_YEARS
+        disc = np.asarray((d.year >= first) & (d.year <= last))
+    out = {DISCOVERY: disc}
     for w in common.windows:
         inside = np.asarray((d >= w.start) & (d <= w.end))
         if (inside & disc).any():
