@@ -277,6 +277,57 @@ def test_a_recession_before_the_first_reading_is_not_a_missed_one() -> None:
     assert sc.detection(s, every)[0] == 3.0
 
 
+def _recession_common() -> scs.Common:
+    """Shared inputs with six made-up recessions of 40 weeks and both recession labels."""
+    n = len(DATES)
+    rec = np.zeros(n, bool)
+    leading, detection = np.zeros(n), np.zeros(n)
+    for at in (300, 700, 1100, 1500, 1900, 2300):
+        rec[at : at + 40] = True
+        leading[at - 52 : at], leading[at : at + 40] = 1.0, np.nan
+        detection[at : at + 26], detection[at + 26 : at + 92] = 1.0, np.nan
+    every = np.ones(n, bool)
+    return scs.Common(
+        [d.date() for d in DATES],
+        pd.DataFrame({"recession_risk": leading, scs.DETECTION: detection}, index=DATES),
+        pd.DataFrame({"recession_risk": ~rec, scs.DETECTION: every}, index=DATES),
+        rec, rec & ~np.r_[False, rec[:-1]], (), [], pd.Series(dtype="float64"),
+    )  # fmt: skip
+
+
+def test_a_coincident_indicator_is_tested_on_detection_from_end_to_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A perfect detector, two weeks late, says nothing about the year before: it fails the
+    leading label and passes on detection."""
+    common = _recession_common()
+    noise = np.random.default_rng(5).normal(0, 0.1, len(DATES))
+    value = pd.Series(np.roll(common.in_recession, 2) + noise, index=DATES)
+    pct = pd.Series(_pct(value.to_numpy()), index=DATES)
+    f = SimpleNamespace(value=value, pct=pct, tested=pct, path="once")
+    monkeypatch.setattr(scs, "weekly_feature", lambda *_: f)
+    specs = load_indicators()
+    args = (load_international(), load_markets())
+    cards = {}
+    for i in ("sahm", "ebp"):  # the same readings, coincident and leading
+        spec = specs[i].model_copy(update={"feeds": {"recession_risk": 1}})
+        s = scs.prepare(None, common, spec, *args).samples["recession_risk"]  # type: ignore[arg-type]
+        label = scs.DETECTION if i == "sahm" else "recession_risk"
+        np.testing.assert_array_equal(s.y, common.labels[label])
+        np.testing.assert_array_equal(s.calm, common.calm[label])
+        card = _card(indicator=i, score="recession_risk", timing=s.timing)
+        cards[i] = sc.run_card(card, s, None, (), FAST, np.random.default_rng(6))
+    assert cards["sahm"].auc_disc > 0.9
+    assert cards["sahm"].p_hurdle <= hurdle_p("A")
+    assert cards["sahm"].detect_delay_weeks == pytest.approx(2.0)
+    assert cards["sahm"].hit_rate > 0.9
+    assert not np.isnan(cards["sahm"].noise_line)
+    assert cards["ebp"].p_hurdle > 0.2
+    wrong = specs["sahm"].model_copy(update={"feeds": {"bear_risk": 1}})
+    with pytest.raises(ConfigError, match="detection label"):
+        scs.prepare(None, common, wrong, *args)  # type: ignore[arg-type]
+
+
 def test_loeo_reports_the_worst_window_and_skips_windows_outside_scope() -> None:
     dates = pd.date_range("1970-01-02", "1999-12-31", freq="W-FRI")
     scope = np.asarray(dates.year <= 1989)

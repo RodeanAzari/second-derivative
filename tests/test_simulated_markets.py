@@ -22,7 +22,7 @@ from second_derivative.backtest import features as ft
 from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest import simulated as sm
 from second_derivative.backtest import simulated_run as sr
-from second_derivative.backtest.labels import _range_min
+from second_derivative.backtest.labels import _range_min, detection_label
 from second_derivative.backtest.scorecards_report import simulated_section
 from second_derivative.backtest.window import Window
 from second_derivative.conventions.calendar import asof_cutoff, trading_days
@@ -123,6 +123,7 @@ def made_up() -> dict[str, pd.Series]:
     out["shiller:cape"] = out["shiller:price"] * 1.3
     out["finra:margin_debt"] = pd.Series(3000.0 * _walk(m, 0.03, rng), index=months)
     out["fred:USREC"] = pd.Series(0.0, index=pd.date_range("1940-01-01", "1957-01-01", freq="MS"))
+    out["fred:USREC"].loc["1953-08-01":"1954-05-01"] = 1.0
     return out
 
 
@@ -413,6 +414,14 @@ def test_labels_and_early_warning_weeks_are_the_pipelines(
         assert len(np.unique(y[~np.isnan(y)])) == 2, score
     assert not np.array_equal(got["correction_risk"], got["bear_risk"])
     np.testing.assert_array_equal(sm.path_calm(path, weeks), want.calm["correction_risk"])
+    # Repair 5: coincident indicators get the detection label, judged on every labelled week.
+    usrec = asof(its_store, "fred:USREC", SMALL.label_as_of)["value"]
+    usrec.index = pd.DatetimeIndex(usrec.index)
+    dated = pd.Timestamp(SMALL.label_as_of) - pd.DateOffset(months=21)
+    detection = detection_label(weeks, usrec, dated)
+    np.testing.assert_array_equal(want.labels[scs.DETECTION], detection)
+    assert (detection == 1).any()
+    assert want.calm[scs.DETECTION].all()
     # Repair 4: the pool's months and the episodes left out reach back to the first tested week.
     spx = asof(its_store, "yahoo:^GSPC:close", SMALL.label_as_of)["value"]
     spx.index = pd.DatetimeIndex(spx.index)
