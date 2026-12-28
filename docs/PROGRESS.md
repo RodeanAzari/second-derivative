@@ -29,7 +29,7 @@ margin reads and the gate report are left.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
-- `main` holds test repairs 1 to 4, the month-average lag fix and the fix for revised industry data.
+- `main` holds test repairs 1 to 5, the month-average lag fix and the fix for revised industry data.
   `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
 - The full suite takes 5 to 9 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
@@ -37,7 +37,7 @@ margin reads and the gate report are left.
 - **Model portfolios:** first outlook logged for 2026-12-24 (entry 3).
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
 - Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- The market score cache was rebuilt on 2026-12-27 at 19:03 for the current code; repair 4 does not touch its inputs.
+- The market score cache was rebuilt on 2026-12-27 (evening) for repair 5, which changed five sector YAMLs.
 - Ingestion: daily green to 2026-12-25. Weekly red on 2026-12-19 and 26: the Labor Department refuses the state
   claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - **`sd vol-daily` failed on 2026-12-23 and 24** (stale score cache, since rebuilt). The live
@@ -60,17 +60,13 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 1-2. **Leave-one-out on one set of surrogates** and the **speed-up**: done.
-3. **Repair 4:** done (`spec/decisions.md` 2026-12-27, last two entries). No training grade above C before the holdout, so §10b.6 gives at most half weight, and tiers C and P none.
-   **Repair 5, start here:** the industry lag (one day only with a live same-day source). The 7 market indicators on French
-   data have no other live source, so by the plan's rule the 75 days stay; confirm and log it.
-   Then scan the sector indicators for undeclared resting values: `build_panel` (`backtest/sector_scorecards.py`) ranks `pct`, not
-   `tested`, so neither `resting_value` nor the 30% check reaches them.
-   Four indicator files state a publication lag that is not the one applied (`spec/decisions.md` 2026-12-26).
-   **Coincident indicators** (`sahm`, `cfnai_ma3`, `chauvet_piger`, `sos_indicator`, `state_labor_stress`,
-   `uv_recession_classifier`) are to be graded
-   on how fast they detect a recession (owner, 2026-12-23). Write the test and its null in `spec/decisions.md` first:
-   today the hurdle p is the leading AUC (`validation/scorecard.py`, `run_card`), and `statistic: detection_speed` is not read.
-4. Rerun the power study, then regrade. The study (`validation/`: `simulation_study.py`, `pooled_study.py`, `m7_*report.py`) still has the old
+3. **Repair 4:** done (`spec/decisions.md` 2026-12-27, "Repair 4"). No training grade above C before the holdout, so §10b.6 gives at most half weight, and tiers C and P none.
+   **Repair 5:** done (`spec/decisions.md` 2026-12-27, "Repair 5"). The 75-day industry lag stays: no live source. Five
+   sector indicators declare a resting value. Coincident indicators are tested on detecting a recession (label, family and
+   controls of their own); such a grade gives no weight in Recession Risk. The authors knew these recessions, so a pass is no
+   independent evidence. Sector scores use a one-day lag with no live source: settle that before any is shown.
+   At the regrade, say on the web evidence pages that a coincident grade means detection (the shown run still used the old label).
+4. **Start here:** rerun the power study, then regrade. The study (`validation/`: `simulation_study.py`, `pooled_study.py`, `m7_*report.py`) still has the old
    design: move it to repair 4's first. Over 10% false finds in all: tell the owner before any regrade. Expect no graded Bottoming or Rebound indicator.
 5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.

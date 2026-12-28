@@ -153,13 +153,17 @@ def path_panels(
         for c in study.sectors
     }
     feats: Feats = {}
+    ranks: dict[Key, Floats] = {}
     for i, s in sorted({(t.indicator, s) for t in tests for s in t.sectors}):
         f = sx.read_path(study.readings[i, s], p, levels[s], market, weeks)
         feats[i, s] = (pd.Series(f.value, index=dates), pd.Series(f.pct, index=dates), "path")
+        ranks[i, s] = f.tested
     out: dict[Key, pn.Panel] = {}
     for t in tests:
         spec = study.readings[t.indicator, t.sectors[0]].spec
-        panel = ss.build_panel(spec, t.score, feats, {s: inputs[s] for s in t.sectors}, dates)
+        panel = ss.build_panel(
+            spec, t.score, feats, {s: inputs[s] for s in t.sectors}, dates, ranks
+        )
         if isinstance(panel, str):
             raise DataError(f"{t.indicator} x {t.score}: {panel}")
         out[t.indicator, t.score] = panel

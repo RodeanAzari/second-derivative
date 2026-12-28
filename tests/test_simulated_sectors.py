@@ -294,6 +294,7 @@ READ = (
     ("sg__market_value_share_z10y", HEALTH, "by_period"),
     ("sg__explosive_price_test_sector_price", ENERGY, "month_in_progress"),
     ("precious_miners__miners_gold_ratio", MINERS, "gold"),
+    ("sg__sector_days_below_200_day", ENERGY, "by_period"),  # rests at 0
 )
 
 
@@ -312,10 +313,11 @@ def test_a_path_reads_as_the_pipeline_reads_that_market(
     assert np.isfinite(got.pct).sum() > 100
     np.testing.assert_allclose(got.value, want.value.to_numpy(), rtol=1e-8, atol=1e-10)
     np.testing.assert_allclose(got.pct, want.pct.to_numpy(), rtol=1e-9)
+    np.testing.assert_allclose(got.tested, want.tested.to_numpy(), rtol=1e-9)
     some = EVERY[::4]  # a study reads month ends only
-    np.testing.assert_array_equal(
-        sx.read_path(plan, p, levels[cfg.id], market, some).pct, got.pct[some]
-    )
+    few = sx.read_path(plan, p, levels[cfg.id], market, some)
+    np.testing.assert_array_equal(few.pct, got.pct[some])
+    np.testing.assert_array_equal(few.tested, got.tested[some])
 
 
 def test_later_days_change_no_earlier_reading(
@@ -392,6 +394,7 @@ TESTED = {
     ("sg__sector_drawdown_52_week_high", "sector_correction_risk"),
     ("sg__sector_drawdown_52_week_high", "sector_bottoming"),
     ("sg__relative_strength_12m", "sector_relative_risk"),
+    ("sg__sector_days_below_200_day", "sector_correction_risk"),  # rests at 0
 }
 
 
@@ -510,7 +513,8 @@ def test_only_price_based_tests_with_enough_events_are_simulated(
     tiers = {s.tier: 6 for s in specs.values()}
     got = sr.build_study(store, few, specs, CFGS, T_S, tiers, FAST, 7, SMALL)
     assert [(t.indicator, t.score) for t in got.tests] == [
-        ("sg__sector_drawdown_52_week_high", "sector_correction_risk")
+        ("sg__sector_days_below_200_day", "sector_correction_risk"),
+        ("sg__sector_drawdown_52_week_high", "sector_correction_risk"),
     ]
     assert {t.paths for t in study.tests} == {6}
 

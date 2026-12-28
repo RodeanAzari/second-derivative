@@ -58,6 +58,7 @@ phase_tags:
 - expansion
 min_history_months: 60
 max_staleness_days: 5
+resting_value: 0.0
 lookahead_risk: false
 evidence: Long spells of unusually low volatility preceded crises ("stability is destabilising").
 citation: Danielsson, Valenzuela & Zer, RFS 2018; spec/09b generic layer; market version vol_paradox

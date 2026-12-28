@@ -159,6 +159,26 @@ def test_each_score_is_a_family_of_its_own() -> None:
     assert frame.loc["c", "q"] == pytest.approx(0.9)
 
 
+def test_coincident_tests_are_a_family_of_their_own() -> None:
+    # Detectors pass easily; in one family they would loosen the bar of the leading tests.
+    easy = [_measured(0.0001, indicator=f"d{i}", score="recession_risk", timing="coincident",
+                      detect_delay_weeks=4.0, false_detection=0.0) for i in range(5)]  # fmt: skip
+    lead = [_measured(p, indicator=f"l{p}", score="recession_risk") for p in (0.004, 0.9)]
+    frame = sc.finish([*easy, *lead]).set_index("indicator")
+    assert frame.loc["l0.004", "q"] == pytest.approx(0.008)
+    assert frame.loc["d0", "q"] == pytest.approx(0.0001)
+
+
+def test_coincident_is_the_same_as_graded_on_detection_speed() -> None:
+    specs = load_indicators()
+    detectors = {i for i, s in specs.items() if s.timing == "coincident"}
+    assert detectors == {
+        i for i, s in specs.items() if s.primary_target.statistic == "detection_speed"
+    }
+    assert len(detectors) == 6
+    assert all(set(specs[i].feeds) == {"recession_risk"} for i in detectors)
+
+
 def _early_signal() -> sc.UsSample:
     """A feature that follows its events in 1950-1969 and 1990-1999 and is noise in between."""
     good, bad = _sample(True, 2), _sample(False, 3)
@@ -238,6 +258,74 @@ def test_detection_delay_and_false_detections() -> None:
     delay2, _ = sc.detection(s, np.ones(n, bool))
     assert delay2 == pytest.approx(np.median([4.0, 52.0]))
     assert sc.detection_quality(13.0, 0.5) == pytest.approx(0.25)
+
+
+def test_a_recession_before_the_first_reading_is_not_a_missed_one() -> None:
+    n = 120
+    in_event = np.zeros(n, bool)
+    in_event[20:40] = in_event[80:90] = True
+    starts = in_event & ~np.r_[False, in_event[:-1]]
+    flag = np.full(n, np.nan)
+    flag[50:] = 0.0
+    flag[83:95] = 1.0
+    dates = pd.date_range("1970-01-02", periods=n, freq="W-FRI")
+    s = sc.UsSample(dates, flag, np.zeros(n), np.ones(n, bool), flag, 12, "coincident",
+                    in_event, starts)  # fmt: skip
+    every = np.ones(n, bool)
+    assert sc.detection(s, every) == (3.0, 0.0)  # it was 27.5: the first one counted as 52
+    flag[78:81] = np.nan  # a gap once it has begun reading is no excuse
+    assert sc.detection(s, every)[0] == 3.0
+
+
+def _recession_common() -> scs.Common:
+    """Shared inputs with six made-up recessions of 40 weeks and both recession labels."""
+    n = len(DATES)
+    rec = np.zeros(n, bool)
+    leading, detection = np.zeros(n), np.zeros(n)
+    for at in (300, 700, 1100, 1500, 1900, 2300):
+        rec[at : at + 40] = True
+        leading[at - 52 : at], leading[at : at + 40] = 1.0, np.nan
+        detection[at : at + 26], detection[at + 26 : at + 92] = 1.0, np.nan
+    every = np.ones(n, bool)
+    return scs.Common(
+        [d.date() for d in DATES],
+        pd.DataFrame({"recession_risk": leading, scs.DETECTION: detection}, index=DATES),
+        pd.DataFrame({"recession_risk": ~rec, scs.DETECTION: every}, index=DATES),
+        rec, rec & ~np.r_[False, rec[:-1]], (), [], pd.Series(dtype="float64"),
+    )  # fmt: skip
+
+
+def test_a_coincident_indicator_is_tested_on_detection_from_end_to_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A perfect detector, two weeks late, says nothing about the year before: it fails the
+    leading label and passes on detection."""
+    common = _recession_common()
+    noise = np.random.default_rng(5).normal(0, 0.1, len(DATES))
+    value = pd.Series(np.roll(common.in_recession, 2) + noise, index=DATES)
+    pct = pd.Series(_pct(value.to_numpy()), index=DATES)
+    f = SimpleNamespace(value=value, pct=pct, tested=pct, path="once")
+    monkeypatch.setattr(scs, "weekly_feature", lambda *_: f)
+    specs = load_indicators()
+    args = (load_international(), load_markets())
+    cards = {}
+    for i in ("sahm", "ebp"):  # the same readings, coincident and leading
+        spec = specs[i].model_copy(update={"feeds": {"recession_risk": 1}})
+        s = scs.prepare(None, common, spec, *args).samples["recession_risk"]  # type: ignore[arg-type]
+        label = scs.DETECTION if i == "sahm" else "recession_risk"
+        np.testing.assert_array_equal(s.y, common.labels[label])
+        np.testing.assert_array_equal(s.calm, common.calm[label])
+        card = _card(indicator=i, score="recession_risk", timing=s.timing)
+        cards[i] = sc.run_card(card, s, None, (), FAST, np.random.default_rng(6))
+    assert cards["sahm"].auc_disc > 0.9
+    assert cards["sahm"].p_hurdle <= hurdle_p("A")
+    assert cards["sahm"].detect_delay_weeks == pytest.approx(2.0)
+    assert cards["sahm"].hit_rate > 0.9
+    assert not np.isnan(cards["sahm"].noise_line)
+    assert cards["ebp"].p_hurdle > 0.2
+    wrong = specs["sahm"].model_copy(update={"feeds": {"bear_risk": 1}})
+    with pytest.raises(ConfigError, match="detection label"):
+        scs.prepare(None, common, wrong, *args)  # type: ignore[arg-type]
 
 
 def test_loeo_reports_the_worst_window_and_skips_windows_outside_scope() -> None:

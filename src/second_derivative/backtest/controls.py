@@ -17,7 +17,7 @@ Controls are never inputs to a score.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -89,8 +89,7 @@ def _sample(template: sc.UsSample, x: Floats) -> sc.UsSample:
     """Return the template's outcome and weeks with feature x (an oriented percentile) and
     the default flag (x >= 80)."""
     flag = np.where(np.isnan(x), np.nan, (x >= FLAG_PCT).astype("float64"))
-    return sc.UsSample(template.dates, x, template.y, template.calm, flag,
-                       template.horizon_months)  # fmt: skip
+    return replace(template, x=x, flag=flag)
 
 
 def drawdown_from_high(closes: pd.Series, grid: pd.DatetimeIndex) -> Floats:

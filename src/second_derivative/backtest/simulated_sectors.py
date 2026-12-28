@@ -306,10 +306,11 @@ def plan_reading(
 
 @dataclass(frozen=True)
 class SectorFeature:
-    """`value` and `pct` on the weeks asked for, as `features.WeeklyFeature`'s."""
+    """`value`, `pct` and `tested` on the weeks asked for, as `features.WeeklyFeature`'s."""
 
     value: Floats
     pct: Floats
+    tested: Floats
 
 
 def _long_enough(periods: pd.DatetimeIndex, first: int, months: int) -> np.ndarray:
@@ -321,6 +322,8 @@ def read_path(
 ) -> SectorFeature:
     """Return the indicator on the path as known on the grid weeks at positions `weeks`."""
     at = r.at[weeks]
+    if r.how != "by_period" and r.spec.resting_value is not None:
+        raise DataError(f"{r.spec.id}: no rule for a resting value read {r.how}")
     if r.how == "month_in_progress":
         return _read_bsadf(r, level, market, at)
     if r.how == "gold":
@@ -334,7 +337,13 @@ def read_path(
     known = at >= 0
     value = np.where(known, v[np.clip(at, 0, None)], np.nan)
     long = _long_enough(r.periods, 0, r.spec.min_history_months)
-    return SectorFeature(value, sm._rank_at(v, at, value, known & long[np.clip(at, 0, None)]))
+    pct = sm._rank_at(v, at, value, known & long[np.clip(at, 0, None)])
+    if r.spec.resting_value is None:
+        return SectorFeature(value, pct, pct)
+    # Ranked among every week so far, as the pipeline does, not only the weeks asked for.
+    every = pd.Series(np.where(r.at >= 0, v[np.clip(r.at, 0, None)], np.nan))
+    ranked = ft.resting_rank(every, r.spec.resting_value).to_numpy()[weeks]
+    return SectorFeature(value, pct, np.where(np.isnan(pct), np.nan, ranked))
 
 
 def _read_bsadf(r: Reading, level: pd.Series, market: pd.Series, at: Ints) -> SectorFeature:
@@ -354,7 +363,7 @@ def _read_bsadf(r: Reading, level: pd.Series, market: pd.Series, at: Ints) -> Se
     c = np.searchsorted(ends, at)  # months completed before the week's own
     rows = np.flatnonzero((at >= 0) & (c >= max_n))
     if len(rows) == 0:
-        return SectorFeature(value, pct)
+        return SectorFeature(value, pct, pct)
     window = rel[ends][c[rows][:, None] + np.arange(-max_n, 0)]
     value[rows] = _last_bsadf(np.column_stack([window, rel[at[rows]]]), min_n)
     # The history starts with its first value: a finished month, or the first one so far.
@@ -366,7 +375,7 @@ def _read_bsadf(r: Reading, level: pd.Series, market: pd.Series, at: Ints) -> Se
         past = done[max_n : c[i]]
         equal = np.count_nonzero(past == value[i]) + 1
         pct[i] = 100.0 * (np.count_nonzero(past < value[i]) + 0.5 * equal) / (len(past) + 1)
-    return SectorFeature(value, pct)
+    return SectorFeature(value, pct, pct)
 
 
 def _last_bsadf(z: Floats, min_n: int) -> Floats:
@@ -419,4 +428,4 @@ def _read_gold(
         if long[at[i]]:
             equal = np.count_nonzero(v == v[-1])
             pct[i] = 100.0 * (np.count_nonzero(v < v[-1]) + 0.5 * equal) / len(v)
-    return SectorFeature(value, pct)
+    return SectorFeature(value, pct, pct)

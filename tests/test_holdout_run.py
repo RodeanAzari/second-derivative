@@ -225,3 +225,7 @@ def test_scorecards_report_lists_full_cards_controls_and_capped_tests() -> None:
     assert "Negative controls: 0.0% with holdout p < 0.05 (1 tested" in text
     assert "| `dgs10_level` | rebound | 9 |" in text  # descriptive, capped by training
     assert "- `aaii` (rebound): AAII survey not ingested" in text
+    assert hr.DETECTION_NOTE not in text
+    late = sc.finish_holdout([card("sahm", False, score="recession_risk", timing="coincident")])
+    text = hr.scorecards_report(replace(cards, frame=late), when, "snap", "cmd")
+    assert hr.DETECTION_NOTE in text

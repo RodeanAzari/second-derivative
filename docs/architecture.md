@@ -148,7 +148,7 @@ family: credit                         # testing family for FDR control
 hypothesis: "Spreads widen as lenders price rising default risk before equity peaks; CRS +."   # written BEFORE testing
 combination: null                      # for tier P: {form: ratio|spread|zproduct|and_quintile|divergence|conditional|meta, components: [...], rule: "..."}
 primary_target: {score: correction_risk, horizon_months: 12, statistic: auc}   # §10c.2: the only target the headline Accuracy Score uses
-timing: leading                        # leading | coincident (§10c.2); coincident indicators are graded on detection speed
+timing: leading                        # leading | coincident (§10c.2); coincident ones are graded on detecting a recession, not on forecasting it
 role: trigger                          # vulnerability | trigger | confirmation; default = its category's role (§7)
 ```
 

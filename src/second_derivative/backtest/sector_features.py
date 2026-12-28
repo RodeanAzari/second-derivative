@@ -200,8 +200,9 @@ def sector_feature(
         raise DataError(f"{spec.id} ({cfg.id}): no value on any grid date")
     idx = pd.DatetimeIndex(grid)
     return ft.WeeklyFeature(
-        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path
-    )
+        pd.Series(value, index=idx, name=spec.id), pd.Series(pct, index=idx, name=spec.id), path,
+        spec.resting_value,
+    )  # fmt: skip
 
 
 def _all_ids(con: duckdb.DuckDBPyConnection, spec: IndicatorSpec) -> list[str]:

@@ -11,12 +11,14 @@ from hypothesis import strategies as st
 from second_derivative.backtest.labels import (
     BEAR,
     CORRECTION,
+    detection_label,
     drawdown_label,
     forward_min_return,
     recession_label,
     recession_starts,
 )
 from second_derivative.errors import DataError
+from second_derivative.validation.metrics import auc
 from second_derivative.validation.pooled_study import event_count
 
 
@@ -169,6 +171,49 @@ def test_weeks_inside_a_recession_have_no_label_even_before_the_next_one() -> No
     assert (lab[dates >= pd.Timestamp("1982-01-01")] == 0.0).all()
     # Two events: dropping the unlabelled weeks must not join the run-ups to the two recessions.
     assert event_count(lab.to_numpy(), np.ones(len(lab), dtype=bool)) == 2
+
+
+def test_detection_label_on_the_1980s_recessions() -> None:
+    # 1980-02..07 (six months), then 1981-08.. sixteen months, as in the real record.
+    usrec = monthly("1977-01-01", [0] * 37 + [1] * 6 + [0] * 12 + [1] * 16 + [0] * 60)
+    dates = pd.date_range("1977-01-07", "1986-12-26", freq="W-FRI")
+    lab = detection_label(dates, usrec, dated_through=pd.Timestamp("1988-01-01"))
+
+    def between(a: str, b: str) -> pd.Series:
+        return lab[(dates >= pd.Timestamp(a)) & (dates < pd.Timestamp(b))]
+
+    assert (between("1977-01-01", "1980-02-01") == 0).all()
+    assert (between("1980-02-01", "1980-08-01") == 1).all()  # 182 days: all of the first one
+    assert between("1980-08-01", "1981-07-31").isna().all()  # still raised from the first
+    assert between("1981-07-31", "1981-08-01").tolist() == [0.0]  # 52 weeks are a day short
+    assert (between("1981-08-01", "1982-01-30") == 1).all()
+    assert between("1982-01-30", "1983-11-30").isna().all()  # its rest, and 52 weeks after
+    assert (between("1983-11-30", "1987-01-01") == 0).all()
+    assert (lab == 1).sum() == 2 * 26
+    assert event_count(lab.to_numpy(), np.ones(len(lab), dtype=bool)) == 2
+
+
+def test_detection_label_of_a_short_and_of_an_undated_recession() -> None:
+    usrec = monthly("2018-01-01", [0] * 26 + [1] * 2 + [0] * 40)  # 2020-03 and 04 only
+    dates = pd.date_range("2018-01-05", "2023-06-30", freq="W-FRI")
+    lab = detection_label(dates, usrec, dated_through=pd.Timestamp("2022-01-01"))
+    assert (lab == 1).sum() == 26  # as long as any other, though it lasted nine weeks
+    assert lab[dates > pd.Timestamp("2022-01-01")].isna().all()  # NBER may still date one
+    assert lab[dates == pd.Timestamp("2021-12-31")].item() == 0
+    early = detection_label(dates, usrec, dated_through=pd.Timestamp("2020-04-01"))
+    assert (early == 1).sum() == 26  # a known start needs no dating lag
+
+
+@pytest.mark.parametrize("late", [0, 4, 13, 26])
+def test_the_auc_of_a_detector_is_its_delay(late: int) -> None:
+    # The reason for 26 weeks: 2 x AUC - 1 is gate 5's delay part, 1 - delay / 26.
+    usrec = monthly("1990-01-01", [0] * 30 + [1] * 12 + [0] * 60)
+    dates = pd.date_range("1990-01-05", "1998-01-02", freq="W-FRI")
+    y = detection_label(dates, usrec, dated_through=pd.Timestamp("1999-01-01")).to_numpy()
+    flag = np.zeros(len(dates))
+    flag[np.flatnonzero(y == 1)[0] + late :][:60] = 1.0  # on for good, into the unknown weeks
+    known = ~np.isnan(y)
+    assert 2 * auc(y[known], flag[known]) - 1 == pytest.approx(1 - late / 26)
 
 
 def test_event_count_by_hand() -> None:
