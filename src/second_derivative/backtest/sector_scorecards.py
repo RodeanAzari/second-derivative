@@ -22,6 +22,7 @@ import pandas as pd
 
 from second_derivative.analog.events import declines_from_highs
 from second_derivative.backtest import controls as ctl
+from second_derivative.backtest import features as ft
 from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest.labels import bottoming_label, rebound_label
 from second_derivative.backtest.sector_features import sector_feature
@@ -194,9 +195,12 @@ def build_panel(
     feats: Mapping[tuple[str, str], tuple[pd.Series, pd.Series, str] | str],
     inputs: Mapping[str, SectorInputs],
     dates: pd.DatetimeIndex,
+    ranks: Mapping[tuple[str, str], np.ndarray] | None = None,
 ) -> pn.Panel | str:
     """Return the test's panel over the tested sectors with a sign for `score` and a feature,
-    or why there is none."""
+    or why there is none. It ranks `features.WeeklyFeature.tested`; one sector where that is
+    refused (an undeclared resting value) refuses the test. `ranks`: the same already worked out
+    (simulated markets, whose `feats` hold only some of the weeks)."""
     codes, xs, ys, calms, flags, windows = [], [], [], [], [], []
     reasons: list[str] = []
     for sector, signs in sorted(spec.sector_feeds.items()):
@@ -208,7 +212,15 @@ def build_panel(
             continue
         value, pct, _ = f
         sign = signs[score]
-        x = pct.to_numpy() if sign == 1 else 100.0 - pct.to_numpy()
+        if ranks is not None:
+            tested = ranks[spec.id, sector]
+        else:
+            try:
+                weekly = ft.WeeklyFeature(value, pct, "live", spec.resting_value)
+                tested = weekly.tested.to_numpy()
+            except DataError as exc:
+                return f"{sector}: {exc}"
+        x = tested if sign == 1 else 100.0 - tested
         codes.append(sector)
         xs.append(x)
         ys.append(inputs[sector].labels[score])

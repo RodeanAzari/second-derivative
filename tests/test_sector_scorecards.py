@@ -461,6 +461,28 @@ def test_build_panel_turns_each_sector_by_its_sign_and_skips_missing_features() 
     assert "no feature" in gone
 
 
+def test_a_sector_flag_that_is_off_earns_nothing_and_an_undeclared_one_is_refused() -> None:
+    spec = load_indicators(scopes=SECTOR)["sg__sector_days_below_200_day"]
+    assert spec.resting_value == 0.0
+    inputs = _inputs(("energy",), 12)
+    days = np.zeros(len(DATES))
+    days[100:120] = np.arange(1.0, 21.0)
+    value = pd.Series(days, index=DATES)
+    pct = pd.Series(ft._expanding_pct(value.to_numpy()), index=DATES)
+    assert pct.iloc[-1] != pct.iloc[50]  # "off" drifts as a percentile
+    feats: dict[tuple[str, str], tuple[pd.Series, pd.Series, str] | str] = {
+        (spec.id, "energy"): (value, pct, "once")
+    }
+    p = ss.build_panel(spec, "sector_correction_risk", feats, inputs, DATES)
+    assert isinstance(p, pn.Panel)
+    assert set(p.x[value.to_numpy() == 0, 0]) == {50.0}
+    assert (p.x[100:120, 0] > 50).all()
+    bare = spec.model_copy(update={"resting_value": None})
+    why = ss.build_panel(bare, "sector_correction_risk", feats, inputs, DATES)
+    assert isinstance(why, str)
+    assert "resting_value" in why
+
+
 def test_controls_cover_both_kinds_for_each_control_score() -> None:
     codes = ("a", "b", "c")
     inputs = _inputs(codes, 13)
