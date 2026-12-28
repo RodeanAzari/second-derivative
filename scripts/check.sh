@@ -17,9 +17,9 @@ SLOW=(
   tests/test_holdout_sector_scorecards.py::test_a_shared_signal_earns_a_grade_on_the_holdout_and_a_null_does_not
   tests/test_no_lookahead.py::test_asof_matches_reference
   tests/test_no_lookahead.py::test_future_data_never_changes_the_past
-  tests/test_pooled_study.py::test_small_pooled_study_holds_size_and_report_renders
   tests/test_positions_margin.py::test_cli_margin_outlook_prints_the_check_and_logs_no_account_or_ticker
   tests/test_positions_outlook.py::test_cli_outlook_prints_each_account_and_logs_no_ticker
+  tests/test_power_study.py::test_a_small_study_runs_from_end_to_end
   tests/test_scorecards.py::test_a_failing_test_does_not_discard_the_others
   tests/test_scorecards.py::test_a_pool_makes_the_pooled_p_the_hurdle
   tests/test_scorecards.py::test_a_real_signal_scores_and_a_null_does_not
@@ -39,7 +39,6 @@ SLOW=(
   tests/test_simulated_sectors.py::test_a_path_reads_as_the_pipeline_reads_that_market
   tests/test_simulated_sectors.py::test_later_days_change_no_earlier_reading
   tests/test_simulated_sectors.py::test_the_command_checks_the_paths_before_any_card_is_compared
-  tests/test_simulation_study.py::test_small_study_holds_size_coverage_and_fdr
   tests/test_validation_montecarlo.py::test_pooled_surrogate_test_holds_its_size_with_a_constant_sample
   tests/test_validation_montecarlo.py::test_positive_controls_pass_and_negative_controls_fail
   tests/test_validation_montecarlo.py::test_surrogate_test_holds_its_size_under_the_null
