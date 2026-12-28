@@ -222,7 +222,7 @@ def test_detection_has_its_own_controls_and_never_lends_its_label() -> None:
     leading: dict[str, Prepared | str] = {
         "curve_10y3m": Prepared(specs["curve_10y3m"], {"recession_risk": lead}, None, "once")
     }
-    # cfnai_ma3 sorts first, so its sample used to be the one the controls were made on.
+    # Here the coincident one sorts first; the controls must not take its label.
     both = {"cfnai_ma3": Prepared(specs["cfnai_ma3"], {"recession_risk": det}, None, "once"),
             **leading}  # fmt: skip
     jobs = control_jobs(both, common, none, SETTINGS, 11)  # type: ignore[arg-type]
@@ -235,6 +235,10 @@ def test_detection_has_its_own_controls_and_never_lends_its_label() -> None:
     assert not any("curve_10y3m" in j.card.indicator for j in mine)
     assert len({(j.card.indicator, j.card.score) for j in jobs}) == len(jobs)
     assert len({j.seed for j in jobs}) == len(jobs)
+    # Their random walks are other draws than the leading ones, not the same ones again.
+    x = {j.card.indicator: j.sample.x for j in jobs}
+    name = "placebo_random_walk_01"
+    assert not np.array_equal(x[name], x[name + " (detection)"], equal_nan=True)
     alone = control_jobs(leading, common, none, SETTINGS, 11)  # type: ignore[arg-type]
     walks = [(j.card.indicator, j.seed) for j in alone if "walk" in j.card.indicator]
     assert walks == [(j.card.indicator, j.seed) for j in rest if "walk" in j.card.indicator]

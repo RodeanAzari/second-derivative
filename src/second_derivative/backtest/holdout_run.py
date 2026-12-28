@@ -666,6 +666,12 @@ def _num_p(v: object) -> str:
     return _p(float(v))  # type: ignore[arg-type]  # a frame cell
 
 
+DETECTION_NOTE = (
+    "- Coincident indicators are graded on detecting a recession under way, not on forecasting "
+    "one: their grade gives no weight in Recession Risk (spec/decisions.md 2026-12-27)."
+)
+
+
 def scorecards_report(
     sc_: Scorecards,
     generated_at: datetime,
@@ -685,6 +691,7 @@ def scorecards_report(
     tested = f[f["status"] == "tested"]
     full = tested[tested["full"].astype(bool)]
     real_full = full[full["control"] == ""]
+    real = tested[tested["control"] == ""]
     pos = full[full["control"] == "positive"]
     neg = tested[tested["control"] == "negative"]
     neg_share = float((neg["p"] < 0.05).mean()) if len(neg) else math.nan
@@ -726,6 +733,7 @@ def scorecards_report(
         f"{len(pos)} graded.",
         f"- Negative controls: {_num(neg_share, '.1%')} with holdout p < 0.05 "
         f"({len(neg)} tested; about 5% expected).",
+        *([DETECTION_NOTE] if (real["timing"] == "coincident").any() else []),
         "",
         "## Full cards",
         "",

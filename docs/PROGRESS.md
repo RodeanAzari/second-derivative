@@ -65,6 +65,7 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    sector indicators declare a resting value. Coincident indicators are tested on detecting a recession (label, family and
    controls of their own); such a grade gives no weight in Recession Risk. The authors knew these recessions, so a pass is no
    independent evidence. Sector scores use a one-day lag with no live source: settle that before any is shown.
+   At the regrade, say on the web evidence pages that a coincident grade means detection (the shown run still used the old label).
 4. **Start here:** rerun the power study, then regrade. The study (`validation/`: `simulation_study.py`, `pooled_study.py`, `m7_*report.py`) still has the old
    design: move it to repair 4's first. Over 10% false finds in all: tell the owner before any regrade. Expect no graded Bottoming or Rebound indicator.
 5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
