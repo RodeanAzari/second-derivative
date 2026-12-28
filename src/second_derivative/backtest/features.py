@@ -44,6 +44,7 @@ _RTOL = 1e-9
 # are, `docs/phases/04-freeze-and-holdout.md` open questions).
 LATE_REVISIONS_FROM = date(2000, 1, 1)
 MAX_TIED_SHARE = 0.30  # one value in more of the weeks than this needs a declared resting value
+TIED_BEFORE = date(2000, 1, 1)  # counted on the weeks before this
 
 Path = Literal["live", "once", "replay"]
 
@@ -65,10 +66,14 @@ class WeeklyFeature:
     def tested(self) -> pd.Series:
         """The feature the significance tests rank: `pct`, or `resting_rank` for an indicator
         with a resting value. DataError if one value fills more than `MAX_TIED_SHARE` of the
-        weeks and no resting value is declared."""
+        weeks before 2000 (of all weeks for a series that starts later) and no resting value is
+        declared. Later weeks do not count, so that opening the holdout cannot refuse a test that
+        training accepted (owner, spec/decisions.md 2026-12-28)."""
         if self.resting_value is not None:
             return resting_rank(self.value, self.resting_value).where(self.pct.notna())
         known = self.value.dropna()
+        before = known[known.index < pd.Timestamp(TIED_BEFORE)]
+        known = before if len(before) else known
         if len(known) and known.value_counts(normalize=True).iloc[0] > MAX_TIED_SHARE:
             raise DataError(
                 f"{self.value.name}: one value fills more than {MAX_TIED_SHARE:.0%} of the weeks; "
