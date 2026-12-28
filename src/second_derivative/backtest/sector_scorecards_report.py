@@ -47,10 +47,9 @@ def simulated_section(tested: pd.DataFrame) -> list[str]:
             "stay linked through prices while returns cannot be forecast. Simulated p = (1 + paths "
             "with an AUC at least as high) / (1 + paths). Left out = paths with fewer than 3 "
             "discovery events. Size = share of the second half of the paths with p < 0.05 against "
-            "the first half (must be 3-7%). Hurdle, replication and leave-one-episode-out use the "
-            "larger of the surrogate and the simulated p (before 1970 the simulated one covers "
-            "1950-1969 only), and the noise line comes from simulated markets. Every other sector "
-            "indicator holds no stock price and keeps the surrogate p alone.",
+            "the first half (must be 3-7%). Hurdle and leave-one-episode-out use the larger of "
+            "the surrogate and the simulated p, and the noise line comes from simulated markets. "
+            "Every other sector indicator holds no stock price and keeps the surrogate p alone.",
             "", *simulated_table(sim, garch=False)]  # fmt: skip
 
 
@@ -87,16 +86,15 @@ def build_report(
         f"- Data snapshot (latest ingestion, UTC): {snapshot}",
         f"- Libraries: {libs}",
         f"- Monte Carlo: {_surrogate_text(settings, surrogates_by_tier)} IAAFT surrogates per "
-        f"discovery and replication test (multivariate across sectors), {settings.boot_reps} "
+        f"discovery test (multivariate across sectors), {settings.boot_reps} "
         f"block and {settings.boot_reps} episode bootstrap draws, noise line from "
-        f"{settings.noise_reps} surrogates through the whole score "
-        f"({settings.noise_rep_surrogates} for their replication tests)",
+        f"{settings.noise_reps} surrogates through the whole score",
         "",
         "## What this is",
         "",
         "Every pre-registered sector indicator (the generic layer of phase 3b step 2 and the "
         "sector-specific layer of step 3) against every sector score it feeds, on data before "
-        "2000 only (§2 rule 3), in one run so each tier's Benjamini-Hochberg family is whole; "
+        "2000 only (§2 rule 3), in one run so each Benjamini-Hochberg family is whole; "
         "plus negative and positive controls. These tests are a family of their own, apart "
         "from the market scorecards. The holdout is not opened."
         + (
@@ -125,13 +123,13 @@ def build_report(
         "Opportunity = beating the market's total return by 10+ points over 12 months, Long-run "
         "Relative Opportunity by 20+ points over 36 months (its last three years' weeks open).",
         "- **Discovery test (tier hurdle):** the event-weighted average AUC over the sectors on "
-        "1970-1989, with multivariate IAAFT surrogates of every sector's feature at once "
+        "1950-1999, with multivariate IAAFT surrogates of every sector's feature at once "
         "(cross-sector correlation kept), over the discovery weeks; one sector = the "
-        "single-sample test. Benjamini-Hochberg within each tier over every sector test, "
+        "single-sample test. Benjamini-Hochberg within each tier and score, "
         f"q < {FDR_Q}, and the tier's p hurdle (A {_p(hurdle_p('A'))}, B "
         f"{_p(hurdle_p('B'))}).",
-        "- **Replication:** the same test on 1990-1999 and on the weeks before 1970 (p < 0.05, "
-        "AUC above 0.5).",
+        "- **Replication:** none here, since every year from 1950 is in the test. Part R is 0 and "
+        "no grade is above C until the holdout.",
         "- **Skill parts:** each sector's out-of-fold CPCV skill on 1970-1999 (Firth logit, "
         "slope >= 0): AUC10, BSS10 and J10 (the frozen flag on early-warning weeks: for "
         "Correction Risk the sector within T_s / 2 of its 52-week high, every week otherwise), "
@@ -176,20 +174,19 @@ def build_report(
     )
     lines += ["## Every test", "",
               "Events = positive label spells summed over the sectors, training 1970-1999 "
-              "(discovery 1970-1989). Rep = replication AUC and p. Raw = Accuracy Score before "
+              "(discovery 1950-1999). Raw = Accuracy Score before "
               "gates; noise = 95th percentile of the null score." + loeo_note, "",
               "| Indicator | Score | Tier | Sectors | Events (disc.) | AUC disc. | p | q "
-              f"| Rep 1990s | Rep pre-1970 | AUC10 | BSS10 | J10 | S | {loeo_head} | Noise | Raw "
+              f"| AUC10 | BSS10 | J10 | S | {loeo_head} | Noise | Raw "
               "| Accuracy | Grade | Gates |",
-              "|" + "---|" * 20]  # fmt: skip
+              "|" + "---|" * 18]  # fmt: skip
     for _, r in tested.sort_values(["score", "grade", "indicator"]).iterrows():
         lo = f"{r.loeo_worst} {_p(r.loeo_worst_p)}" if r.loeo_run else "-"
         n_sec = max(len(r.market_aucs), 1)
         lines.append(
             f"| {_short(r.indicator)} | {SCORE_NAMES[r.score]} | {r.tier} | {n_sec} | "
             f"{int(r.n_events)} ({int(r.n_events_disc)}) | {_f(r.auc_disc)} | "
-            f"{_p(r.p_hurdle)} | {_p(r.q)} | {_f(r.auc_rep_1990s)} ({_p(r.p_rep_1990s)}) | "
-            f"{_f(r.auc_rep_pre1970)} ({_p(r.p_rep_pre1970)}) | {_f(r.auc10)} | "
+            f"{_p(r.p_hurdle)} | {_p(r.q)} | {_f(r.auc10)} | "
             f"{_f(r.bss10, 3)} | {_f(r.j10)} | {_f(r.stability)} | {lo} | "
             f"{_score(r.noise_line)} | {_score(r.raw)} | {_score(r.accuracy)} | {r.grade} | "
             f"{r.gates or ''} |"

@@ -254,7 +254,7 @@ def test_a_shared_signal_passes_and_a_null_does_not() -> None:
     assert good.p_hurdle == good.p_pooled
     assert good.auc_disc > 0.75
     assert good.p_hurdle < 0.01
-    assert good.replication == 1.0
+    assert (good.replication, good.confirm_p) == (0.0, 1.0)  # nothing is held back to replicate
     assert good.auc10 > 0.6
     assert good.bss10 > 0
     assert set(good.market_aucs) == {"s0", "s1", "s2", "s3"}
@@ -288,7 +288,10 @@ def test_events_are_summed_over_sectors_and_too_few_is_not_scored() -> None:
     assert two.status == "not enough events before 2000"
 
 
-def test_leave_one_episode_out_drops_a_window_from_its_own_sector_only() -> None:
+def test_leave_one_episode_out_drops_a_window_from_its_own_sector_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pn, "DISCOVERY", (1970, 1989))  # short enough for one window to carry it
     p = _panel(False, 2, 7)
     rng = np.random.default_rng(8)
     # Sector 0's feature foretells its events only inside its 1980 window.
@@ -306,7 +309,7 @@ def test_leave_one_episode_out_drops_a_window_from_its_own_sector_only() -> None
 
 def _three_windows(p: pn.Panel) -> pn.Panel:
     """Sector 0: windows A (1972-73) and B (1984-85); sector 1: window C (1976-77); window D
-    (1950s) misses discovery. Discovery positives: A 10 weeks, B 30, C 20."""
+    (1940s) misses discovery. Discovery positives: A 10 weeks, B 30, C 20."""
     y = np.zeros_like(p.y)
     for j, start, n in ((0, "1972-03-03", 10), (0, "1984-03-02", 30), (1, "1976-03-05", 20)):
         i = int(np.searchsorted(DATES, pd.Timestamp(start)))
@@ -315,7 +318,7 @@ def _three_windows(p: pn.Panel) -> pn.Panel:
     windows = ((w("A", pd.Timestamp("1972-01-01"), pd.Timestamp("1973-12-31")),
                 w("B", pd.Timestamp("1984-01-01"), pd.Timestamp("1985-12-31"))),
                (w("C", pd.Timestamp("1976-01-01"), pd.Timestamp("1977-12-31")),
-                w("D", pd.Timestamp("1955-01-01"), pd.Timestamp("1956-12-31"))))  # fmt: skip
+                w("D", pd.Timestamp("1947-01-01"), pd.Timestamp("1948-12-31"))))  # fmt: skip
     return replace(p, y=y, windows=windows)
 
 

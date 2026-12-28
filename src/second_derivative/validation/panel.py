@@ -5,11 +5,11 @@ One test = one sector indicator x one sector score it feeds, over the sectors it
 for (13 for a generic indicator, one for a sector-specific one). Each sector is a sample, as each
 market is in the market pool (`validation.scorecard`). What is measured, in the order of
 §10c.10, and how it differs from the market scorecard:
-- **Discovery (tier hurdle):** the event-weighted average AUC over the sectors on 1970-1989,
+- **Discovery (tier hurdle):** the event-weighted average AUC over the sectors on 1950-1999,
   with multivariate IAAFT surrogates of every sector's feature at once (cross-sector
   correlation kept, `scorecard.pooled_p`) over the discovery span only, on month-end weeks
   (as the market pool). With one sector this is the single-sample M3 test.
-- **Replication:** the same pooled test on 1990-1999 and on the weeks before 1970.
+- **Replication:** none before the holdout, as in the market scorecard.
 - **Skill parts:** each sector's out-of-fold CPCV skill on 1970-1999 (`scorecard.skill`),
   combined as the event-weighted mean (weight = the sector's positive spells). Each part is
   already a lower 10th percentile, so the mean of them is cautious.
@@ -23,7 +23,7 @@ market is in the market pool (`validation.scorecard`). What is measured, in the 
 """
 
 import copy
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -42,11 +42,8 @@ from second_derivative.validation.surrogates import iaaft
 Floats = NDArray[np.float64]
 Bools = NDArray[np.bool_]
 
-DISCOVERY = (1970, 1989)
+DISCOVERY = sc.DISCOVERY_YEARS
 TRAINING = (1970, 1999)
-REPLICATION = (("1990s", 1990, 1999), ("pre1970", 0, 1969))
-# The replication years that simulated markets redraw (before 1950 they hold the real data).
-REDRAWN = {"1990s": (1990, 1999), "pre1970": (1950, 1969)}
 DECADES = tuple(range(1930, 2000, 10))
 
 
@@ -138,19 +135,6 @@ def _monthly_pool(p: Panel, masks: Bools) -> sc.Pool:
 
 def _rows(p: Panel, first: int, last: int) -> Bools:
     return np.asarray(_years(p.dates, first, last)[:, None] & _has(p), dtype=bool)
-
-
-def replication(
-    p: Panel, settings: sc.Settings, rng: np.random.Generator
-) -> dict[str, tuple[float, float]]:
-    """Return {sample: (AUC, p)} for each replication span where a sector has both classes."""
-    out: dict[str, tuple[float, float]] = {}
-    for name, first, last in REPLICATION:
-        try:
-            out[name] = pooled_m3(p, _rows(p, first, last), settings, rng)
-        except DataError:
-            continue
-    return out
 
 
 def _wmean(values: Sequence[float], weights: Sequence[float]) -> float:
@@ -321,15 +305,13 @@ def _noise_panels(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> 
 def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> float:
     """Return the 95th percentile of the raw Accuracy Score of multivariate IAAFT surrogates of
     the panel's features run through the same score (§10c.7 gate 3)."""
-    rep_settings = replace(settings, surrogates=settings.noise_rep_surrogates)
     scores: list[float] = []
     for pk in _noise_panels(p, settings, rng):
         try:
             sk = skill(pk, settings.boot_reps, rng)
         except DataError:
             continue
-        rep, _ = sc._replication_share(replication(pk, rep_settings, rng))
-        scores.append(sc.raw_score(sk, sc._stability(_stability_aucs(pk)), rep))
+        scores.append(sc.raw_score(sk, sc._stability(_stability_aucs(pk)), 0.0))
     if not scores:
         raise DataError("no noise draw could be scored")
     return float(np.percentile(scores, 95))
@@ -338,13 +320,13 @@ def noise_line(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> flo
 @dataclass(frozen=True)
 class ScoredDraw:
     """One simulated market scored as a real panel, for the noise line: its skill, stability
-    and {replication sample: (AUC, surrogate p)} (on a holdout window the one sample is
-    `DISC`, its scored years). `path` is its position in the AUC arrays."""
+    and, on a holdout window, the (AUC, surrogate p) of its scored years. `path` is its position
+    in the AUC arrays."""
 
     path: int
     skill: sc.Skill
     stability: float
-    replication: dict[str, tuple[float, float]]
+    replication: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -360,32 +342,9 @@ def month_end_auc(p: Panel, masks: Bools) -> float:
     return pooled_auc(p.x, p.y, masks & _has(p) & month_ends(p.dates)[:, None])
 
 
-def _simulated_replication(
-    p: Panel, rep: Mapping[str, tuple[float, float]], sim: SimulatedNull
-) -> dict[str, tuple[float, float]]:
-    """Return `rep` with each p the larger of itself and the simulated one, over the years the
-    paths redraw (before 1950 every path holds the real data). Years that cannot be scored give
-    p = 1: nothing there confirms the result."""
-    out: dict[str, tuple[float, float]] = {}
-    for name, (a, pv) in rep.items():
-        try:
-            p_sim = sim.p(name, month_end_auc(p, _rows(p, *REDRAWN[name])))
-        except DataError:
-            p_sim = 1.0
-        out[name] = (a, max(pv, p_sim))
-    return out
-
-
 def simulated_noise_line(sim: PanelNull) -> float:
-    """Return the 95th percentile of the raw Accuracy Score of the simulated markets, each
-    one's replication p the larger of its surrogate p and its rank among the other paths."""
-    scores = []
-    for d in sim.draws:
-        rep = {}
-        for name, (a, pv) in d.replication.items():
-            known = not np.isnan(sim.aucs.aucs[name][d.path])
-            rep[name] = (a, max(pv, sim.aucs.p_of_path(name, d.path)) if known else 1.0)
-        scores.append(sc.raw_score(d.skill, d.stability, sc._replication_share(rep)[0]))
+    """Return the 95th percentile of the raw Accuracy Score of the simulated markets."""
+    scores = [sc.raw_score(d.skill, d.stability, 0.0) for d in sim.draws]
     if not scores:
         raise DataError("no noise draw could be scored")
     return float(np.percentile(scores, 95))
@@ -424,15 +383,6 @@ def run_panel_card(
         card.sim_left_out = len(null.aucs[DISC]) - card.sim_paths
         card.sim_size = null.size()
         card.p_hurdle = max(card.p_disc_us, card.p_sim)
-    # Replication.
-    rep = replication(p, settings, rng)
-    if sim is not None:
-        rep = _simulated_replication(p, rep, sim.aucs)
-    if "1990s" in rep:
-        card.auc_rep_1990s, card.p_rep_1990s = rep["1990s"]
-    if "pre1970" in rep:
-        card.auc_rep_pre1970, card.p_rep_pre1970 = rep["pre1970"]
-    card.replication, card.confirm_p = sc._replication_share(rep)
     # Skill on the training weeks.
     sk = skill(p, settings.boot_reps, rng)
     card.auc10, card.bss10, card.j10 = sk.auc10, sk.bss10, sk.j10
@@ -491,7 +441,9 @@ def simulated_holdout_noise_line(sim: PanelNull) -> float:
     for d in sim.draws:
         if np.isnan(sim.aucs.aucs[DISC][d.path]):
             continue
-        a, pv = d.replication[DISC]
+        if d.replication is None:
+            raise DataError("a holdout draw needs the p of its scored years")
+        a, pv = d.replication
         r = sc._holdout_replication(a, max(pv, sim.aucs.p_of_path(DISC, d.path)))
         scores.append(sc.raw_score(d.skill, d.stability, r))
     if not scores:

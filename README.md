@@ -152,9 +152,9 @@ flowchart LR
    fixed before any test. The value is a percentile against the indicator's own past.
 4. **Combine into scores.** Indicators are averaged within a category first, then the categories
    are weighted, so no single indicator dominates.
-5. **Validate.** Each indicator is tested against surrogate data, corrected for multiple testing,
-   checked for replication, and graded A, B, C or U (unproven). Every scorecard run includes
-   negative and positive controls.
+5. **Validate.** Each indicator is tested against surrogate data, corrected for multiple testing
+   and graded A, B, C or U (unproven); a grade above C has to be earned on the held-out years.
+   Every scorecard run includes negative and positive controls.
 
 ### Rules the code is held to
 

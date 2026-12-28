@@ -254,7 +254,7 @@ def test_a_noise_path_is_scored_as_the_holdout_card_scores(study: sr.SectorStudy
     assert d.path == 1
     assert d.skill == pn.skill(p, FAST.boot_reps, rng, 1953)
     few = replace(FAST, surrogates=FAST.noise_rep_surrogates)
-    assert d.replication == {DISCOVERY: pn.pooled_m3(p, pn._holdout_cells(p, 1953), few, rng)}
+    assert d.replication == pn.pooled_m3(p, pn._holdout_cells(p, 1953), few, rng)
     last = int(p.dates[pn._holdout_cells(p, 1953).any(axis=1)].year.max())
     assert d.stability == sc._stability(pn._stability_aucs(p, (1953, last)))
 
@@ -327,7 +327,7 @@ def _signal(m: int = 2) -> pn.Panel:
 
 def _null(**other: np.ndarray) -> pn.PanelNull:
     names = {"main": DISCOVERY, "s0": "loeo:s0 2008-01", "s1": "loeo:s1 2008-01"}
-    draws = tuple(pn.ScoredDraw(i, SKILL, 0.5, {DISCOVERY: (0.6, 0.01)}) for i in range(3))
+    draws = tuple(pn.ScoredDraw(i, SKILL, 0.5, (0.6, 0.01)) for i in range(3))
     return pn.PanelNull(SimulatedNull({v: other.get(k, EASY) for k, v in names.items()}), draws)
 
 
@@ -381,7 +381,7 @@ def test_a_descriptive_card_shows_its_simulated_p_only() -> None:
 def test_the_noise_line_ranks_each_path_among_the_others() -> None:
     def line(first: float, surrogate_p: float = 0.01) -> float:
         aucs = np.r_[first, np.full(40, 0.5)]
-        draw = pn.ScoredDraw(0, SKILL, 0.5, {DISCOVERY: (0.7, surrogate_p)})
+        draw = pn.ScoredDraw(0, SKILL, 0.5, (0.7, surrogate_p))
         null = SimulatedNull({DISCOVERY: aucs})
         return pn.simulated_holdout_noise_line(pn.PanelNull(null, (draw,)))
 

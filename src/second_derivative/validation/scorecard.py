@@ -3,22 +3,23 @@ tested on pre-2000 data only.
 
 Pure computation on arrays prepared by `backtest/scorecards.py`. What is measured, in the order
 of §10c.10:
-- **Discovery test** (the tier hurdle): IAAFT surrogate test (M3) of the AUC on US 1970-1989,
+- **Discovery test** (the tier hurdle): IAAFT surrogate test (M3) of the AUC on US 1950-1999,
   or, for indicators with international versions (`config/international.yaml`), on the pooled
-  discovery samples (US 1970-1989 and the discovery markets, event-weighted AUC, multivariate
-  surrogates). The circular-shift screen (M2) is shown beside it.
+  discovery samples (the US and the discovery markets before 2000, event-weighted AUC,
+  multivariate surrogates). The circular-shift screen (M2) is shown beside it.
 - **Simulated markets** (repair 2, spec/decisions.md 2026-12-23): where the indicator is made
-  from the same prices as the label, each Monte Carlo p (discovery, replication, leave-one-out)
-  is the larger of the surrogate p and the counted p against redrawn markets with nothing to
+  from the same prices as the label, each Monte Carlo p (discovery, leave-one-out) is the
+  larger of the surrogate p and the counted p against redrawn markets with nothing to
   forecast, and the noise line comes from those markets.
-- **Replication:** M3 on US 1990-1999 and on US before 1970 where the indicator exists.
+- **Replication:** none before the holdout, since every year is in the test (repair 4,
+  spec/decisions.md 2026-12-27): part R is 0 and the grade C at most.
 - **Skill parts** on the training sample (US 1970-1999): out-of-fold CPCV probabilities (Firth
   logit, slope >= 0), AUC10, BSS10 and J10 (early-warning weeks) from block and episode
-  bootstraps; stability over decades (and markets); replication share.
+  bootstraps; stability over decades (and markets).
 - **Leave-one-episode-out** for tests that come close to their hurdle; the **noise line** from
   surrogates run through the same score; M4 matched random alarms for the flag.
 Benjamini-Hochberg, the hurdle and the grade are applied across all tests afterwards
-(`finish`), since they need every p-value of a tier.
+(`finish`), since they need every p-value of a tier and score.
 """
 
 import contextlib
@@ -53,7 +54,8 @@ Bools = NDArray[np.bool_]
 
 LOEO_P = 0.10  # dropping one episode must not push p to this or above (§10c.7 gate 4)
 LOEO_CHECK_BELOW = 0.10  # LOEO is run only when the discovery p is below this (else moot)
-REPLICATION_P = 0.05
+REPLICATION_P = 0.05  # on the holdout
+DISCOVERY_YEARS = (1950, 1999)  # the years of the discovery test
 MIN_EVENTS = 3
 M2_MIN_SHIFT = 104  # M2 rotates by at least two years each way (§10c.5)
 
@@ -65,7 +67,7 @@ class Settings:
     surrogates: int = 999  # M3, with the generalised Pareto tail fit (as in M7)
     boot_reps: int = 200  # M1, per bootstrap kind
     noise_reps: int = 200  # surrogates run through the whole score for the noise line
-    noise_rep_surrogates: int = 199  # M3 inside each noise draw (its replication part)
+    noise_rep_surrogates: int = 199  # M3 inside each holdout noise draw (its replication part)
     alarm_reps: int = 999  # M4
     iaaft_iter: int = 50
     # Sector panels only (spec/decisions.md 2026-12-03): stop the leave-one-episode-out check at
@@ -93,8 +95,8 @@ class UsSample:
 
 @dataclass(frozen=True)
 class Pool:
-    """Pooled discovery samples on a monthly calendar 1970-1999: column 0 the US (masked to
-    1970-1989), then each discovery market. x oriented percentiles, y labels, masks = months
+    """Pooled discovery samples on a monthly calendar 1950-1999: column 0 the US, then each
+    discovery market. x oriented percentiles, y labels, masks = months
     that count (both known, inside the sample's span)."""
 
     codes: tuple[str, ...]
@@ -127,7 +129,7 @@ class Card:
     control: str = ""  # "negative" or "positive" for a control (tier N), else ""
     pooled: bool = False
     n_events: int = 0  # positive spells in the training sample
-    n_events_disc: int = 0
+    n_events_disc: int = 0  # and in the discovery years
     base_rate: float = float("nan")
     auc_train: float = float("nan")
     auc_lo: float = float("nan")
@@ -143,10 +145,6 @@ class Card:
     sim_size: float = float("nan")  # share of held-back paths with p < 0.05
     p_sim_garch: float = float("nan")  # the GARCH check, reported only
     p_hurdle: float = float("nan")
-    auc_rep_1990s: float = float("nan")
-    p_rep_1990s: float = float("nan")
-    auc_rep_pre1970: float = float("nan")
-    p_rep_pre1970: float = float("nan")
     bss: float = float("nan")
     log_loss: float = float("nan")
     log_loss_base: float = float("nan")
@@ -157,7 +155,7 @@ class Card:
     false_detection: float = float("nan")
     stability: float = float("nan")
     stability_n: int = 0
-    replication: float = 0.0
+    replication: float = 0.0  # only the holdout replicates: 0 and 1 on every training card
     confirm_p: float = 1.0
     loeo_run: bool = False
     rests_on_one_episode: bool = False
@@ -478,31 +476,6 @@ def _stability(aucs: Sequence[float]) -> float:
     return float(np.mean(np.array(aucs) > 0.5)) if len(aucs) else 0.0
 
 
-def _replication(
-    s: UsSample, settings: Settings, rng: np.random.Generator, reps: int
-) -> dict[str, tuple[float, float]]:
-    """Return {sample: (AUC, M3 p)} for each replication sample with both classes."""
-    out: dict[str, tuple[float, float]] = {}
-    for name, rows in (
-        ("1990s", _years(s.dates, 1990, 1999)),
-        ("pre1970", _years(s.dates, 1950, 1969)),
-    ):
-        sel = rows & ~np.isnan(s.x) & ~np.isnan(s.y)
-        if not _both(s.y[sel]):
-            continue
-        xs, ys = _run(s.x, s.y, rows)
-        out[name] = _m3(xs, ys, reps, rng, settings.iaaft_iter)
-    return out
-
-
-def _replication_share(rep: dict[str, tuple[float, float]]) -> tuple[float, float]:
-    if not rep:
-        return 0.0, 1.0
-    ok = [a > 0.5 and p < REPLICATION_P for a, p in rep.values()]
-    same_sign = [p for a, p in rep.values() if a > 0.5]
-    return float(np.mean(ok)), (min(same_sign) if same_sign else 1.0)
-
-
 def _noise_draws(s: UsSample, settings: Settings, rng: np.random.Generator) -> Iterator[UsSample]:
     """Yield `settings.noise_reps` copies of `s` whose feature is an IAAFT surrogate of x (same
     values and persistence, missing weeks kept) with a flag cut at the quantile that keeps the
@@ -541,7 +514,7 @@ def noise_line(
     with `sim`, of the indicator on simulated markets."""
     scores = []
     draws = _noise_draws(s, settings, rng) if sim is None else _path_draws(s, sim)
-    for k, sk_s in enumerate(draws):
+    for sk_s in draws:
         xk = sk_s.x
         rows = train & ~np.isnan(xk) & ~np.isnan(sk_s.y)
         try:
@@ -558,15 +531,10 @@ def noise_line(
             aucs += list(
                 market_aucs(Pool(pool.codes, pool.months, px, pool.y, pool.masks)).values()
             )
-        by_sample = _replication(sk_s, settings, rng, settings.noise_rep_surrogates)
-        if sim is not None:
-            path = sim.noise[k].path
-            by_sample = {n: (a, max(p, sim.p_of_path(n, path))) for n, (a, p) in by_sample.items()}
-        rep, _ = _replication_share(by_sample)
         w = None
         if s.timing == "coincident":
             w = detection_quality(*detection(sk_s, train))
-        scores.append(raw_score(sk, _stability(aucs), rep, w))
+        scores.append(raw_score(sk, _stability(aucs), 0.0, w))
     if not scores:
         raise DataError("no noise draw could be scored")
     return float(np.percentile(scores, 95))
@@ -622,7 +590,7 @@ def run_card(
         raise DataError(f"{card.indicator}: simulated markets do not cover pooled tests")
     has = ~np.isnan(s.x) & ~np.isnan(s.y)
     train = _years(s.dates, 1970, 1999)
-    disc = _years(s.dates, 1970, 1989)
+    disc = _years(s.dates, *DISCOVERY_YEARS)
     t_rows = train & has
     card.n_events = event_count(s.y, t_rows)
     card.n_events_disc = event_count(s.y, disc & has)
@@ -651,15 +619,6 @@ def run_card(
         card.auc_pooled, card.p_pooled = pooled_p(pool, pool.masks, settings, rng)
         card.p_hurdle = card.p_pooled
         card.market_aucs = market_aucs(pool)
-    # Replication.
-    rep = _replication(s, settings, rng, settings.surrogates)
-    if sim is not None:
-        rep = {n: (a, max(p, sim.p(n, a))) for n, (a, p) in rep.items()}
-    if "1990s" in rep:
-        card.auc_rep_1990s, card.p_rep_1990s = rep["1990s"]
-    if "pre1970" in rep:
-        card.auc_rep_pre1970, card.p_rep_pre1970 = rep["pre1970"]
-    card.replication, card.confirm_p = _replication_share(rep)
     # Skill on the training weeks.
     sk = skill(s.x[t_rows], s.y[t_rows], s.calm[t_rows], s.flag[t_rows], s.dates[t_rows],
                s.horizon_months, settings.boot_reps, rng)  # fmt: skip
@@ -707,14 +666,14 @@ def run_card(
 
 
 def finish(cards: Sequence[Card]) -> pd.DataFrame:
-    """Return one row per test with BH q within each tier (on the hurdle p of every tested
-    card; negative and positive controls are separate families), the hurdle, the Accuracy
+    """Return one row per test with BH q within each tier and score (on the hurdle p of every
+    tested card; negative and positive controls are separate families), the hurdle, the Accuracy
     Score, gates and grade (§10c.7). `lookahead_risk` indicators are capped at grade B
     (CLAUDE.md §5)."""
     rows = [asdict(c) for c in cards]
     frame = pd.DataFrame(rows)
     frame["q"] = np.nan
-    families = frame[frame.status == "tested"].groupby(["tier", "control"]).groups
+    families = frame[frame.status == "tested"].groupby(["tier", "score", "control"]).groups
     for _, idx in families.items():
         frame.loc[idx, "q"] = benjamini_hochberg(frame.loc[idx, "p_hurdle"].to_numpy())
     out = []

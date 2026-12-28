@@ -43,7 +43,7 @@ def hurdle_p(tier: Tier) -> float:
 
 
 def passes_hurdle(tier: Tier, p: float, q: float) -> bool:
-    """Return True if a discovery test clears its tier's hurdle: q < 0.10 within the tier and
+    """Return True if a discovery test clears its tier's hurdle: q < 0.10 within its family and
     the Monte Carlo p at or below the tier's |t| equivalent (§10b.10(b)). Extra requirements
     (replication, placebo, beating the components) are checked where weights are set."""
     return q < FDR_Q and p <= hurdle_p(tier)
@@ -82,8 +82,7 @@ class ScoreInputs:
 
     auc10, bss10, j10: 10th percentiles of the bootstrap distributions. For coincident
     indicators j10 is ignored and detection quality is used instead. confirm_p is the holdout
-    Monte Carlo p for the out-of-sample grade, or the best replication p for the training grade
-    (§10c.7: "training grade: replication p < 0.05")."""
+    Monte Carlo p; a training card has none and passes 1 (spec/decisions.md 2026-12-27)."""
 
     auc10: float
     bss10: float

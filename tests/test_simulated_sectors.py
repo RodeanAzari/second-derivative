@@ -43,6 +43,7 @@ from second_derivative.store.asof import write_observations
 from second_derivative.store.schema import connect
 from second_derivative.validation import panel as pn
 from second_derivative.validation import scorecard as sc
+from second_derivative.validation.pooled_study import pooled_auc
 from second_derivative.validation.simulated_null import DISCOVERY, SimulatedNull
 
 SMALL = Window(
@@ -382,6 +383,9 @@ def test_the_last_explosive_price_statistic_equals_the_whole_series_one() -> Non
     np.testing.assert_allclose(sx._last_bsadf(z, 12), want, rtol=1e-9)
 
 
+REAL_DISCOVERY = pn.DISCOVERY  # read before `_years` moves it
+
+
 # --- The runner ---------------------------------------------------------------------------------
 
 TESTED = {
@@ -398,7 +402,6 @@ def _years() -> Iterator[None]:
         m.setattr(sm, "OPEN_FROM", pd.Timestamp("1950-01-01"))  # the made-up opens are real
         m.setattr(pn, "DISCOVERY", (1951, 1954))
         m.setattr(pn, "TRAINING", (1951, 1956))
-        m.setattr(pn, "REDRAWN", {"1990s": (1955, 1956), "pre1970": (1950, 1950)})
         yield
 
 
@@ -450,8 +453,8 @@ def test_the_runner_scores_each_sample_as_the_scorecard_would(study: sr.SectorSt
     """Each AUC against `pooled_m3` on the path's own panel, leave-one-out windows included."""
     chunk = sr.run_chunk(study, ("aucs", 0, 2))
     names = study.samples
-    assert names[:3] == (DISCOVERY, "1990s", "pre1970")
-    assert len(names) > 5
+    assert names[0] == DISCOVERY
+    assert len(names) > 3
     rng = np.random.default_rng(0)
     one = replace(FAST, surrogates=1)
     compared = 0
@@ -460,7 +463,7 @@ def test_the_runner_scores_each_sample_as_the_scorecard_would(study: sr.SectorSt
         for k, t in enumerate(study.tests):
             p = panels[t.indicator, t.score]
             disc = pn._rows(p, *pn.DISCOVERY)
-            masks = {DISCOVERY: disc} | {n: pn._rows(p, *y) for n, y in pn.REDRAWN.items()}
+            masks = {DISCOVERY: disc}
             for j, code in enumerate(p.codes):
                 for w in study.windows[code]:
                     m = disc.copy()
@@ -475,7 +478,7 @@ def test_the_runner_scores_each_sample_as_the_scorecard_would(study: sr.SectorSt
     assert compared > 12
 
 
-def test_a_path_with_two_events_is_left_out_of_discovery_only(study: sr.SectorStudy) -> None:
+def test_a_path_with_two_events_is_left_out(study: sr.SectorStudy) -> None:
     month = np.flatnonzero(pn.month_ends(DATES))
     d = DATES[month]
     n = len(d)
@@ -486,10 +489,7 @@ def test_a_path_with_two_events_is_left_out_of_discovery_only(study: sr.SectorSt
     p = pn.Panel(("energy",), d, x, y, np.ones((n, 1), bool), np.zeros((n, 1)), 12,
                  (study.windows["energy"],))  # fmt: skip
     names = study.samples
-    two = dict(zip(names, sr.panel_aucs(p, study), strict=True))
-    assert np.isnan([v for k, v in two.items() if k not in pn.REDRAWN]).all()
-    assert np.isfinite(two["1990s"])
-    assert np.isnan(two["pre1970"])  # one class only
+    assert np.isnan(sr.panel_aucs(p, study)).all()  # its third event is after the tested years
     y[int(d.searchsorted(pd.Timestamp("1954-05"))), 0] = 1.0
     three = dict(zip(names, sr.panel_aucs(replace(p, y=y), study), strict=True))
     assert np.isfinite(three[DISCOVERY])
@@ -535,7 +535,7 @@ def test_paths_do_not_depend_on_chunks_workers_or_saved_files(
         got = null.aucs.aucs
         np.testing.assert_array_equal(got[DISCOVERY], whole[: t.paths, k, 0])
         own = {pn.window_name(c, w) for c in t.sectors for w in s.windows[c]}
-        assert set(got) == {DISCOVERY, *pn.REDRAWN} | own
+        assert set(got) == {DISCOVERY} | own
         noise = [sr.run_chunk(s, ("noise", i, i + 1)).draws for i in range(2)]
         assert null.draws == tuple(d for n in noise for d in n.get((t.indicator, t.score), ()))
         scored += len(null.draws)
@@ -552,7 +552,7 @@ def test_a_noise_path_is_scored_on_its_own_labels(study: sr.SectorStudy) -> None
     rng = np.random.default_rng([study.seed, sr.NOISE_STREAM, 1, 0])
     assert d.path == 1
     assert d.skill == pn.skill(p, FAST.boot_reps, rng)
-    assert d.replication == pn.replication(p, replace(FAST, surrogates=9), rng)
+    assert d.replication is None  # only a holdout draw has one
     assert d.stability == sc._stability(pn._stability_aucs(p))
 
 
@@ -605,18 +605,17 @@ def _signal(m: int = 2) -> pn.Panel:
 
 @pytest.fixture
 def _real_years(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pn, "DISCOVERY", (1970, 1989))
+    monkeypatch.setattr(pn, "DISCOVERY", REAL_DISCOVERY)
     monkeypatch.setattr(pn, "TRAINING", (1970, 1999))
-    monkeypatch.setattr(pn, "REDRAWN", {"1990s": (1990, 1999), "pre1970": (1950, 1969)})
 
 
-NAMES = (DISCOVERY, "1990s", "pre1970", "loeo:s0 1980-01", "loeo:s1 1980-01")
+NAMES = (DISCOVERY, "loeo:s0 1980-01", "loeo:s1 1980-01")
 EASY, HARD = np.linspace(0.3, 0.6, 99), np.linspace(0.99, 1.0, 99)
 SKILL = sc.Skill(0.7, 0.1, 0.3, (0.6, 0.8), 0.1, 0.4, 0.5, 0.6, 0.2)
 
 
 def _null(**hard: np.ndarray) -> pn.PanelNull:
-    draws = tuple(pn.ScoredDraw(i, SKILL, 0.5, {"1990s": (0.6, 0.01)}) for i in range(3))
+    draws = tuple(pn.ScoredDraw(i, SKILL, 0.5) for i in range(3))
     return pn.PanelNull(SimulatedNull({n: hard.get(n, EASY) for n in NAMES}), draws)
 
 
@@ -634,48 +633,35 @@ def test_a_card_takes_the_larger_p_everywhere() -> None:
     assert passed.p_sim == pytest.approx(0.01)
     assert (passed.sim_paths, passed.sim_left_out) == (99, 1)
     assert passed.p_hurdle == max(passed.p_sim, passed.p_disc_us)
-    assert passed.replication == 1.0
+    assert (passed.replication, passed.confirm_p) == (0.0, 1.0)
     assert not passed.rests_on_one_episode
     failed = _card(_null(discovery=HARD))
     assert failed.p_disc_us == plain.p_disc_us
     assert failed.p_hurdle == failed.p_sim > 0.5
-    for name in ("1990s", "pre1970"):
-        part = _card(_null(**{name: HARD}))
-        assert part.p_hurdle == passed.p_hurdle
-        assert part.replication < 1.0, name
     alone = _card(_null(**{"loeo:s1 1980-01": HARD}))
     assert alone.rests_on_one_episode
     assert alone.loeo_worst == "s1 1980-01"
 
 
 @pytest.mark.usefixtures("_real_years")
-def test_early_replication_is_compared_over_the_years_the_paths_redraw() -> None:
-    """The sectors' link before 1950 must not count against paths that all share it."""
+def test_both_p_values_rest_on_the_same_weeks_from_1950() -> None:
+    """Before 1950 every path holds the real data, so those years must not enter either p."""
     p = _signal()
-    old = np.asarray(p.dates.year < 1950)
     y = p.y.copy()
+    old = np.asarray(p.dates.year < 1950)
     y[old] = 1.0 - y[old]  # the reverse of the signal, before the paths start
-    q = replace(p, y=y)
-    rep = pn.replication(q, FAST, np.random.default_rng(2))
-    aucs = SimulatedNull(dict.fromkeys(NAMES, np.linspace(0.3, 0.8, 99)))
-    seen = pn._simulated_replication(q, rep, aucs)["pre1970"]
-    fresh = pn.month_end_auc(q, pn._rows(q, 1950, 1969))
-    assert fresh > 0.8 > rep["pre1970"][0]
-    assert seen == (rep["pre1970"][0], max(rep["pre1970"][1], 0.01))
-    y[np.asarray((p.dates.year >= 1950) & (p.dates.year < 1970))] = 0.0  # no event to confirm it
-    q = replace(p, y=y)
-    assert pn._simulated_replication(q, rep, aucs)["pre1970"][1] == 1.0
+    sim = _null()
+    plain, other = _card(sim, p), _card(sim, replace(p, y=y))
+    rows = np.asarray(p.dates.year >= 1950)[:, None] & pn.month_ends(p.dates)[:, None]
+    assert other.auc_disc == pytest.approx(pooled_auc(p.x, p.y, np.repeat(rows, 2, axis=1)))
+    assert (other.auc_disc, other.p_disc_us, other.p_sim) == (
+        plain.auc_disc, plain.p_disc_us, plain.p_sim)  # fmt: skip
 
 
-def test_the_noise_line_ranks_each_path_among_the_others() -> None:
-    def line(first: float, surrogate_p: float = 0.01) -> float:
-        aucs = np.r_[first, np.full(40, 0.5)]
-        draw = pn.ScoredDraw(0, SKILL, 0.5, {"1990s": (0.7, surrogate_p)})
-        return pn.simulated_noise_line(pn.PanelNull(SimulatedNull({"1990s": aucs}), (draw,)))
-
-    top = line(0.9)  # beats every other path, so its replication counts
-    assert top == pytest.approx(sc.raw_score(SKILL, 0.5, 1.0))
-    assert line(0.4) == line(np.nan) == line(0.9, 0.2) == sc.raw_score(SKILL, 0.5, 0.0) < top
+def test_the_noise_line_comes_from_the_paths_scores() -> None:
+    draws = tuple(pn.ScoredDraw(i, replace(SKILL, auc10=0.5 + i / 100), 0.5) for i in range(21))
+    line = pn.simulated_noise_line(pn.PanelNull(SimulatedNull({}), draws))
+    assert line == pytest.approx(sc.raw_score(draws[19].skill, 0.5, 0.0))  # 19 of 20 steps up
     with pytest.raises(DataError, match="no noise draw"):
         pn.simulated_noise_line(pn.PanelNull(SimulatedNull({}), ()))
 
