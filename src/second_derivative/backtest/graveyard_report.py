@@ -146,8 +146,9 @@ class TierCount:
 
     @property
     def expected_false(self) -> float:
-        """Return the bound on the expected number of false discoveries among the tests that
-        passed the hurdle (Benjamini-Hochberg at q = FDR_Q within the tier and score)."""
+        """Return the expected number of false discoveries among the tests that passed the hurdle
+        if their false share is the family's limit, FDR_Q. The limit holds over all market and
+        sector tests together, so for one tier this is a guide, not a bound."""
         return FDR_Q * self.passed_hurdle
 
 
@@ -254,8 +255,8 @@ def build_report(
         f"| Kept | {len(kept)} |",
         f"| Rejected | {len(rejected)} |",
         f"| Not tested | {len(untested)} |",
-        f"| Expected kept by luck (tests that passed the hurdle x q {FDR_Q}) | at most "
-        f"{FDR_Q * passed:.1f} |",
+        f"| Expected kept by luck (tests that passed the hurdle x q {FDR_Q}, a limit over "
+        f"market and sector tests together) | about {FDR_Q * passed:.1f} |",
         "",
         "| Tier | Kind | Pre-registered | Kept | Rejected | Not tested | Tests run | Passed the "
         "hurdle | Expected false among them |",
@@ -313,8 +314,8 @@ def build_report(
         "",
         "- Training grades only. The frozen test (phase 4) decides the published grades; an "
         "indicator kept here can still fail it.",
-        "- The expected number kept by luck is the Benjamini-Hochberg bound within each tier "
-        "and score, taken over the tests that passed the tier's hurdle; kept indicators also had "
-        "to clear the other gates, so the bound is conservative.",
+        "- The expected number kept by luck is 10% of the tests that passed the hurdle. That limit "
+        "holds over all market and sector tests together, so for the market alone or one tier it "
+        "is a guide; kept indicators also had to clear the other gates.",
     ]
     return "\n".join(out) + "\n"

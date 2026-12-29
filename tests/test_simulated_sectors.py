@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 
 from second_derivative import cli
+from second_derivative.backtest import family
 from second_derivative.backtest import sector_scorecards as ss
 from second_derivative.backtest import simulated as sm
 from second_derivative.backtest import simulated_run as mr
@@ -789,6 +790,18 @@ def test_the_command_checks_the_paths_before_any_card_is_compared(
 
     monkeypatch.setattr(sr, "run_study", run_study)
     monkeypatch.setattr(ss, "run_all", run_all)
+    where = family.folder(tmp_path, key)
+    if fair:
+        # One family over three runs: the first ones save their p values and write no report.
+        for batch in (1, 2):
+            with pytest.raises(DataError, match=r"no report written.*`sd scorecards`"):
+                cli._sector_scorecards(argparse.Namespace(batch=batch, workers=2, seed=1))
+        assert (out / "v1.md").read_text() == "before"
+        assert not (out / "v2.md").exists()
+        assert {f.stem for f in where.iterdir()} == {"sectors-1", "sectors-2"}
+        family.save(where, "market", [])
+        asked.clear()
+        handed.clear()
     for batch in (1, 2):
         args = argparse.Namespace(batch=batch, workers=2, seed=1)
         if not fair:

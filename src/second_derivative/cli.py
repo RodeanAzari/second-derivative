@@ -80,16 +80,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--end", type=date.fromisoformat, help="last day of the window (default: last run day)"
     )
 
-    m7 = commands.add_parser("m7", help="run the power study (reports/m7_v2.md)")
-    m7.add_argument("--ar1", type=int, default=2400, help="Gaussian AR(1) null runs")
-    m7.add_argument("--regime", type=int, default=600, help="regime-switching null runs")
+    m7 = commands.add_parser("m7", help="run the power study (reports/m7_v3.md)")
+    m7.add_argument("--ar1", type=int, default=4800, help="Gaussian AR(1) null runs")
+    m7.add_argument("--regime", type=int, default=1200, help="regime-switching null runs")
     m7.add_argument("--signal", type=int, default=100, help="useful runs per strength")
-    m7.add_argument("--pool-ar1", type=int, default=1500)
-    m7.add_argument("--pool-regime", type=int, default=500)
+    m7.add_argument("--pool-ar1", type=int, default=3000)
+    m7.add_argument("--pool-regime", type=int, default=1000)
     m7.add_argument("--pool-signal", type=int, default=60)
     m7.add_argument("--baskets", type=int, default=4000)
     m7.add_argument("--workers", type=int, default=13)
-    m7.add_argument("--seed", type=int, default=20261228)
+    m7.add_argument("--seed", type=int, default=20261229)
 
     cards = commands.add_parser(
         "scorecards",
@@ -160,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     scards.add_argument(
         "--batch", type=int, choices=(1, 2), default=1,
         help="1: the step-4 tests; 2: the crowding and valuation indicators and the Relative "
-        "Opportunity scores, a family of their own (reports/sector_scorecards_v2.md)",
+        "Opportunity scores (reports/sector_scorecards_v2.md)",
     )  # fmt: skip
     scards.add_argument("--seed", type=int, default=20261202)
 
@@ -479,10 +479,12 @@ def _scorecards(args: argparse.Namespace) -> int:
         os.environ.setdefault(var, "1")
     import pandas as pd
 
+    from second_derivative.backtest import family
     from second_derivative.backtest import scorecards as scs
     from second_derivative.backtest import simulated_run as sr
     from second_derivative.backtest.controls import drawdown_from_high
     from second_derivative.backtest.scorecards_report import build_report, to_csv_frame
+    from second_derivative.errors import DataError
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.settings import Settings
     from second_derivative.store.asof import asof
@@ -492,6 +494,8 @@ def _scorecards(args: argparse.Namespace) -> int:
     from second_derivative.validation.markets import load_markets
     from second_derivative.validation.simulated_null import check_sizes
 
+    code = code_key()
+    shared = family.folder(Settings().data_dir, code)
     db = Settings().data_dir / "second_derivative.duckdb"
     con = connect(db)
     common = scs.common_inputs(con)
@@ -509,11 +513,8 @@ def _scorecards(args: argparse.Namespace) -> int:
     settings, by_tier = scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, args.seed, by_tier)
-    code = code_key()
-    # Saved work is reused only by the same code; uncommitted code saves nothing.
-    checkpoint = None if code is None else (
-        Settings().data_dir / "checkpoints" / "scorecards" / code
-    )  # fmt: skip
+    # Saved work is reused only by the same code.
+    checkpoint = Settings().data_dir / "checkpoints" / "scorecards" / str(code)
     con = connect(db)
     study = sr.build_study(con, prepared, common, by_tier, settings.noise_reps, args.seed)
     con.close()
@@ -523,12 +524,16 @@ def _scorecards(args: argparse.Namespace) -> int:
         prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint,
         nulls,
     )  # fmt: skip
-    frame = sc.finish(cards)
-    sr.check_not_simulated(frame)
+    family.save(shared, "market", cards)
+    frame = sc.finish(cards, family.others(shared, "market"))
+    try:
+        sr.check_not_simulated(frame)
+    except DataError as why:
+        family.refuse(shared, "market", why)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(
         frame, settings, args.seed, paths, datetime.now(NEW_YORK),
-        str(snapshot[0]) if snapshot else "-", by_tier,
+        f"{snapshot[0] if snapshot else '-'}; {family.label(shared)}", by_tier,
     )  # fmt: skip
     to_csv_frame(frame).to_csv(SCORECARDS_CSV, index=False, float_format="%.6g")
     return _write(SCORECARDS_REPORT, text)
@@ -1225,6 +1230,7 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
         os.environ.setdefault(var, "1")
     import pandas as pd
 
+    from second_derivative.backtest import family
     from second_derivative.backtest import scorecards as scs
     from second_derivative.backtest import sector_scorecards as ss
     from second_derivative.backtest import simulated_sector_run as sr
@@ -1238,6 +1244,8 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     from second_derivative.validation.panel import Panel
     from second_derivative.validation.simulated_null import check_sizes
 
+    code = code_key()
+    shared = family.folder(Settings().data_dir, code)
     db = Settings().data_dir / "second_derivative.duckdb"
     sectors = load_sectors()
     tested = ss.testable(sectors)
@@ -1261,25 +1269,27 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     import dataclasses
 
     settings = dataclasses.replace(settings, loeo_first_break=True)
-    code = code_key()
-    # Saved work is reused only by the same code; uncommitted code saves nothing.
+    # Saved work is reused only by the same code.
     name = "sector_scorecards" if args.batch == 1 else f"sector_scorecards_v{args.batch}"
     saved = Settings().data_dir / "checkpoints"
-    checkpoint = None if code is None else saved / name / code
+    checkpoint = saved / name / str(code)
     # One set of paths for both batches: the second batch finds the first one's saved.
     con = connect(db)
     study = sr.build_study(con, every, specs, tested, thresholds, by_tier, settings, args.seed)
     con.close()
-    paths = None if code is None else saved / "simulated_sectors" / code
+    paths = saved / "simulated_sectors" / str(code)
     nulls = sr.run_study(study, args.workers, paths)
     check_sizes({k: n.aucs for k, n in nulls.items()})  # before a real card is compared with a path
     cards = ss.run_all(panels, specs, inputs, dates, settings, by_tier, args.seed, args.workers,
                        checkpoint, ss.BATCH_CONTROL_SCORES[args.batch], nulls)  # fmt: skip
-    frame = sc.finish(cards)
+    run = f"sectors-{args.batch}"
+    family.save(shared, run, cards)
+    frame = sc.finish(cards, family.others(shared, run))
     notes = {k: (v if isinstance(v, str) else v[2]) for k, v in feats.items()}
     text = build_report(
         frame, settings, args.seed, by_tier, sectors, thresholds, notes,
-        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", args.batch,
+        datetime.now(NEW_YORK), f"{snapshot[0] if snapshot else '-'}; {family.label(shared)}",
+        args.batch,
     )  # fmt: skip
     csv_path = Path(str(SECTOR_SCORECARDS_CSV).format(batch=args.batch))
     to_csv_frame(frame).to_csv(csv_path, index=False, float_format="%.6g")

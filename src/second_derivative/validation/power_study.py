@@ -1,4 +1,4 @@
-"""The power study (M7) of the repaired test (spec/10 §10c.5; design in spec/decisions.md,
+"""The power study (M7) of the repaired test (spec/10 §10c.5; designs in spec/decisions.md,
 2026-12-28): how often useless indicators pass, how often useful ones do, and what share of the
 finds is false over a basket of the real size with its real families.
 
@@ -7,7 +7,8 @@ drives its market) measured by the production functions of `validation.scorecard
 test on 1950-1999 for four labels, the skill parts on the last 30 years, stability over decades.
 The pooled runs do the same for the pooled discovery test (`pooled_study`). `draw_baskets` then
 gives every real test a p from the study nearest to it and applies Benjamini-Hochberg within the
-families and the tier hurdles. Synthetic markets test the testing machinery only (§10c.5).
+families of each rule compared, and the tier hurdles. Synthetic markets test the testing
+machinery only (§10c.5).
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -233,12 +234,7 @@ def simulate_pool(job: Job, world: ps.PooledSettings, s: Settings) -> PoolRun:
     rng = np.random.default_rng(job.seed)
     rho = float(rng.choice(ps.IND_CORRS))
     w = ps.build_world(job.kind, job.phi, job.strength, rho, world, ps.MONTHS, rng)
-    filled = np.column_stack(
-        [
-            sc._mirror_fill(np.where(w.masks[:, j], w.feature[:, j], np.nan))
-            for j in range(w.feature.shape[1])
-        ]
-    )
+    filled = sc.fill_columns(np.where(w.masks, w.feature, np.nan))
     observed = ps.pooled_auc(w.feature, w.labels, w.masks)
     p = precise_p(
         lambda k: iaaft(filled, k, rng, max_iter=ITERATIONS),
@@ -288,11 +284,11 @@ class RealTest:
 
 
 FAMILY_RULES: dict[str, Callable[[RealTest], tuple[str, ...]]] = {
-    "tier and score (in force)": lambda t: (t.area, t.tier, t.score, t.timing),
-    "tier (before repair 4)": lambda t: (t.area, t.tier),
-    "tier, market and sectors together": lambda t: (t.tier,),
+    "one family for all tests": lambda t: (),
+    "one family for the market, one for sectors": lambda t: (str(t.area == "market"),),
+    "tier and score (repair 4)": lambda t: (t.area, t.tier, t.score, t.timing),
 }
-IN_FORCE = next(iter(FAMILY_RULES))
+JUDGED = next(iter(FAMILY_RULES))  # the targets apply to this rule; the others are shown
 
 
 def bh_rows(p: Floats) -> Floats:
@@ -363,7 +359,7 @@ def draws_of(
 
 def draw_baskets(
     tests: Sequence[RealTest], draws: Draws, share: float, reps: int, rng: np.random.Generator,
-    rules: Sequence[str] = (IN_FORCE,),
+    rules: Sequence[str] = (JUDGED,),
 ) -> dict[str, Baskets]:  # fmt: skip
     """Return, per family rule, which tests pass (q < 0.10 in their family and p at or below the
     tier's hurdle) in `reps` baskets with `share` of the tests, drawn at random, useful."""

@@ -19,7 +19,7 @@ of §10c.10:
 - **Leave-one-episode-out** for tests that come close to their hurdle; the **noise line** from
   surrogates run through the same score; M4 matched random alarms for the flag.
 Benjamini-Hochberg, the hurdle and the grade are applied across all tests afterwards
-(`finish`), since they need every p-value of a tier and score.
+(`finish`), since they need every p-value of the family.
 """
 
 import contextlib
@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from second_derivative.backtest.window import frozen_split
 from second_derivative.errors import DataError
@@ -239,6 +239,36 @@ def _mirror_fill(col: Floats) -> Floats:
     return out
 
 
+def fill_columns(x: Floats) -> Floats:
+    """Return x (rows x columns) with every unknown value filled, so that multivariate surrogates
+    keep the correlation between columns known for different spans. Known values are kept;
+    filled ones are masked out of every statistic.
+
+    The column with the fewest unknown rows is filled by `_mirror_fill`. Each next one gets the
+    least-squares fit on the average of the columns already filled (one slope, over its own
+    known rows) plus its mirrored residual. Mirroring the values themselves, as before
+    2026-12-28, put months unrelated to the other columns there, so the surrogates varied less
+    than the real statistic and useless indicators passed too often (spec/decisions.md)."""
+    out = np.empty_like(x)
+    unknown = np.isnan(x).sum(axis=0)
+    done: list[int] = []
+    for j in np.argsort(unknown, kind="stable"):
+        col = x[:, j]
+        fitted = np.zeros(len(col))
+        if done and unknown[j]:
+            common = out[:, done].mean(axis=1)
+            ok = ~np.isnan(col)
+            if ok.any() and np.ptp(common[ok]) > 0:
+                centred = common[ok] - common[ok].mean()
+                fitted = (
+                    common * float(centred @ (col[ok] - col[ok].mean())) / float(centred @ centred)
+                )
+        filled = fitted + _mirror_fill(col - fitted)
+        out[:, j] = np.where(np.isnan(col), filled, col)
+        done.append(int(j))
+    return out
+
+
 def pooled_p(
     pool: Pool, masks: Bools, settings: Settings, rng: np.random.Generator
 ) -> tuple[float, float]:
@@ -251,7 +281,7 @@ def pooled_p(
 
 def _pool_draws(pool: Pool, settings: Settings, rng: np.random.Generator) -> Iterator[Floats]:
     """Yield the pool's multivariate surrogates in batches (draws x months x samples)."""
-    filled = np.column_stack([_mirror_fill(pool.x[:, j]) for j in range(pool.x.shape[1])])
+    filled = fill_columns(pool.x)
     for start in range(0, settings.surrogates, 100):
         yield iaaft(
             filled, min(100, settings.surrogates - start), rng, max_iter=settings.iaaft_iter
@@ -666,18 +696,24 @@ def run_card(
 # --- Across tests -----------------------------------------------------------------------------
 
 
-def finish(cards: Sequence[Card]) -> pd.DataFrame:
-    """Return one row per test with BH q within each tier, score and timing (on the hurdle p of
-    every tested card; coincident indicators are graded on another label than leading ones;
-    negative and positive controls are separate families), the hurdle, the Accuracy Score, gates
-    and grade (§10c.7). `lookahead_risk` indicators are capped at grade B (CLAUDE.md §5)."""
+def finish(cards: Sequence[Card], others: ArrayLike = ()) -> pd.DataFrame:
+    """Return one row per test with its BH q (on the hurdle p of every tested card), the hurdle,
+    the Accuracy Score, gates
+    and grade (§10c.7). `lookahead_risk` indicators are capped at grade B (CLAUDE.md §5).
+
+    All indicators are one family, whatever their tier, score or timing, together with `others`:
+    the hurdle p of the runs graded with this one (`backtest.family`; owner, spec/decisions.md
+    2026-12-28). Controls stay apart, by kind, tier, score and timing."""
     rows = [asdict(c) for c in cards]
     frame = pd.DataFrame(rows)
     frame["q"] = np.nan
-    families = (
-        frame[frame.status == "tested"].groupby(["tier", "score", "timing", "control"]).groups
-    )
-    for _, idx in families.items():
+    tested = frame[frame.status == "tested"]
+    own = tested[tested.control == ""]
+    if len(own):
+        family = np.r_[own["p_hurdle"].to_numpy(dtype="float64"), np.asarray(others, dtype=float)]
+        frame.loc[own.index, "q"] = benjamini_hochberg(family)[: len(own)]
+    controls = tested[tested.control != ""].groupby(["tier", "score", "timing", "control"]).groups
+    for _, idx in controls.items():
         frame.loc[idx, "q"] = benjamini_hochberg(frame.loc[idx, "p_hurdle"].to_numpy())
     out = []
     for _, r in frame.iterrows():

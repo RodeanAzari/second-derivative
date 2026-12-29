@@ -68,7 +68,7 @@ def build_report(
     """Return the report text. `frame` is `scorecard.finish` output for the sector tests and
     controls; `feature_notes` maps (indicator, sector) to how its weekly feature was computed
     ("once", "replay", "live") or why it has none. `batch` 2 = the crowding and valuation
-    indicators and the Relative Opportunity scores (step 4b), a family apart from batch 1."""
+    indicators and the Relative Opportunity scores (step 4b)."""
     libs = ", ".join(f"{k} {v}" for k, v in library_versions().items())
     controls = frame[frame.control != ""]
     frame = frame[frame.control == ""]
@@ -94,15 +94,13 @@ def build_report(
         "",
         "Every pre-registered sector indicator (the generic layer of phase 3b step 2 and the "
         "sector-specific layer of step 3) against every sector score it feeds, on data before "
-        "2000 only (§2 rule 3), in one run so each Benjamini-Hochberg family is whole; "
-        "plus negative and positive controls. These tests are a family of their own, apart "
-        "from the market scorecards. The holdout is not opened."
+        "2000 only (§2 rule 3); plus negative and positive controls. The holdout is not opened."
         + (
             ""
             if batch == 1
             else " This is batch 2 (owner, 2026-12-02): the crowding and valuation indicators "
             "against every sector score, and every indicator with signs for the two Relative "
-            "Opportunity scores; a family apart from batch 1 (`reports/sector_scorecards_v1.md`), "
+            "Opportunity scores (the others: `reports/sector_scorecards_v1.md`), "
             "with controls on the Relative Opportunity scores."
         ),
         "",
@@ -125,7 +123,8 @@ def build_report(
         "- **Discovery test (tier hurdle):** the event-weighted average AUC over the sectors on "
         "1950-1999, with multivariate IAAFT surrogates of every sector's feature at once "
         "(cross-sector correlation kept), over the discovery weeks; one sector = the "
-        "single-sample test. Benjamini-Hochberg within each tier and score, "
+        "single-sample test. Benjamini-Hochberg over every market and sector test of this code "
+        "together (this report, the other batch and the market scorecards), "
         f"q < {FDR_Q}, and the tier's p hurdle (A {_p(hurdle_p('A'))}, B "
         f"{_p(hurdle_p('B'))}).",
         "- **Replication:** none here, since every year from 1950 is in the test. Part R is 0 and "

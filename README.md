@@ -243,7 +243,7 @@ into the output; filter them with `| grep -v '^{'`.
 | `sd composite`, `sd scores` | Score composites and their walk-forward tests |
 | `sd gate`, `phase2-gate`, `phase3-gate`, `phase3b-gate`, `phase3c-gate`, `volatility-gate` | Phase gate reports |
 | `sd report ...` | Data readiness, event library, markets, baselines |
-| `sd m7` | Simulation study that checks the tests themselves (about 3 hours of computing) |
+| `sd m7` | Simulation study that checks the tests themselves (about 6 hours of computing) |
 | `sd freeze-check` | Is the checkout ready to be frozen? |
 | `sd holdout-run --dry-run` | Rehearse the holdout run on training data |
 

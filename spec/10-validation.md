@@ -126,11 +126,11 @@ The owner wants the largest possible candidate basket, including unconventional 
 
 **a) Pre-register every candidate before it is tested.** Each YAML gets `tier`, `family`, a one-line `hypothesis` (mechanism and expected sign, or "no clear mechanism"), and fixed parameters chosen from a small menu (windows 13/26/52 weeks; thresholds = top/bottom quintile or decile by expanding percentile). Nothing is tuned after seeing results; every variant goes in the trial log.
 
-**b) Tiers are separate testing families with rising hurdles,** and within a tier each score fed is a family of its own: Benjamini-Hochberg runs per tier and score (repair 4, `spec/decisions.md` 2026-12-27), with the coincident indicators apart, since they are tested on another label. Every year before 2000 is in the discovery test, so the replication asked for below can only come from the holdout.
+**b) Tiers have rising hurdles,** and all of them share one false-discovery family: Benjamini-Hochberg at q < 0.10 runs over every tested indicator × score of the market run and both sector batches together (owner, `spec/decisions.md` 2026-12-28; the power study `reports/m7_v3.md` found 5 to 7% of finds false, where a family per tier and score gave 7 to 22%). Controls stay apart. The three runs save their p-values per code version (`backtest/family.py`), and none writes its report before all three exist. Every year before 2000 is in the discovery test, so the replication asked for below can only come from the holdout.
 
 | Tier | What | Discovery hurdle (training) | Extra requirement | Minimum grade to get weight |
 |---|---|---|---|---|
-| A | Published evidence of predictive power | FDR q < 0.10 within tier and score, HAC \|t\| ≥ 2.5 | — | C (half weight) |
+| A | Published evidence of predictive power | FDR q < 0.10 over all tests, HAC \|t\| ≥ 2.5 | — | C (half weight) |
 | B | Plausible mechanism, limited evidence | q < 0.10, \|t\| ≥ 3.0 | replicate in one independent sample | C (half weight) |
 | C | Wild / no clear mechanism | q < 0.10, \|t\| ≥ 3.5 | replicate in **two** independent samples; placebo test at 1% level | B |
 | P | Pairs and combinations | q < 0.10, \|t\| ≥ 3.5, and the combination must beat each component alone (likelihood-ratio or ΔAUC test) | replicate in one independent sample | B |
@@ -207,7 +207,7 @@ Implementation: `src/second_derivative/indicators/combos.py` (the fixed combinat
 
 **Simulated markets as a second null** (repair 2; design in `spec/decisions.md`, 2026-12-23 and 2026-12-24). An indicator made from the same prices as its label is linked to it even when nothing can be forecast, and surrogates (M3) break that link, so their p is too small. Such an indicator must also beat markets redrawn from 1950 in blocks of whole days (21 on average), on which it and its label are recomputed. Simulated p = (1 + #{path AUC ≥ observed}) / (1 + paths); the larger of the two p-values counts for the hurdle and LOEO, and the noise line comes from the paths. Beating them is necessary, never evidence of skill by itself. A run stops if the simulated p rejects at 5% in fewer than 3% or more than 7% of held-back paths. It covers market cards built from stock prices (`backtest/simulated.py`) and sector cards built from the industry files (`backtest/simulated_sectors.py`).
 
-**Hurdles in Monte Carlo terms.** The §10b.10(b) hurdles apply to M3 p-values through the one-sided normal equivalent z = Φ⁻¹(1 − p): |t| ≥ 2.5 ↔ p ≤ 0.0062; 3.0 ↔ p ≤ 0.00135; 3.5 ↔ p ≤ 0.00023. One 27-year sample rarely reaches these (10c.6), so the discovery test pools all discovery samples (US 1950–1999, discovery markets, sector panels): pooled statistic = n_eff-weighted average AUC, null from multivariate surrogates of all samples at once. Benjamini-Hochberg (Benjamini-Yekutieli for heavily overlapping variants) runs within each tier and score on these p-values. Newey-West, Hodrick (1992) 1B and IVX (Kostakis, Magdalinos & Stamatogiannis 2015) t-statistics are reported as secondary checks only: Newey-West over-rejects with persistent predictors and long overlapping horizons (Ang & Bekaert 2007; Stambaugh 1999 small-sample bias).
+**Hurdles in Monte Carlo terms.** The §10b.10(b) hurdles apply to M3 p-values through the one-sided normal equivalent z = Φ⁻¹(1 − p): |t| ≥ 2.5 ↔ p ≤ 0.0062; 3.0 ↔ p ≤ 0.00135; 3.5 ↔ p ≤ 0.00023. One 27-year sample rarely reaches these (10c.6), so the discovery test pools all discovery samples (US 1950–1999, discovery markets, sector panels): pooled statistic = n_eff-weighted average AUC, null from multivariate surrogates of all samples at once. Benjamini-Hochberg (Benjamini-Yekutieli for heavily overlapping variants) runs over all market and sector tests together on these p-values. Newey-West, Hodrick (1992) 1B and IVX (Kostakis, Magdalinos & Stamatogiannis 2015) t-statistics are reported as secondary checks only: Newey-West over-rejects with persistent predictors and long overlapping horizons (Ang & Bekaert 2007; Stambaugh 1999 small-sample bias).
 
 **Comparing many indicators at once.** Claims about the best of a family use White's (2000) Reality Check or Hansen's (2005) SPA test against the best baseline; Romano-Wolf (2005) StepM identifies which indicators beat the base rate with family-wise error control; the Model Confidence Set (Hansen, Lunde & Nason 2011) gives the indicators that cannot be told apart from the best (shown as "top group" on the indicators page). All use the M1 bootstrap.
 
@@ -305,7 +305,7 @@ The last row is a best case because markets crash together; use n_eff (10c.3). C
 ### 10. Order of work for each indicator
 1. Pre-register the YAML: sign, `primary_target`, `timing`, threshold, tier, family, hypothesis. Commit.
 2. Data audit: point-in-time check, revision gap, history ≥ `min_history_months`.
-3. Discovery test: M2 as a fast screen, then M3 on the pooled discovery samples, Benjamini-Hochberg within tier and score, tier hurdle.
+3. Discovery test: M2 as a fast screen, then M3 on the pooled discovery samples, Benjamini-Hochberg over all market and sector tests, tier hurdle.
 4. Replication: on the holdout only (step 9), one-sided p < 0.05, same sign.
 5. Robustness: LOEO, sensitivity grid on the parameter menu, sub-periods, revision bias, M4 and M5.
 6. Incremental value (for weights).

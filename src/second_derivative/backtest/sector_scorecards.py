@@ -47,7 +47,7 @@ HORIZON = {"sector_correction_risk": 12, "sector_relative_risk": 12, "sector_bot
            "sector_long_run_opportunity": 36}  # fmt: skip
 CONTROL_SCORES = ("sector_correction_risk", "sector_relative_risk")
 # Batch 2 (phase 3b step 4b, owner 2026-12-02): the crowding and valuation indicators and every
-# test of the two Relative Opportunity scores, a family of its own with controls on those scores.
+# test of the two Relative Opportunity scores, with controls on those scores.
 NEW_SCORES = ("sector_relative_opportunity", "sector_long_run_opportunity")
 BATCH2_INDICATORS = frozenset({
     "sg__dividend_yield_vs_market", "sg__relative_valuation_vs_market", "sg__net_issuance_12m",

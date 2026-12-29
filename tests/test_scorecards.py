@@ -24,6 +24,7 @@ from second_derivative.backtest.scorecards import (
 )
 from second_derivative.errors import ConfigError, DataError
 from second_derivative.indicators.registry import load_indicators
+from second_derivative.validation import panel as pn
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.international import load_international
 from second_derivative.validation.markets import load_markets
@@ -118,7 +119,7 @@ def _measured(p: float, **kw: object) -> sc.Card:
     return _card(**defaults)
 
 
-def test_finish_applies_bh_within_tier_and_the_tier_hurdle() -> None:
+def test_finish_applies_one_bh_and_each_tiers_hurdle() -> None:
     a_pass = _measured(0.001, indicator="a1")
     a_miss = _measured(0.01, indicator="a2")  # above tier A's 0.0062
     b_ok_for_a = _measured(0.003, indicator="b1", tier="B")  # below A's hurdle, above B's
@@ -131,14 +132,13 @@ def test_finish_applies_bh_within_tier_and_the_tier_hurdle() -> None:
     assert frame.loc["a2", "accuracy"] == pytest.approx(20.0)  # capped at 20
     assert hurdle_p("B") < 0.003 < hurdle_p("A")
     assert not frame.loc["b1", "hurdle"]
-    # BH within tier: tier A has 2 tests (q of 0.01 = 0.01 x 2/2); tier B's one test keeps
-    # its p (over all three tests it would be 0.003 x 3/2).
+    # One family of three, whatever the tier: p x 3 / rank.
+    assert frame.loc["a1", "q"] == pytest.approx(0.001 * 3)
+    assert frame.loc["b1", "q"] == pytest.approx(0.003 * 3 / 2)
     assert frame.loc["a2", "q"] == pytest.approx(0.01)
-    assert frame.loc["a1", "q"] == pytest.approx(0.002)
-    assert frame.loc["b1", "q"] == pytest.approx(0.003)
 
 
-def test_bh_q_counts_every_test_in_the_tier() -> None:
+def test_bh_q_counts_every_test() -> None:
     # One p of 0.001 among 200 nulls at p = 0.5: q = 0.001 * 201 > 0.10 is false here, but
     # among 200 tests at p = 0.0005 each q stays small; the count matters.
     many = [_measured(0.5, indicator=f"n{i}") for i in range(200)]
@@ -147,26 +147,42 @@ def test_bh_q_counts_every_test_in_the_tier() -> None:
     assert not frame.loc["x", "hurdle"]  # q 0.201 >= 0.10
 
 
-def test_each_score_is_a_family_of_its_own() -> None:
-    # Repair 4: 200 hopeless tests of one score must not sink a finding on another.
-    many = [_measured(0.5, indicator=f"n{i}") for i in range(200)]
-    mine = [_measured(p, indicator=f"r{p}", score="recession_risk") for p in (0.001, 0.004)]
-    control = _measured(0.9, indicator="c", score="recession_risk", control="negative")
-    frame = sc.finish([*many, *mine, control]).set_index("indicator")
-    assert frame.loc["r0.001", "q"] == pytest.approx(0.002)
-    assert frame.loc["r0.004", "q"] == pytest.approx(0.004)
-    assert frame.loc["r0.001", "hurdle"]
+def test_every_indicator_test_is_in_one_family_and_controls_are_not() -> None:
+    """Owner, 2026-12-28: the 10% holds over everything tested, so hopeless tests of another
+    score, tier or timing count against a finding."""
+    others = [_measured(0.5, indicator=f"n{i}") for i in range(20)]
+    others += [_measured(0.5, indicator=f"b{i}", tier="B", score="bear_risk") for i in range(20)]
+    speed = {"timing": "coincident", "detect_delay_weeks": 4.0, "false_detection": 0.0}
+    for i in range(20):
+        others.append(_measured(0.5, indicator=f"d{i}", score="recession_risk", **speed))
+    mine = _measured(0.004, indicator="x", score="recession_risk")
+    controls = [
+        _measured(0.9, indicator="c", score="recession_risk", control="negative"),
+        _measured(0.001, indicator="p", score="recession_risk", control="positive"),
+    ]
+    frame = sc.finish([*others, mine, *controls]).set_index("indicator")
+    assert frame.loc["x", "q"] == pytest.approx(0.004 * 61)
+    assert not frame.loc["x", "hurdle"]
     assert frame.loc["c", "q"] == pytest.approx(0.9)
+    assert frame.loc["p", "q"] == pytest.approx(0.001)
+    alone = sc.finish([mine, *controls]).set_index("indicator")
+    assert alone.loc["x", "hurdle"]
 
 
-def test_coincident_tests_are_a_family_of_their_own() -> None:
-    # Detectors pass easily; in one family they would loosen the bar of the leading tests.
-    easy = [_measured(0.0001, indicator=f"d{i}", score="recession_risk", timing="coincident",
-                      detect_delay_weeks=4.0, false_detection=0.0) for i in range(5)]  # fmt: skip
-    lead = [_measured(p, indicator=f"l{p}", score="recession_risk") for p in (0.004, 0.9)]
-    frame = sc.finish([*easy, *lead]).set_index("indicator")
-    assert frame.loc["l0.004", "q"] == pytest.approx(0.008)
-    assert frame.loc["d0", "q"] == pytest.approx(0.0001)
+def test_the_other_runs_count_in_the_family() -> None:
+    cards = [_measured(0.004, indicator="x"), _measured(0.03, indicator="y")]
+    frame = sc.finish(cards, [0.5] * 98).set_index("indicator")
+    assert frame.loc["x", "q"] == pytest.approx(0.004 * 100)
+    assert len(frame) == 2  # they are counted, not reported
+    # Small p values elsewhere loosen the bar, as Benjamini-Hochberg does.
+    helped = sc.finish(cards, [0.0001] * 98).set_index("indicator")
+    assert helped.loc["x", "q"] == pytest.approx(0.004 * 100 / 99)
+    # Untested cards and controls take no place in it.
+    extra = [_card(status="not enough events before 2000", indicator="u"),
+             _measured(0.9, indicator="c", control="negative")]  # fmt: skip
+    again = sc.finish([*extra, *cards], [0.5] * 98).set_index("indicator")
+    assert again.loc["x", "q"] == pytest.approx(0.004 * 100)
+    assert np.isnan(again.loc["u", "q"])
 
 
 def test_coincident_is_the_same_as_graded_on_detection_speed() -> None:
@@ -235,6 +251,40 @@ def test_mirror_fill_keeps_the_observed_run_and_fills_both_ends() -> None:
     # Reflection backwards from the start: 2, 2, 4 (the run read backwards from its 2nd value).
     np.testing.assert_array_equal(out[:3], [4.0, 2.0, 2.0])
     assert out[7] == 2.0  # reflection forwards, around the last value: run[-2]
+
+
+def test_filled_columns_keep_the_correlation_with_the_other_columns() -> None:
+    rng = np.random.default_rng(0)
+    common = np.cumsum(rng.normal(size=600)) / 10
+    truth = common[:, None] * [1.0, 2.0, -1.0] + rng.normal(0, 0.05, (600, 3)) + [0.0, 5.0, 1.0]
+    x = truth.copy()
+    x[:240, 1] = np.nan
+    x[:400, 2] = np.nan
+    x[450, 2] = np.nan  # an inner gap
+    out = sc.fill_columns(x)
+    known = ~np.isnan(x)
+    np.testing.assert_array_equal(out[known], x[known])
+    assert not np.isnan(out).any()
+    for j, first in ((1, 240), (2, 400)):
+        # The filled months follow the common movement, as the true ones did.
+        assert abs(np.corrcoef(out[:first, j], truth[:first, j])[0, 1]) > 0.8
+        old = sc._mirror_fill(x[:, j])[:first]
+        assert np.corrcoef(old, truth[:first, j])[0, 1] < 0.8
+    # The order of the columns does not matter to a column's own filling.
+    np.testing.assert_allclose(sc.fill_columns(x[:, [2, 0, 1]]), out[:, [2, 0, 1]])
+
+
+def test_filled_columns_without_anything_to_learn_from_are_mirrored() -> None:
+    col = np.array([np.nan, np.nan, 1.0, 3.0, 2.0, 4.0])
+    np.testing.assert_array_equal(sc.fill_columns(col[:, None])[:, 0], sc._mirror_fill(col))
+    flat = np.full(6, 7.0)
+    np.testing.assert_array_equal(sc.fill_columns(np.c_[flat, col])[:, 1], sc._mirror_fill(col))
+    # A constant column stays exactly constant: its AUC must stay exactly 0.5.
+    constant = np.array([np.nan, np.nan, 0.1, 0.1, 0.1, 0.1])
+    moving = np.arange(6.0) ** 2
+    assert np.unique(sc.fill_columns(np.c_[moving, constant])[:, 1]).tolist() == [0.1]
+    with pytest.raises(DataError, match="empty column"):
+        sc.fill_columns(np.c_[moving, np.full(6, np.nan)])
 
 
 def test_detection_delay_and_false_detections() -> None:
@@ -376,6 +426,33 @@ def test_pooled_p_finds_a_shared_signal() -> None:
     null = sc.Pool(pool.codes, months, np.column_stack([_pct(_ar1(360, 0.8, rng))
                                                          for _ in range(4)]), y, masks)  # fmt: skip
     assert sc.pooled_p(null, masks, FAST, rng)[1] > 0.01
+
+
+def test_the_pooled_test_and_the_sector_noise_line_use_the_filled_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the surrogates are made from: a late sample follows the others before it starts."""
+    rng = np.random.default_rng(7)
+    x = np.cumsum(rng.normal(size=(300, 3)), axis=0) + np.cumsum(rng.normal(size=300))[:, None]
+    x[:150, 1] = np.nan
+    y = (rng.random((300, 3)) < 0.3).astype("float64")
+    days = pd.date_range("1970-01-02", periods=300, freq="W-FRI")
+    seen = []
+
+    def watched(filled: np.ndarray, reps: int, *_: object, **__: object) -> np.ndarray:
+        seen.append(filled)
+        return np.repeat(filled[None], reps, axis=0)
+
+    monkeypatch.setattr(sc, "iaaft", watched)
+    monkeypatch.setattr(pn, "iaaft", watched)
+    pool = sc.Pool(("US", "AA", "BB"), days, x, y, ~np.isnan(x))
+    next(sc._pool_draws(pool, FAST, rng))
+    flag = np.where(np.isnan(x), np.nan, 0.0)
+    panel = pn.Panel(pool.codes, days, x, y, y == 0, flag, 12, ((), (), ()))
+    next(iter(pn._noise_panels(panel, FAST, rng)))
+    assert len(seen) == 2
+    for filled in seen:
+        np.testing.assert_array_equal(filled, sc.fill_columns(x))
 
 
 def test_the_pool_holds_every_sample_from_1950_to_1999(monkeypatch: pytest.MonkeyPatch) -> None:

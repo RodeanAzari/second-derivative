@@ -23,6 +23,7 @@ from second_derivative.ingest.stamping import alfred_rows
 from second_derivative.store import asof as asof_mod
 from second_derivative.store.asof import asof, write_observations
 from second_derivative.store.schema import connect
+from second_derivative.validation import bootstrap as bs
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.international import load_international, market_version
 from second_derivative.validation.markets import load_markets
@@ -245,6 +246,24 @@ def test_markets_with_few_events_are_left_out_and_n_eff_follows_the_label_correl
     assert res.events == events
     rho = label_corr(sub_y, np.ones_like(sub_y, dtype=bool))
     assert res.n_eff == pytest.approx(events / (1 + rho))
+
+
+def test_the_block_length_is_measured_on_the_filled_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool = _pool(1.5, 1)
+    pool.x[:120, 1] = np.nan
+    pool.masks[:120, 1] = False
+    seen = []
+    block_length = bs.block_length
+
+    def watched(x: np.ndarray, least: float) -> float:
+        seen.append(x)
+        return block_length(x, least)
+
+    monkeypatch.setattr(bs, "block_length", watched)
+    hm.run_test("s", "indicator", pool, FAST, np.random.SeedSequence(1), per_market=False)
+    np.testing.assert_array_equal(seen[0], sc.fill_columns(pool.x))
 
 
 def test_no_market_with_events_is_reported_not_scored() -> None:
