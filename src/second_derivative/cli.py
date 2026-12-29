@@ -292,6 +292,9 @@ def build_parser() -> argparse.ArgumentParser:
     uid.add_argument("--workers", type=int, default=8)
     serve = commands.add_parser("serve", help="show the web app on this machine only")
     serve.add_argument("--port", type=int, default=8800)
+    commands.add_parser(
+        "recession", help="gate of Recession Risk from the yield curve (reports/recession_v1.md)"
+    )
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -537,6 +540,25 @@ def _scorecards(args: argparse.Namespace) -> int:
     )  # fmt: skip
     to_csv_frame(frame).to_csv(SCORECARDS_CSV, index=False, float_format="%.6g")
     return _write(SCORECARDS_REPORT, text)
+
+
+RECESSION_REPORT = Path("reports/recession_v1.md")
+
+
+def _recession() -> int:
+    from second_derivative.backtest import recession
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    study = recession.run(con, load_indicators())
+    con.close()
+    text = recession.build_report(
+        study, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", git_hash()
+    )
+    return _write(RECESSION_REPORT, text)
 
 
 def _composite(args: argparse.Namespace) -> int:
@@ -3028,6 +3050,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _holdout_run(args)
     if args.command == "freeze-check":
         return _freeze_check(args)
+    if args.command == "recession":
+        return _recession()
     if args.command == "m7":
         return _m7(args)
     return _report(args)
