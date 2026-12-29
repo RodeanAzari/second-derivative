@@ -96,8 +96,8 @@ def build_report(
         "",
         "Every pre-registered indicator (the MVP indicators of spec/08 §8.1, margin debt and "
         "wave 1 of the candidate basket, §8.4) against every score it feeds, on pre-2000 data "
-        "only (§2 rule 3), in one run so each Benjamini-Hochberg family is whole; plus "
-        "the controls. The holdout (US 2000-2026, held-out markets) is not opened.",
+        "only (§2 rule 3); plus the controls. The holdout (US 2000-2026, held-out "
+        "markets) is not opened.",
         "",
         "- **Feature:** the indicator's expanding percentile against its own history as known "
         "each week (§6), turned by its pre-registered sign so 100 = more risk. Weekly grid "
@@ -106,8 +106,8 @@ def build_report(
         "1950-1999; for the indicators with international versions (`config/international."
         "yaml`), Correction Risk is tested on the pooled discovery samples instead (US "
         "and the discovery markets before 2000 on their frozen T_m labels, event-weighted AUC, "
-        "multivariate surrogates). Benjamini-Hochberg within each tier and score (coincident "
-        "indicators apart), "
+        "multivariate surrogates). Benjamini-Hochberg over every market and sector test of this "
+        "code together (this report and both sector scorecards), "
         f"q < {FDR_Q}, and the tier's p hurdle (A {_p(hurdle_p('A'))}, B "
         f"{_p(hurdle_p('B'))}).",
         "- **Simulated markets:** an indicator made from the same prices as the label is also "

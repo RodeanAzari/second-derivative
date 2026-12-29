@@ -126,7 +126,7 @@ The owner wants the largest possible candidate basket, including unconventional 
 
 **a) Pre-register every candidate before it is tested.** Each YAML gets `tier`, `family`, a one-line `hypothesis` (mechanism and expected sign, or "no clear mechanism"), and fixed parameters chosen from a small menu (windows 13/26/52 weeks; thresholds = top/bottom quintile or decile by expanding percentile). Nothing is tuned after seeing results; every variant goes in the trial log.
 
-**b) Tiers are separate testing families with rising hurdles,** and within a tier each score fed is a family of its own: Benjamini-Hochberg runs per tier and score (repair 4, `spec/decisions.md` 2026-12-27), with the coincident indicators apart, since they are tested on another label. Every year before 2000 is in the discovery test, so the replication asked for below can only come from the holdout.
+**b) Tiers have rising hurdles,** and all of them share one false-discovery family: Benjamini-Hochberg at q < 0.10 runs over every tested indicator × score of the market run and both sector batches together (owner, `spec/decisions.md` 2026-12-28; the power study `reports/m7_v3.md` found 5 to 7% of finds false, where a family per tier and score gave 7 to 22%). Controls stay apart. The three runs save their p-values per code version (`backtest/family.py`), and none writes its report before all three exist. Every year before 2000 is in the discovery test, so the replication asked for below can only come from the holdout.
 
 | Tier | What | Discovery hurdle (training) | Extra requirement | Minimum grade to get weight |
 |---|---|---|---|---|

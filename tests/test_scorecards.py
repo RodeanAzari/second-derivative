@@ -119,7 +119,7 @@ def _measured(p: float, **kw: object) -> sc.Card:
     return _card(**defaults)
 
 
-def test_finish_applies_bh_within_tier_and_the_tier_hurdle() -> None:
+def test_finish_applies_one_bh_and_each_tiers_hurdle() -> None:
     a_pass = _measured(0.001, indicator="a1")
     a_miss = _measured(0.01, indicator="a2")  # above tier A's 0.0062
     b_ok_for_a = _measured(0.003, indicator="b1", tier="B")  # below A's hurdle, above B's
@@ -132,14 +132,13 @@ def test_finish_applies_bh_within_tier_and_the_tier_hurdle() -> None:
     assert frame.loc["a2", "accuracy"] == pytest.approx(20.0)  # capped at 20
     assert hurdle_p("B") < 0.003 < hurdle_p("A")
     assert not frame.loc["b1", "hurdle"]
-    # BH within tier: tier A has 2 tests (q of 0.01 = 0.01 x 2/2); tier B's one test keeps
-    # its p (over all three tests it would be 0.003 x 3/2).
+    # One family of three, whatever the tier: p x 3 / rank.
+    assert frame.loc["a1", "q"] == pytest.approx(0.001 * 3)
+    assert frame.loc["b1", "q"] == pytest.approx(0.003 * 3 / 2)
     assert frame.loc["a2", "q"] == pytest.approx(0.01)
-    assert frame.loc["a1", "q"] == pytest.approx(0.002)
-    assert frame.loc["b1", "q"] == pytest.approx(0.003)
 
 
-def test_bh_q_counts_every_test_in_the_tier() -> None:
+def test_bh_q_counts_every_test() -> None:
     # One p of 0.001 among 200 nulls at p = 0.5: q = 0.001 * 201 > 0.10 is false here, but
     # among 200 tests at p = 0.0005 each q stays small; the count matters.
     many = [_measured(0.5, indicator=f"n{i}") for i in range(200)]
@@ -148,26 +147,42 @@ def test_bh_q_counts_every_test_in_the_tier() -> None:
     assert not frame.loc["x", "hurdle"]  # q 0.201 >= 0.10
 
 
-def test_each_score_is_a_family_of_its_own() -> None:
-    # Repair 4: 200 hopeless tests of one score must not sink a finding on another.
-    many = [_measured(0.5, indicator=f"n{i}") for i in range(200)]
-    mine = [_measured(p, indicator=f"r{p}", score="recession_risk") for p in (0.001, 0.004)]
-    control = _measured(0.9, indicator="c", score="recession_risk", control="negative")
-    frame = sc.finish([*many, *mine, control]).set_index("indicator")
-    assert frame.loc["r0.001", "q"] == pytest.approx(0.002)
-    assert frame.loc["r0.004", "q"] == pytest.approx(0.004)
-    assert frame.loc["r0.001", "hurdle"]
+def test_every_indicator_test_is_in_one_family_and_controls_are_not() -> None:
+    """Owner, 2026-12-28: the 10% holds over everything tested, so hopeless tests of another
+    score, tier or timing count against a finding."""
+    others = [_measured(0.5, indicator=f"n{i}") for i in range(20)]
+    others += [_measured(0.5, indicator=f"b{i}", tier="B", score="bear_risk") for i in range(20)]
+    speed = {"timing": "coincident", "detect_delay_weeks": 4.0, "false_detection": 0.0}
+    for i in range(20):
+        others.append(_measured(0.5, indicator=f"d{i}", score="recession_risk", **speed))
+    mine = _measured(0.004, indicator="x", score="recession_risk")
+    controls = [
+        _measured(0.9, indicator="c", score="recession_risk", control="negative"),
+        _measured(0.001, indicator="p", score="recession_risk", control="positive"),
+    ]
+    frame = sc.finish([*others, mine, *controls]).set_index("indicator")
+    assert frame.loc["x", "q"] == pytest.approx(0.004 * 61)
+    assert not frame.loc["x", "hurdle"]
     assert frame.loc["c", "q"] == pytest.approx(0.9)
+    assert frame.loc["p", "q"] == pytest.approx(0.001)
+    alone = sc.finish([mine, *controls]).set_index("indicator")
+    assert alone.loc["x", "hurdle"]
 
 
-def test_coincident_tests_are_a_family_of_their_own() -> None:
-    # Detectors pass easily; in one family they would loosen the bar of the leading tests.
-    easy = [_measured(0.0001, indicator=f"d{i}", score="recession_risk", timing="coincident",
-                      detect_delay_weeks=4.0, false_detection=0.0) for i in range(5)]  # fmt: skip
-    lead = [_measured(p, indicator=f"l{p}", score="recession_risk") for p in (0.004, 0.9)]
-    frame = sc.finish([*easy, *lead]).set_index("indicator")
-    assert frame.loc["l0.004", "q"] == pytest.approx(0.008)
-    assert frame.loc["d0", "q"] == pytest.approx(0.0001)
+def test_the_other_runs_count_in_the_family() -> None:
+    cards = [_measured(0.004, indicator="x"), _measured(0.03, indicator="y")]
+    frame = sc.finish(cards, [0.5] * 98).set_index("indicator")
+    assert frame.loc["x", "q"] == pytest.approx(0.004 * 100)
+    assert len(frame) == 2  # they are counted, not reported
+    # Small p values elsewhere loosen the bar, as Benjamini-Hochberg does.
+    helped = sc.finish(cards, [0.0001] * 98).set_index("indicator")
+    assert helped.loc["x", "q"] == pytest.approx(0.004 * 100 / 99)
+    # Untested cards and controls take no place in it.
+    extra = [_card(status="not enough events before 2000", indicator="u"),
+             _measured(0.9, indicator="c", control="negative")]  # fmt: skip
+    again = sc.finish([*extra, *cards], [0.5] * 98).set_index("indicator")
+    assert again.loc["x", "q"] == pytest.approx(0.004 * 100)
+    assert np.isnan(again.loc["u", "q"])
 
 
 def test_coincident_is_the_same_as_graded_on_detection_speed() -> None:

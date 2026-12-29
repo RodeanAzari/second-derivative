@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from second_derivative.backtest.window import frozen_split
 from second_derivative.errors import DataError
@@ -696,18 +696,24 @@ def run_card(
 # --- Across tests -----------------------------------------------------------------------------
 
 
-def finish(cards: Sequence[Card]) -> pd.DataFrame:
-    """Return one row per test with BH q within each tier, score and timing (on the hurdle p of
-    every tested card; coincident indicators are graded on another label than leading ones;
-    negative and positive controls are separate families), the hurdle, the Accuracy Score, gates
-    and grade (§10c.7). `lookahead_risk` indicators are capped at grade B (CLAUDE.md §5)."""
+def finish(cards: Sequence[Card], others: ArrayLike = ()) -> pd.DataFrame:
+    """Return one row per test with its BH q (on the hurdle p of every tested card), the hurdle,
+    the Accuracy Score, gates
+    and grade (§10c.7). `lookahead_risk` indicators are capped at grade B (CLAUDE.md §5).
+
+    All indicators are one family, whatever their tier, score or timing, together with `others`:
+    the hurdle p of the runs graded with this one (`backtest.family`; owner, spec/decisions.md
+    2026-12-28). Controls stay apart, by kind, tier, score and timing."""
     rows = [asdict(c) for c in cards]
     frame = pd.DataFrame(rows)
     frame["q"] = np.nan
-    families = (
-        frame[frame.status == "tested"].groupby(["tier", "score", "timing", "control"]).groups
-    )
-    for _, idx in families.items():
+    tested = frame[frame.status == "tested"]
+    own = tested[tested.control == ""]
+    if len(own):
+        family = np.r_[own["p_hurdle"].to_numpy(dtype="float64"), np.asarray(others, dtype=float)]
+        frame.loc[own.index, "q"] = benjamini_hochberg(family)[: len(own)]
+    controls = tested[tested.control != ""].groupby(["tier", "score", "timing", "control"]).groups
+    for _, idx in controls.items():
         frame.loc[idx, "q"] = benjamini_hochberg(frame.loc[idx, "p_hurdle"].to_numpy())
     out = []
     for _, r in frame.iterrows():

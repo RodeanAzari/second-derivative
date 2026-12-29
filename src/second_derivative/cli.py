@@ -160,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     scards.add_argument(
         "--batch", type=int, choices=(1, 2), default=1,
         help="1: the step-4 tests; 2: the crowding and valuation indicators and the Relative "
-        "Opportunity scores, a family of their own (reports/sector_scorecards_v2.md)",
+        "Opportunity scores (reports/sector_scorecards_v2.md)",
     )  # fmt: skip
     scards.add_argument("--seed", type=int, default=20261202)
 
@@ -479,6 +479,7 @@ def _scorecards(args: argparse.Namespace) -> int:
         os.environ.setdefault(var, "1")
     import pandas as pd
 
+    from second_derivative.backtest import family
     from second_derivative.backtest import scorecards as scs
     from second_derivative.backtest import simulated_run as sr
     from second_derivative.backtest.controls import drawdown_from_high
@@ -492,6 +493,8 @@ def _scorecards(args: argparse.Namespace) -> int:
     from second_derivative.validation.markets import load_markets
     from second_derivative.validation.simulated_null import check_sizes
 
+    code = code_key()
+    shared = family.folder(Settings().data_dir, code)
     db = Settings().data_dir / "second_derivative.duckdb"
     con = connect(db)
     common = scs.common_inputs(con)
@@ -509,11 +512,8 @@ def _scorecards(args: argparse.Namespace) -> int:
     settings, by_tier = scs.frozen_settings()
     drawdown = drawdown_from_high(spx, pd.DatetimeIndex(common.grid))
     controls = scs.control_jobs(prepared, common, drawdown, settings, args.seed, by_tier)
-    code = code_key()
-    # Saved work is reused only by the same code; uncommitted code saves nothing.
-    checkpoint = None if code is None else (
-        Settings().data_dir / "checkpoints" / "scorecards" / code
-    )  # fmt: skip
+    # Saved work is reused only by the same code.
+    checkpoint = Settings().data_dir / "checkpoints" / "scorecards" / str(code)
     con = connect(db)
     study = sr.build_study(con, prepared, common, by_tier, settings.noise_reps, args.seed)
     con.close()
@@ -523,7 +523,8 @@ def _scorecards(args: argparse.Namespace) -> int:
         prepared, specs, common, settings, args.seed, args.workers, by_tier, controls, checkpoint,
         nulls,
     )  # fmt: skip
-    frame = sc.finish(cards)
+    family.save(shared, "market", cards)
+    frame = sc.finish(cards, family.others(shared, "market"))
     sr.check_not_simulated(frame)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(
@@ -1225,6 +1226,7 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
         os.environ.setdefault(var, "1")
     import pandas as pd
 
+    from second_derivative.backtest import family
     from second_derivative.backtest import scorecards as scs
     from second_derivative.backtest import sector_scorecards as ss
     from second_derivative.backtest import simulated_sector_run as sr
@@ -1238,6 +1240,8 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     from second_derivative.validation.panel import Panel
     from second_derivative.validation.simulated_null import check_sizes
 
+    code = code_key()
+    shared = family.folder(Settings().data_dir, code)
     db = Settings().data_dir / "second_derivative.duckdb"
     sectors = load_sectors()
     tested = ss.testable(sectors)
@@ -1261,21 +1265,22 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     import dataclasses
 
     settings = dataclasses.replace(settings, loeo_first_break=True)
-    code = code_key()
-    # Saved work is reused only by the same code; uncommitted code saves nothing.
+    # Saved work is reused only by the same code.
     name = "sector_scorecards" if args.batch == 1 else f"sector_scorecards_v{args.batch}"
     saved = Settings().data_dir / "checkpoints"
-    checkpoint = None if code is None else saved / name / code
+    checkpoint = saved / name / str(code)
     # One set of paths for both batches: the second batch finds the first one's saved.
     con = connect(db)
     study = sr.build_study(con, every, specs, tested, thresholds, by_tier, settings, args.seed)
     con.close()
-    paths = None if code is None else saved / "simulated_sectors" / code
+    paths = saved / "simulated_sectors" / str(code)
     nulls = sr.run_study(study, args.workers, paths)
     check_sizes({k: n.aucs for k, n in nulls.items()})  # before a real card is compared with a path
     cards = ss.run_all(panels, specs, inputs, dates, settings, by_tier, args.seed, args.workers,
                        checkpoint, ss.BATCH_CONTROL_SCORES[args.batch], nulls)  # fmt: skip
-    frame = sc.finish(cards)
+    run = f"sectors-{args.batch}"
+    family.save(shared, run, cards)
+    frame = sc.finish(cards, family.others(shared, run))
     notes = {k: (v if isinstance(v, str) else v[2]) for k, v in feats.items()}
     text = build_report(
         frame, settings, args.seed, by_tier, sectors, thresholds, notes,
