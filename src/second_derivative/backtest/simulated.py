@@ -53,8 +53,9 @@ SHILLER = ("shiller:cape", "shiller:price")
 MARGIN = "finra:margin_debt"
 SCALED = (*SHILLER, MARGIN)  # real series that move one for one with the path's price
 OPEN_FROM = pd.Timestamp("1972-01-01")  # the S&P 500's stored opens are not real ones before
-# Made from stock prices, but no path can be built for them: they keep the surrogate p, and
-# passing a hurdle on it alone stops the run (`simulated_run.check_not_simulated`).
+# Made from stock prices, but no path can be built for them: they, and the readers of option
+# prices (`no_paths`), keep the surrogate p, and passing a hurdle on it alone stops the run
+# (`simulated_run.check_not_simulated`).
 NOT_SIMULATED = {
     "complexity_timing": "one path takes 40 s",
     "cay": "the share holdings inside household wealth are not stored",

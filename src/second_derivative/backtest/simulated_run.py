@@ -23,6 +23,7 @@ from second_derivative.backtest import scorecards as scs
 from second_derivative.backtest import simulated as sm
 from second_derivative.backtest.window import TRAINING, Window
 from second_derivative.errors import DataError
+from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.validation.metrics import auc
 from second_derivative.validation.pooled_study import event_count
 from second_derivative.validation.scorecard import DISCOVERY_YEARS, MIN_EVENTS
@@ -108,10 +109,11 @@ def build_study(
     full: Collection[tuple[str, str]] | None = None,
 ) -> Study:
     """Return the study of every prepared indicator that reads a market price, for the scores
-    labelled by prices and with enough real events to be tested. Negative controls (tier N)
-    keep the surrogate test alone. `full` (holdout only): the tests with a full card; the others
-    get `DESCRIPTIVE_PATHS` and no noise line, and an indicator that cannot be simulated is
-    named in `skipped` instead of stopping the run, which has been opened by then."""
+    labelled by prices and with enough real events to be tested. Negative controls (tier N) and
+    indicators without paths (`simulated.no_paths`) keep the surrogate test alone. `full`
+    (holdout only): the tests with a full card; the others get `DESCRIPTIVE_PATHS` and no noise
+    line, and an indicator that cannot be simulated is named in `skipped` instead of stopping
+    the run, which has been opened by then."""
     plans: dict[str, sm.FeaturePlan] = {}
     tests: list[SimTest] = []
     skipped: dict[str, str] = {}
@@ -119,8 +121,9 @@ def build_study(
     for ind, p in sorted(prepared.items()):
         if not isinstance(p, scs.Prepared) or p.spec.tier == "N":
             continue
-        if full is not None and (why := sm.no_paths(p.spec)) is not None:
-            skipped[ind] = why
+        if (why := sm.no_paths(p.spec)) is not None:
+            if full is not None:
+                skipped[ind] = why
             continue
         if not sm.needs_simulation(p.spec):
             continue
@@ -266,10 +269,12 @@ def study_key(study: Study) -> str:
     return hashlib.sha256(pickle.dumps((study.real, plans, rest), protocol=5)).hexdigest()
 
 
-def check_not_simulated(frame: pd.DataFrame) -> None:
-    """Raise DataError if an indicator made from stock prices that has no simulated paths passes
-    its hurdle (`frame`: `scorecard.finish` output): it would rest on the surrogate p alone."""
-    passed = frame[frame.indicator.isin(sm.NOT_SIMULATED) & frame.hurdle.astype(bool)]
+def check_not_simulated(frame: pd.DataFrame, specs: Mapping[str, IndicatorSpec]) -> None:
+    """Raise DataError if an indicator made from stock or option prices without simulated paths
+    passes its hurdle (`frame`: `scorecard.finish` output): it would rest on the surrogate p
+    alone. Negative controls (tier N) always do."""
+    alone = {k for k, s in specs.items() if s.tier != "N" and sm.no_paths(s) is not None}
+    passed = frame[frame.indicator.isin(alone) & frame.hurdle.astype(bool)]
     passed = passed[passed.score.isin(sm.PRICE_SCORES)]
     if not passed.empty:
         names = ", ".join(f"{r.indicator} x {r.score}" for _, r in passed.iterrows())

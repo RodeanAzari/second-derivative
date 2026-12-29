@@ -9,7 +9,7 @@ from datetime import datetime
 import pandas as pd
 from scipy import stats
 
-from second_derivative.backtest.simulated import NOT_SIMULATED
+from second_derivative.backtest.simulated import NOT_SIMULATED, VIX_OPTIONAL
 from second_derivative.provenance import git_hash, library_versions
 from second_derivative.validation import scorecard as sc
 from second_derivative.validation.score import FDR_Q, hurdle_p
@@ -262,8 +262,10 @@ def simulated_section(tested: pd.DataFrame) -> list[str]:
              ""]  # fmt: skip
     lines += simulated_table(sim, garch=True)
     why = "; ".join(f"`{k}` ({v})" for k, v in NOT_SIMULATED.items())
-    lines += ["", f"Made from stock prices but not simulated, so judged on the surrogate p: {why}. "
-              "The run stops if one of them passes its hurdle."]  # fmt: skip
+    lines += ["", f"Made from stock prices but not simulated, so judged on the surrogate p: {why}; "
+              "and every indicator that reads the VIX or Cboe option data, except "
+              f"`{VIX_OPTIONAL}` (a real option price does not fit a simulated market). The run "
+              "stops if one of them passes its hurdle."]  # fmt: skip
     return lines
 
 
