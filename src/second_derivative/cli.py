@@ -295,6 +295,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "recession", help="gate of Recession Risk from the yield curve (reports/recession_v1.md)"
     )
+    commands.add_parser(
+        "sector-ranking", help="gate of the sector risk ranking (reports/sector_ranking_v1.md)"
+    )
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -559,6 +562,33 @@ def _recession() -> int:
         study, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", git_hash()
     )
     return _write(RECESSION_REPORT, text)
+
+
+RANKING_REPORT = Path("reports/sector_ranking_v1.md")
+
+
+def _sector_ranking() -> int:
+    import numpy as np
+
+    from second_derivative.backtest import sector_ranking as rk
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    levels, market = rk.load_levels(con)
+    con.close()
+    panels = [rk.panel(levels, market, lag) for lag in (rk.SOURCE_LAG, rk.ONE_DAY)]
+    at_source, one_day = (
+        {k: rk.score(o, p.outcome) for k, o in rk.orders(p).items()} for p in panels
+    )
+    first = panels[0]
+    shuffled = rk.placebo(rk.ranking(first), first.outcome, np.random.default_rng(rk.SEED))
+    text = rk.build_report(
+        at_source, one_day, shuffled, first.outcome, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-", git_hash(),
+    )  # fmt: skip
+    return _write(RANKING_REPORT, text)
 
 
 def _composite(args: argparse.Namespace) -> int:
@@ -3052,6 +3082,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _freeze_check(args)
     if args.command == "recession":
         return _recession()
+    if args.command == "sector-ranking":
+        return _sector_ranking()
     if args.command == "m7":
         return _m7(args)
     return _report(args)
