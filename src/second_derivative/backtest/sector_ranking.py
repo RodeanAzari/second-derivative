@@ -41,7 +41,7 @@ class Panel:
 
     volatility: pd.DataFrame
     drawdown: pd.DataFrame
-    fixed: pd.DataFrame  # volatility over all history so far
+    fixed: pd.DataFrame  # average of the volatilities of every day so far
     outcome: pd.DataFrame
 
 
@@ -82,6 +82,7 @@ def panel(levels: pd.DataFrame, market: pd.Series, lag_days: int) -> Panel:
     days = pd.DatetimeIndex(levels.index)
     returns = levels.pct_change(fill_method=None).to_numpy()
     rel = np.log(levels.to_numpy()) - np.log(market.reindex(days).to_numpy())[:, None]
+    usual = pd.DataFrame(returns).rolling(DAYS).std().expanding().mean().to_numpy()
     last = np.flatnonzero(np.r_[days.month[1:] != days.month[:-1], False])
     rows = last[(days.year[last] >= DECADES[0]) & (last + DAYS < len(days))]
     out: dict[str, list[np.ndarray]] = {k: [] for k in ("vol", "dd", "fixed", "fall")}
@@ -92,12 +93,9 @@ def panel(levels: pd.DataFrame, market: pd.Series, lag_days: int) -> Panel:
         past, window = rel[e - DAYS + 1 : e + 1], returns[e - DAYS + 1 : e + 1]
         ahead = rel[i + 1 : i + DAYS + 1] - rel[i]
         ok = ~np.isnan(window).any(axis=0) & ~np.isnan(ahead).any(axis=0)
-        seen = returns[: e + 1][:, ok]
-        full = np.full(len(ok), np.nan)
-        full[ok] = np.nanstd(seen, axis=0, ddof=1)
         out["vol"].append(np.where(ok, window.std(axis=0, ddof=1), np.nan))
         out["dd"].append(np.where(ok, past.max(axis=0) - past[-1], np.nan))
-        out["fixed"].append(full)
+        out["fixed"].append(np.where(ok, usual[e], np.nan))
         out["fall"].append(np.where(ok, np.maximum(-ahead.min(axis=0), 0.0), np.nan))
         if ok.sum() < MIN_SECTORS:
             raise DataError(f"{days[i]:%Y-%m-%d}: {ok.sum()} sectors with full history")

@@ -62,6 +62,8 @@ def test_weeks_inside_a_recession_are_not_scored(good: bl.Study) -> None:
         (rc.WHOLE, {"calib_slope": 0.49}, [True, True, False]),
         (rc.WHOLE, {"calib_slope": 2.01}, [True, True, False]),
         (rc.WHOLE, {"calib_slope": float("nan")}, [True, True, False]),
+        (rc.WHOLE, {"calib_slope": 0.5}, [True, True, True]),
+        (rc.WHOLE, {"calib_slope": 2.0}, [True, True, True]),
     ],
 )
 def test_each_condition_decides_alone(
@@ -76,6 +78,39 @@ def test_each_condition_decides_alone(
     text = rc.build_report(study, datetime(2026, 12, 29, tzinfo=UTC), "x", "abc")
     assert ("**Gate: passed.**" in text) == all(met)
     assert ("**Gate: NOT passed.**" in text) == (not all(met))
+
+
+def test_equal_log_loss_is_not_better(good: bl.Study) -> None:
+    same = rc.card(good, "base_rate", rc.WHOLE).log_loss
+    cards = [
+        replace(c, log_loss=same) if (c.baseline, c.sample) == (rc.MODEL, rc.WHOLE) else c
+        for c in good.cards
+    ]
+    assert not rc.gate(replace(good, cards=cards))[0].met
+
+
+def test_run_scores_the_curve_on_the_recession_label(
+    good: bl.Study, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    curve = good.features[rc.CURVE]
+    labels = good.labels.assign(correction_risk=0.0, bear_risk=0.0)
+    asked = []
+
+    def values(_con: object, spec: object, grid: object) -> pd.Series:
+        asked.append((spec, grid))
+        return curve
+
+    monkeypatch.setattr(rc, "weekly_values", values)
+    monkeypatch.setattr(bl, "weekly_labels", lambda _con: labels)
+    monkeypatch.setattr(bl, "BOOT_REPS", 20)
+    study = rc.run(None, {rc.CURVE: "the curve"})  # type: ignore[arg-type,dict-item]  # stubs
+    assert asked == [("the curve", bl.grid())]
+    assert {(c.baseline, c.target) for c in study.cards} == {
+        ("base_rate", "recession_risk"), (rc.MODEL, "recession_risk"),
+    }  # fmt: skip
+    assert rc.card(study, rc.MODEL, rc.WHOLE).log_loss == pytest.approx(
+        rc.card(good, rc.MODEL, rc.WHOLE).log_loss
+    )
 
 
 def test_the_report_never_prints_a_p_of_zero_or_nan(good: bl.Study) -> None:

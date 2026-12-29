@@ -50,7 +50,7 @@ def test_inputs_and_outcome_match_a_direct_calculation() -> None:
     ahead = rel.loc[t:].iloc[1:253] - rel.loc[t]
     returns = known["s3"].pct_change()
     assert p.volatility.loc[t, "s3"] == pytest.approx(returns.iloc[-252:].std())
-    assert p.fixed.loc[t, "s3"] == pytest.approx(returns.std())
+    assert p.fixed.loc[t, "s3"] == pytest.approx(returns.rolling(252).std().mean())
     assert p.drawdown.loc[t, "s3"] == pytest.approx(past.max() - past.iloc[-1])
     assert p.outcome.loc[t, "s3"] == pytest.approx(max(-ahead.min(), 0.0))
 
@@ -67,6 +67,43 @@ def test_the_outcome_covers_exactly_the_next_252_trading_days(moving: rk.Panel) 
         assert (after > before + 1.0) == seen
         if not seen:
             assert after == pytest.approx(before)
+
+
+def test_a_month_end_one_day_short_of_a_full_year_ahead_is_left_out(moving: rk.Panel) -> None:
+    levels, market = _levels(_moving())
+    t = moving.outcome.index[100]
+    i = int(DAYS.searchsorted(t))
+    for days, kept in ((i + 252, False), (i + 253, True)):
+        idx = rk.panel(levels.iloc[:days], market, rk.ONE_DAY).outcome.index
+        assert (t in idx) == kept
+
+
+def test_a_sector_without_a_full_year_ahead_is_not_ranked(moving: rk.Panel) -> None:
+    levels, market = _levels(_moving())
+    t = moving.outcome.index[100]
+    levels.iloc[int(DAYS.searchsorted(t)) + 200 :, 3] = np.nan
+    p = rk.panel(levels, market, rk.ONE_DAY)
+    for frame in (p.volatility, p.drawdown, p.fixed, p.outcome):
+        assert np.isnan(frame.loc[t, "s3"])
+        assert frame.loc[t].notna().sum() == 11
+
+
+def test_decades_and_the_20_percent_fall_by_hand() -> None:
+    months = pd.DatetimeIndex(["1979-12-31", "1980-01-31", "1989-12-29", "1990-01-31"])
+    up = [1.0, 2.0, 3.0]
+    order = pd.DataFrame([up] * 4, index=months)
+    # The riskiest third is the last column: down exp(-0.21) = 19%, then exp(-0.23) = 21%.
+    falls = [[0.0, 0.1, 0.21], [0.0, 0.1, 0.23], [0.23, 0.1, 0.0], [0.0, 0.1, 0.23]]
+    r = rk.score(order, pd.DataFrame(falls, index=months))
+    assert r.monthly.to_list() == pytest.approx([1.0, 1.0, -1.0, 1.0])
+    assert r.decades == pytest.approx({1970: 1.0, 1980: 0.0, 1990: 1.0})
+    assert (r.top, r.bottom) == (0.5, 0.25)
+
+
+def test_no_better_than_the_fixed_list_is_a_miss(moving: rk.Panel) -> None:
+    results = _results(moving)
+    results[rk.STATIC] = results[rk.RANKING]
+    assert [c.met for c in rk.gate(results)] == [True, True, False]
 
 
 def test_no_input_changes_when_later_prices_do() -> None:
@@ -145,6 +182,8 @@ def test_mean_test_allows_for_overlap() -> None:
     mean, p = rk.mean_test(np.array([1.0, 2.0, 3.0]), lag=0)
     assert mean == 2.0
     assert p == pytest.approx(1.1045e-05, rel=1e-3)
+    # Deviations -1, 0, 2, -1: 6/4 plus 2 x half of -2/4 is 1; over 4 months, z = 2 / 0.5.
+    assert rk.mean_test(np.array([1.0, 2.0, 4.0, 1.0]), lag=1)[1] == pytest.approx(3.167e-05, 1e-3)
 
 
 def test_too_few_sectors_or_a_missing_market_day_is_an_error() -> None:
