@@ -1,11 +1,21 @@
 """The three scorecard runs share one false-discovery family (backtest/family.py)."""
 
+import argparse
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
-from second_derivative.backtest import family
+from second_derivative import cli
+from second_derivative.backtest import controls, family, scorecards_report
+from second_derivative.backtest import scorecards as scs
+from second_derivative.backtest import simulated_run as sr
 from second_derivative.errors import DataError
+from second_derivative.indicators import registry
+from second_derivative.store import asof
+from second_derivative.store.schema import connect
 from second_derivative.validation.scorecard import Card
 
 
@@ -41,3 +51,36 @@ def test_runs_of_other_code_never_mix(tmp_path: Path) -> None:
         family.others(family.folder(tmp_path, "new"), "market")
     with pytest.raises(DataError, match="commit the code first"):
         family.folder(tmp_path, None)
+
+
+def test_the_market_run_waits_for_the_sectors_and_is_graded_with_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`sd scorecards` with stand-ins for the data and the cards."""
+    connect(tmp_path / "second_derivative.duckdb").close()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(cli, "code_key", lambda: "abc")
+    monkeypatch.setattr(cli, "SCORECARDS_CSV", tmp_path / "cards.csv")
+    monkeypatch.setattr(cli, "SCORECARDS_REPORT", tmp_path / "cards.md")
+    common = SimpleNamespace(grid=[date(1999, 12, 31)])
+    monkeypatch.setattr(scs, "common_inputs", lambda _: common)
+    monkeypatch.setattr(asof, "asof", lambda *_: pd.DataFrame({"value": [1.0]}))
+    monkeypatch.setattr(controls, "drawdown_from_high", lambda *_: None)
+    monkeypatch.setattr(registry, "load_indicators", dict)
+    for module, name, value in (
+        (scs, "prepare_all", {}), (scs, "control_jobs", ()), (sr, "build_study", None),
+        (sr, "run_study", {}), (scs, "run_all", [_card("a", 0.004)]),
+    ):  # fmt: skip
+        monkeypatch.setattr(module, name, lambda *_, value=value, **__: value)
+    monkeypatch.setattr(scorecards_report, "build_report", lambda *_: "report")
+    args = argparse.Namespace(workers=1, seed=1)
+    with pytest.raises(DataError, match="no report written"):
+        cli._scorecards(args)
+    assert not (tmp_path / "cards.md").exists()
+    where = family.folder(tmp_path, "abc")
+    family.save(where, "sectors-1", [_card(f"s{i}", 0.5) for i in range(60)])
+    family.save(where, "sectors-2", [_card(f"t{i}", 0.5) for i in range(39)])
+    assert cli._scorecards(args) == 0
+    row = pd.read_csv(tmp_path / "cards.csv").iloc[0]
+    assert row.q == pytest.approx(0.004 * 100)
+    assert not row.hurdle
