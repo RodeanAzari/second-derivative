@@ -285,8 +285,8 @@ def _noise_panels(p: Panel, settings: sc.Settings, rng: np.random.Generator) -> 
     rows = np.flatnonzero(known.any(axis=1))
     sl = slice(int(rows[0]), int(rows[-1]) + 1)
     filled = sc.fill_columns(p.x[sl])
-    # Surrogates keep each column's values, so a cut at the same quantile keeps the real flag's
-    # time in alarm.
+    # Surrogates keep each filled column's values, so a cut at the known values' quantile keeps
+    # the real flag's time in alarm (nearly, where many rows were unknown).
     cuts = np.full(len(p.codes), np.inf)
     for j in range(len(p.codes)):
         k = known[:, j]
