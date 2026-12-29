@@ -60,7 +60,7 @@ def gate(study: bl.Study) -> list[Check]:
         Check(
             f"Better than the base rate, {WHOLE.split()[-1]} (one-sided p < {MAX_P:.2f})",
             f"log loss {whole.log_loss:.3f} against {base.log_loss:.3f}, "
-            f"p {whole.dm_p_vs_base:.3f}",
+            f"p {_p(whole.dm_p_vs_base)}",
             whole.log_loss < base.log_loss and whole.dm_p_vs_base < MAX_P,
         ),
         Check(
@@ -76,6 +76,10 @@ def gate(study: bl.Study) -> list[Check]:
             SLOPE[0] <= whole.calib_slope <= SLOPE[1],
         ),
     ]
+
+
+def _p(v: float) -> str:
+    return "n/a" if np.isnan(v) else "<0.001" if v < 0.001 else f"{v:.3f}"
 
 
 def build_report(study: bl.Study, generated_at: datetime, snapshot: str, code: str) -> str:
@@ -117,14 +121,17 @@ def build_report(study: bl.Study, generated_at: datetime, snapshot: str, code: s
             f"| {'Yield curve' if c.baseline == MODEL else 'Base rate'} | {c.sample} | {c.weeks} "
             f"| {c.spells} | {c.base_rate:.1%} | {c.auc:.2f} ({c.auc_ci[0]:.2f}-{c.auc_ci[1]:.2f}) "
             f"| {c.log_loss:.3f} | {c.bss:+.2f} | {c.calib_intercept:.2f}, {c.calib_slope:.2f} "
-            f"| {c.dm_p_vs_base:.3f} | {c.years_with_slope or '-'} |"
+            f"| {_p(c.dm_p_vs_base)} | {c.years_with_slope or '-'} |"
         )
     return "\n".join([
         *lines,
         "",
         "## Limits",
         "",
-        "- A handful of recessions: every interval here is wide.",
+        "- A handful of recessions: every interval here is wide. A start counts in both parts "
+        "when its 12 months span them (1990).",
+        "- Each fit uses a week once its 12 months are over, but NBER dates a recession up to 21 "
+        "months late. The score as shown must wait for that (spec/decisions.md 2026-12-29).",
         "- The base rate is the expanding average of the earlier weeks, so its AUC says nothing.",
         "- The weeks left out close up, so the 52-week window of the Diebold-Mariano test spans "
         "more than a year around each recession.",

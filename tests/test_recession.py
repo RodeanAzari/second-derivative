@@ -78,6 +78,17 @@ def test_each_condition_decides_alone(
     assert ("**Gate: NOT passed.**" in text) == (not all(met))
 
 
+def test_the_report_never_prints_a_p_of_zero_or_nan(good: bl.Study) -> None:
+    cards = [replace(c, dm_p_vs_base=1e-9) if c.baseline == rc.MODEL else c for c in good.cards]
+    text = rc.build_report(
+        replace(good, cards=cards), datetime(2026, 12, 29, tzinfo=UTC), "x", "abc"
+    )
+    assert "p <0.001" in text
+    assert "| n/a |" in text
+    assert "0.000 |" not in text
+    assert "nan |" not in text
+
+
 def test_a_missing_scorecard_is_an_error(good: bl.Study) -> None:
     with pytest.raises(DataError, match="0 scorecards"):
         rc.gate(replace(good, cards=[c for c in good.cards if c.sample != rc.PARTS[1]]))
