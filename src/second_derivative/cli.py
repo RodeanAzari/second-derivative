@@ -484,6 +484,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     from second_derivative.backtest import simulated_run as sr
     from second_derivative.backtest.controls import drawdown_from_high
     from second_derivative.backtest.scorecards_report import build_report, to_csv_frame
+    from second_derivative.errors import DataError
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.settings import Settings
     from second_derivative.store.asof import asof
@@ -525,11 +526,14 @@ def _scorecards(args: argparse.Namespace) -> int:
     )  # fmt: skip
     family.save(shared, "market", cards)
     frame = sc.finish(cards, family.others(shared, "market"))
-    sr.check_not_simulated(frame)
+    try:
+        sr.check_not_simulated(frame)
+    except DataError as why:
+        family.refuse(shared, "market", why)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
     text = build_report(
         frame, settings, args.seed, paths, datetime.now(NEW_YORK),
-        str(snapshot[0]) if snapshot else "-", by_tier,
+        f"{snapshot[0] if snapshot else '-'}; {family.label(shared)}", by_tier,
     )  # fmt: skip
     to_csv_frame(frame).to_csv(SCORECARDS_CSV, index=False, float_format="%.6g")
     return _write(SCORECARDS_REPORT, text)
@@ -1284,7 +1288,8 @@ def _sector_scorecards(args: argparse.Namespace) -> int:
     notes = {k: (v if isinstance(v, str) else v[2]) for k, v in feats.items()}
     text = build_report(
         frame, settings, args.seed, by_tier, sectors, thresholds, notes,
-        datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", args.batch,
+        datetime.now(NEW_YORK), f"{snapshot[0] if snapshot else '-'}; {family.label(shared)}",
+        args.batch,
     )  # fmt: skip
     csv_path = Path(str(SECTOR_SCORECARDS_CSV).format(batch=args.batch))
     to_csv_frame(frame).to_csv(csv_path, index=False, float_format="%.6g")

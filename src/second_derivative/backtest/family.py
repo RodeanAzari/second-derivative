@@ -4,9 +4,12 @@ batches (spec/10 §10b.10(b); owner, spec/decisions.md 2026-12-28).
 Each run is a command of its own that takes hours. It saves its p values in a folder named after
 the code, and can only be graded with those of the other two from the same code."""
 
+import hashlib
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
+import numpy as np
 import pandas as pd
 
 from second_derivative.errors import DataError
@@ -51,5 +54,20 @@ def others(where: Path, run: str) -> Floats:
             f"no report written: the grades also need {' and '.join(f'`{m}`' for m in missing)} "
             f"at this code. This run is saved; then repeat `{COMMANDS[run]}`, which will reuse it"
         )
-    p = pd.concat([pd.read_csv(where / f"{r}.csv", float_precision="round_trip") for r in rest])
-    return p["p"].to_numpy(dtype="float64")
+    p = pd.concat([pd.read_csv(where / f"{r}.csv", dtype="string") for r in rest])["p"]
+    return np.array([float(v) for v in p], dtype="float64")
+
+
+def refuse(where: Path, run: str, why: DataError) -> NoReturn:
+    """Take back the p values of a run that may not be graded, so that no other run uses them."""
+    (where / f"{run}.csv").unlink()
+    raise DataError(f"{why}. Reports of the other runs already graded with this one do not count")
+
+
+def label(where: Path) -> str:
+    """Return the family's size and a fingerprint of its p values for a report. The three reports
+    must show the same one: a run repeated with other values leaves the others out of date."""
+    texts = [(where / f"{r}.csv").read_text(encoding="utf-8") for r in sorted(COMMANDS)]
+    size = sum(len(t.splitlines()) - 1 for t in texts)
+    mark = hashlib.sha256("".join(texts).encode()).hexdigest()[:12]
+    return f"graded in one family of {size} tests, `{mark}` (the same in all three reports)"

@@ -19,7 +19,7 @@ of §10c.10:
 - **Leave-one-episode-out** for tests that come close to their hurdle; the **noise line** from
   surrogates run through the same score; M4 matched random alarms for the flag.
 Benjamini-Hochberg, the hurdle and the grade are applied across all tests afterwards
-(`finish`), since they need every p-value of a tier and score.
+(`finish`), since they need every p-value of the family.
 """
 
 import contextlib

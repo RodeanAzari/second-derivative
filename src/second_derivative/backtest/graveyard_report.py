@@ -314,8 +314,8 @@ def build_report(
         "",
         "- Training grades only. The frozen test (phase 4) decides the published grades; an "
         "indicator kept here can still fail it.",
-        "- The expected number kept by luck is the Benjamini-Hochberg bound within each tier "
-        "and score, taken over the tests that passed the tier's hurdle; kept indicators also had "
-        "to clear the other gates, so the bound is conservative.",
+        "- The expected number kept by luck is 10% of the tests that passed the hurdle. That limit "
+        "holds over all market and sector tests together, so for the market alone or one tier it "
+        "is a guide; kept indicators also had to clear the other gates.",
     ]
     return "\n".join(out) + "\n"
