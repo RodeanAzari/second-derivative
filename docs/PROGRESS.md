@@ -64,10 +64,10 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    5 to 7% false finds, 9 to 10% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
    (`backtest/family.py`), and the international pooled test, which was too lenient, is repaired. Few useful indicators are found
    (10 to 17%): expect few grades.
-   **Start here: the regrade, only after the owner's OK.** Commit first (uncommitted code is refused). Run `sd scorecards`,
-   `sd sector-scorecards` and `sd sector-scorecards --batch 2`; the first two end with "no report written" because each needs the
-   others' p-values; then repeat those two (saved work is reused). They held the machine ~16 h and ~38 h before the speed-up: time
-   a part first, and stay clear of the scheduled jobs.
+   **Start here: the regrade is running** (owner's OK 2026-12-29), from the worktree `~/sd-regrade` through
+   `data/checkpoints/regrade/go.sh`, one to two days. Its log is `go.log` there. It pauses for the scheduled jobs; started again on
+   the same code it reuses all saved work. It ends with "all three reports written, one family" or FAILED. Then: show the owner
+   every grade won and lost, correct the web evidence pages, bring the reports to `main`, remove the worktree.
 5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**

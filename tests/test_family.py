@@ -99,7 +99,7 @@ def test_the_market_run_waits_for_the_sectors_and_is_graded_with_them(
     assert row.q == pytest.approx(0.004 * 100)
     assert not row.hurdle
 
-    def unsimulated(_: pd.DataFrame) -> None:
+    def unsimulated(*_: object) -> None:
         raise DataError("needs simulated markets")
 
     # A market run that may not be graded takes its p values back.

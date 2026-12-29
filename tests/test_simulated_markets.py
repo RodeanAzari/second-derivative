@@ -328,15 +328,33 @@ def test_every_indicator_made_from_stock_prices_is_simulated_or_named() -> None:
 
 
 def test_an_unsimulated_indicator_may_not_pass_its_hurdle() -> None:
+    specs = load_indicators()
+    names = ["complexity_timing", "cay", "curve_10y3m", "vix_level", "vol_touch_prob"]
     frame = pd.DataFrame({
-        "indicator": ["complexity_timing", "cay", "curve_10y3m"],
-        "score": ["correction_risk", "recession_risk", "correction_risk"],
-        "hurdle": [False, True, True],
+        "indicator": names,
+        "score": ["correction_risk", "recession_risk", "correction_risk", "bottoming",
+                  "correction_risk"],
+        "hurdle": [False, True, True, False, True],
     })  # fmt: skip
-    sr.check_not_simulated(frame)  # only a price-based score counts, and only for those named
-    frame.loc[0, "hurdle"] = True
-    with pytest.raises(DataError, match="complexity_timing x correction_risk"):
-        sr.check_not_simulated(frame)
+    sr.check_not_simulated(frame, specs)  # only a price-based score counts, and only without paths
+    for row, message in ((0, "complexity_timing x correction_risk"), (3, "vix_level x bottoming")):
+        one = frame.copy()
+        one.loc[row, "hurdle"] = True
+        with pytest.raises(DataError, match=message):
+            sr.check_not_simulated(one, specs)
+
+
+def test_readers_of_option_prices_have_no_paths() -> None:
+    """Owner's log, 2026-12-29: since the 1990s are tested they have events before 2000; two of
+    them stopped the regrade while it set up its paths."""
+    specs = load_indicators()
+    why = {k: sm.no_paths(s) for k, s in specs.items()}
+    options = {k for k, w in why.items() if w is not None} - set(sm.NOT_SIMULATED)
+    assert {"market_mood", "vrp", "mood_vix_gap", "vix_level", "mood_put_call"} <= options
+    assert why["vol_touch_prob"] is None
+    for k in options:
+        keys = {series_key(r) for r in input_refs(specs[k])}
+        assert any(x == sm.VIX or x.startswith("cboe:") for x in keys), k
 
 
 def test_no_input_reaches_past_the_feature_end(real: sm.RealMarket) -> None:
@@ -764,7 +782,9 @@ def test_only_price_based_tests_with_enough_events_are_simulated(
     control = prepared("spx_drawdown", y)
     ready: dict[str, scs.Prepared | str] = {
         "spx_drawdown": prepared("spx_drawdown", y), "cape": prepared("cape", rare),
-        "curve_10y3m": prepared("curve_10y3m", y), "vrp": "no usable data",
+        "curve_10y3m": prepared("curve_10y3m", y), "ebp": "no usable data",
+        # They read option prices: enough events, but no paths, and no stop.
+        "vrp": prepared("vrp", y), "market_mood": prepared("market_mood", y),
         "ma200": replace(control, spec=control.spec.model_copy(update={"tier": "N"})),
     }  # fmt: skip
     # Take the whole small window as discovery.

@@ -527,7 +527,7 @@ def _scorecards(args: argparse.Namespace) -> int:
     family.save(shared, "market", cards)
     frame = sc.finish(cards, family.others(shared, "market"))
     try:
-        sr.check_not_simulated(frame)
+        sr.check_not_simulated(frame, specs)
     except DataError as why:
         family.refuse(shared, "market", why)
     paths = {k: p.path for k, p in prepared.items() if isinstance(p, scs.Prepared)}
