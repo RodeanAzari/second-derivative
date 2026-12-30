@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% import "parts.html" as p %}
+{% block title %}{{ row.name }}{% endblock %}
+{% block main %}
+<nav class="tabs" aria-label="Scores">{% for x in scores %}<a href="/scores/{{ x }}"{% if x == score %} aria-current="page"{% endif %}>{{ names[x] }}</a>{% endfor %}</nav>
+<div class="page">
+<section class="hero" aria-label="{{ row.name }}">
+  <figure><figcaption><b>{{ row.name }}: level, slope, acceleration</b>{{ p.ranges("/scores/" ~ score ~ "?", span, ranges) }}</figcaption>{{ figure }}</figure>
+  <div>
+    <h1>{{ row.name }}</h1>
+    <p class="muted">The chance of {{ row.event }}, from the yield curve alone.</p>
+    <p class="late">{{ row.note|capitalize }}.</p>
+    <div class="level"><b class="{{ row.kind }}">{{ row.level }}</b><span>{{ row.state }}<br>its normal is {{ row.base }}</span></div>
+    {{ p.readings(reading) }}
+  </div>
+</section>
+<div class="two"><section aria-labelledby="wh"><h2 id="wh">Where the number comes from</h2>
+<p>One input: the <a href="/evidence/curve_10y3m">10-year minus the 3-month Treasury yield</a>. When short rates come close to long ones or pass them, a recession has more often followed. The number turns that gap into a chance, learned from the years before 2000 and not changed since.</p>
+<p>The yields are monthly averages, so the chance moves about once a month.</p></section>
+<section aria-labelledby="tr"><h2 id="tr">How much to trust it</h2>
+<p>From 1970 to 1999 it did clearly better than always stating the normal level, but that rests on four recessions, and the curve was already known to do well in those years. Whether it still works after 1999 has not been tested.</p>
+<p>It asks whether a recession will start. Once one has begun, that question is not open and the number means little. The official dates come 4 to 21 months late, so this can be the case before anyone knows.</p></section></div>
+</div>
+{% endblock %}

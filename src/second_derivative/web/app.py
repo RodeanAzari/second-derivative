@@ -82,6 +82,12 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
     def score_page(request: Request, score: ScoreId, span: Span = "2y") -> Response:
         d = data()
         w = d.week(None)
+        if score == pages.CHANCE:
+            return page(
+                request, "recession.html", "today", d, score=score, scores=OWN_SCORES, span=span,
+                ranges=list(pages.RANGES), row=pages.score_row(d, score, w),
+                figure=pages.figure(d, score, w, span), reading=pages.chance_reading(d, w),
+            )  # fmt: skip
         return page(
             request, "score.html", "today", d, score=score, scores=OWN_SCORES, span=span,
             ranges=list(pages.RANGES), week=w, row=pages.score_row(d, score, w),

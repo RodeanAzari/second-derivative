@@ -20,6 +20,7 @@ from markupsafe import Markup
 from second_derivative.backtest import graveyard_report as gy
 from second_derivative.backtest.holdout import report_hash
 from second_derivative.backtest.readouts_report import NAMES
+from second_derivative.backtest.recession import CURVE
 from second_derivative.errors import DataError
 from second_derivative.indicators.registry import store_series_id
 from second_derivative.indicators.schema import IndicatorSpec, Threshold
@@ -380,12 +381,14 @@ def detail(d: AppData, folder: Path, indicator: str, span: str | None) -> dict[s
         "decades": [(k, num(v, 2)) for k, v in t["decades"]],
         "why": "; ".join(t["reasons"]) or _passed("Passed", t),
     } for t in x["tests"]]  # fmt: skip
+    held = [s for s in x["signs"] if s in OWN_SCORES
+            and any(m["id"] == x["id"] for m in d.members[s])]  # fmt: skip
     return _notes(r) | {
         "x": x, "score": score, "now": now, "trust": _trust(x), "detected": _detected(x),
         "figure": figure,
         "colour": colour, "turned": x["signs"][x["score"]] == -1, "span": span,
         "ranges": list(RANGES), "tests": tests, "quiet": x["score"] in RESTING,
         "level": DASH if pct is None else num(float(pct.iloc[-1]), 0),
-        "used": [pages.NAMES[s] for s in x["signs"] if s in OWN_SCORES
-                 and any(m["id"] == x["id"] for m in d.members[s])],
+        "used": [pages.NAMES[s] for s in held if s != pages.CHANCE or x["id"] == CURVE],
+        "matching": bool(held),
     }  # fmt: skip

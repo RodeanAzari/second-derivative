@@ -2,7 +2,8 @@
 
 The score is the chance that an NBER recession starts within 12 months, from a logistic
 regression on the level of `curve_10y3m`: the `yield_curve` baseline of `backtest.baselines`,
-unchanged. Design, gate and what was known beforehand: spec/decisions.md 2026-12-29."""
+unchanged. Design, gate and what was known beforehand: spec/decisions.md 2026-12-29. `shown` is
+the chance the web app shows, for every week to today; it scores nothing."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,10 +14,13 @@ import numpy as np
 import pandas as pd
 
 from second_derivative.backtest import baselines as bl
+from second_derivative.backtest.labels import add_months
 from second_derivative.errors import DataError
 from second_derivative.indicators.compute import weekly_values
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.provenance import library_versions
+from second_derivative.scores.trend import trend_table
+from second_derivative.validation.mapping import fit_logit
 
 CURVE = "curve_10y3m"
 MODEL = "yield_curve"
@@ -24,6 +28,9 @@ SEED = 20261229
 MAX_P = 0.10  # one-sided Diebold-Mariano against the base rate
 SLOPE = (0.5, 2.0)  # calibration slope
 WHOLE, *PARTS = bl.SAMPLES
+# NBER dates a recession up to 21 months late, so a week teaches the shown chance only then.
+WAIT_MONTHS = bl.HORIZON_MONTHS + bl.NBER_DATING_LAG_MONTHS
+LAST_FIT = 2000  # nothing is trained on later years (CLAUDE.md §2 rule 3)
 
 
 @dataclass(frozen=True)
@@ -42,6 +49,25 @@ def run(con: duckdb.DuckDBPyConnection, specs: Mapping[str, IndicatorSpec]) -> b
     chosen = [b for b in bl.BASELINES if b.id in ("base_rate", MODEL)]
     return bl.run_study(features, bl.weekly_labels(con), np.random.default_rng(SEED),
                         baselines=chosen, targets=("recession_risk",))  # fmt: skip
+
+
+def shown(curve: pd.Series, label: pd.Series, normal: pd.Series) -> pd.DataFrame:
+    """Return, per week, the chance (%) that a recession starts within 12 months with its trend,
+    `normal_level` (how often one followed, %) and the curve itself. Refitted each January from
+    1970 on the weeks settled by then (`WAIT_MONTHS`); the fit of January 2000 stays in force."""
+    weeks = pd.DatetimeIndex(curve.index)
+    model = next(b for b in bl.BASELINES if b.id == MODEL)
+    x = bl.model_input(model, curve, len(weeks))
+    y = label.reindex(weeks).to_numpy(dtype="float64")
+    settled = pd.DatetimeIndex(add_months(weeks, WAIT_MONTHS))
+    usable = ~np.isnan(x) & ~np.isnan(y)
+    chance = np.full(len(weeks), np.nan)
+    for year in range(bl.FIRST_TEST_YEAR, LAST_FIT + 1):
+        train = usable & (settled < pd.Timestamp(year, 1, 1))
+        use = (weeks.year >= year if year == LAST_FIT else weeks.year == year) & ~np.isnan(x)
+        chance[use] = 100.0 * fit_logit(x[train], y[train]).predict(x[use])
+    table = trend_table(pd.Series(chance, index=weeks), ())
+    return table.assign(normal_level=normal.reindex(weeks), curve=curve)
 
 
 def card(study: bl.Study, name: str, sample: str) -> bl.Card:

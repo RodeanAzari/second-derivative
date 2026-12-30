@@ -9,7 +9,7 @@
 <div class="scroll"><table class="data stack">
 <thead><tr><th>Score</th><th class="r">Level</th><th class="r">Vs normal</th><th class="r">1 wk</th><th class="r">4 wk</th><th class="r">13 wk</th><th class="r">Slope /wk</th><th class="r">Acceleration</th><th>State</th><th class="r">26 weeks</th></tr></thead>
 <tbody>{% for x in rows %}<tr>
-<th scope="row">{% if link %}<a href="/scores/{{ x.id }}">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}</th>
+<th scope="row">{% if link %}<a href="/scores/{{ x.id }}">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}{% if x.note %}<span class="sub">{{ x.note }}</span>{% endif %}</th>
 <td class="r num big {{ x.kind }}" data-l="Level">{{ x.level }}</td><td class="r num {{ x.kind }}" data-l="Vs normal">{{ x.vs }}</td><td class="r num hide" data-l="1 wk">{{ x.d1 }}</td><td class="r num" data-l="4 wk">{{ x.d4 }}</td><td class="r num" data-l="13 wk">{{ x.d13 }}</td><td class="r num hide" data-l="Slope">{{ x.slope }}</td><td class="r num hide" data-l="Acceleration">{{ x.accel }}</td><td class="{{ x.kind }}" data-l="State">{{ x.state }}</td><td class="r hide">{{ x.spark }}</td>
 </tr>{% endfor %}</tbody></table></div>
 {% endmacro %}
@@ -34,14 +34,14 @@
   <figure><figcaption><b>Conditions index: level, slope, acceleration</b>{{ ranges(base, s.span, s.ranges) }}</figcaption>{{ s.figure }}</figure>
   <div>
     <h1>{{ s.verdict }}</h1>
-    <p class="muted">Recession Risk is at {{ s.recession.level }}, {{ s.recession.state|lower }}. {% if s.fragile %}{{ s.fragile.words }}{% endif %}</p>
+    <p class="muted">{% if s.recession.kind == "none" %}Recession Risk {{ "is" if link else "was" }} not published.{% else %}Recession Risk is at {{ s.recession.level }}, {{ s.recession.state|lower }} ({{ s.recession.note }}).{% endif %} {% if s.fragile %}{{ s.fragile.words }}{% endif %}</p>
     <div class="level"><b class="{{ s.kind }}">{{ s.level }}</b><span>Conditions index<br>{{ s.rank }} percentile of its weeks since {{ s.since }}</span></div>
     {{ readings(s.reading) }}
     {{ falls(s.falls) }}
   </div>
 </section>
 <section aria-labelledby="all"><h2 id="all">All scores</h2>{{ scores(s.rows, link) }}
-<p class="note">Normal is 50, the middle of each score's own history. Elevated starts at 60. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
+<p class="note">Normal is 50, the middle of each score's own history, and elevated starts at 60. Recession Risk is a chance instead: its normal is how often a recession followed, {{ s.recession.base }}, and elevated starts 10 points above that. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
 <div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved the Conditions index this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
 <section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ heat(s.heat) }}</section></div>
 {% endmacro %}
