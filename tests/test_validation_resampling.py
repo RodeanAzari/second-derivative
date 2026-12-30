@@ -75,6 +75,11 @@ def test_block_length_says_when_a_series_is_too_short_to_measure() -> None:
         optimal_block_length(e[:-1])
 
 
+def test_a_series_that_never_changes_gets_the_least_block_length() -> None:
+    assert bs.block_length(np.ones(20), 13.0) == 13.0
+    assert bs.block_length(np.ones((20, 2)), 13.0) == 13.0
+
+
 def test_skill_on_too_few_weeks_counts_as_no_skill() -> None:
     """Eight scored weeks, as in a simulated sector (spec/decisions.md 2026-12-29)."""
     rng = np.random.default_rng(8)
