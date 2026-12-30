@@ -17,6 +17,7 @@ from second_derivative.errors import DataError
 
 Ints = NDArray[np.int64]
 Floats = NDArray[np.float64]
+MIN_BLOCK_ROWS = 11  # what `arch.bootstrap.optimal_block_length` accepts
 
 
 def stationary_indices(n: int, mean_block: float, rng: np.random.Generator) -> Ints:
@@ -41,12 +42,16 @@ def block_length(x: ArrayLike, min_length: float) -> float:
     """Return the mean block length: Politis & White (2004, as corrected by Patton, Politis &
     White 2009) for the stationary bootstrap, never below `min_length` (the label horizon in
     grid steps, e.g. 52 weeks for a 12-month label, §10c.5). `x` is one series or several
-    columns (the longest suggested length is used)."""
+    columns (the longest suggested length is used). A series that never changes suggests no
+    length, so it gets `min_length`. `DataError` below `MIN_BLOCK_ROWS` rows,
+    where the length cannot be estimated."""
     a = np.asarray(x, dtype="float64")
     if np.isnan(a).any():
         raise DataError("block_length: input contains NaN")
+    if len(a) < MIN_BLOCK_ROWS:
+        raise DataError(f"block_length: {len(a)} rows, needs {MIN_BLOCK_ROWS}")
     table = optimal_block_length(a)
-    return float(max(table["stationary"].max(), min_length))
+    return float(np.fmax(table["stationary"].max(), min_length))
 
 
 def segments(episode: ArrayLike) -> tuple[list[Ints], list[Ints]]:
