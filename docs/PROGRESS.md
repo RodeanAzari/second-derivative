@@ -60,12 +60,12 @@ run. One PR per repair. **Next, in order:**
    5 to 7% false finds, 9 to 10% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
    (`backtest/family.py`), and the international pooled test, which was too lenient, is repaired. Few useful indicators are found
    (10 to 17%): expect few grades.
-   **The regrade is done** (2026-12-30) and score members follow it. Left: correct the web evidence pages (built on the branch below).
-5. **Start here: built on branch `feat/recession-curve` (worktree `~/sd-rec`), to be merged next** (designs, results and the owner's
-   choices: `spec/decisions.md` there, 2026-12-29). Before 2000, walk-forward: **Recession Risk from the curve** passes; shown as a
-   marked chance, since `curve_10y3m` earned its C; page not built. **Sector risk ranking** passes
-   (0.28 against 0.16 for a fixed list); page not built. **Horizon ladder** fails at 1 and 3 months: no forecast of falls beats
-   the average, so Correction Risk becomes the "Conditions index" on the pages, with how often falls followed beside it.
+   **The regrade is done** (2026-12-30); score members and the web evidence pages follow it.
+5. **Built and checked before 2000** (designs, results, the owner's choices: `spec/decisions.md` 2026-12-29 and 30): **Recession Risk
+   from the curve** passes and `curve_10y3m` earned its C, so it may be shown as a marked chance; **sector risk ranking** passes
+   (0.28 against 0.16 for a fixed list); **horizon ladder** fails, so Correction Risk is the "Conditions index" on the pages, with how
+   often falls followed beside it, and Bear Risk has no row. **Start here: the Recession Risk page,** then the sector ranking page
+   (it has no live source fresher than 75 days). Both must join the holdout components before the freeze.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**
 6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
