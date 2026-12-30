@@ -151,7 +151,13 @@ def build_report(
         "",
         "- Separate events are few and cluster in a few declines, so the intervals are wide.",
         f"- The 3-month chance was below the 1-month chance on {(three < one)[both].mean():.1%} "
-        "of weeks; as shown it is raised to it.",
+        "of weeks.",
+        "- The AUC and the calibration slope are those of the yearly refitted chances pooled over "
+        "30 years. Falls cluster in the 1970s, after two quiet decades, so the refitted average "
+        "level alone scores far below 0.5: an AUC under 0.5 here does not mean that high "
+        "volatility comes before fewer falls.",
+        "- Stated chances below one in a million are cut there, which holds for many quiet weeks "
+        "at 1 month.",
         "- Volatility says that large moves of either sign are likelier, not which way prices go.",
         "- The windows of the last weeks of 1999 end in early 2000, as in every training label.",
         "",

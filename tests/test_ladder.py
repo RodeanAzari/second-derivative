@@ -49,6 +49,28 @@ def test_each_horizon_reads_its_own_chance_and_label() -> None:
         pd.testing.assert_frame_equal(before, ld.run(mixed_s, mixed_l, months, reps=5).probs)
 
 
+def test_the_feature_is_a_10_percent_fall_within_the_horizon() -> None:
+    spec = load_indicators()["vol_touch_prob"]
+    for months in ld.HORIZONS:
+        new = ld.horizon_spec(spec, months)
+        assert new.id == f"vol_touch_prob_{months}m"
+        expected = {**spec.transform.params, "depth": 0.10, "horizon_years": months / 12}  # type: ignore[union-attr]  # a custom transform
+        assert new.transform.params == expected  # type: ignore[union-attr]  # same
+
+
+def test_chances_are_cut_at_one_in_a_million() -> None:
+    stated, labels = _made_up(True)
+    low = stated.index[::7]
+
+    def probs(value: float) -> pd.DataFrame:
+        x = stated.copy()
+        x.loc[low] = value
+        return ld.run(x, labels, 1, reps=5).probs.loc["1970":]
+
+    pd.testing.assert_frame_equal(probs(1e-9), probs(1e-6))
+    assert not np.allclose(probs(1e-5), probs(1e-6))
+
+
 def test_the_sign_is_fixed() -> None:
     stated, labels = _made_up(True)
     study = ld.run(1.0 - stated, labels, 3, reps=20)
@@ -106,19 +128,22 @@ def test_load_reads_each_horizon_and_its_own_label(monkeypatch: pytest.MonkeyPat
     close = 100.0 * np.exp(np.cumsum(0.001 * rng.normal(size=len(days))))
     crash = pd.Timestamp("1980-06-02")
     close[days >= crash] *= 0.87  # enough for the S&P 500 (10%), not for the Nasdaq (15%)
+    nasdaq = np.where(days >= pd.Timestamp("1980-11-03"), 84.0, 100.0)
     con = connect(":memory:")
     rows = pd.DataFrame({
         "series_id": "yahoo:^GSPC:close", "period_date": days, "value": close,
         "available_at": (days + pd.Timedelta(hours=16)).tz_localize("America/New_York"),
         "vintage": pd.NaT, "source": "test",
     })  # fmt: skip
-    other = rows.assign(series_id="yahoo:^IXIC:close", value=100.0)
+    other = rows.assign(series_id="yahoo:^IXIC:close", value=nasdaq)
     write_observations(con, pd.concat([rows, other]), datetime(2026, 1, 1, tzinfo=UTC))
     specs = load_indicators()
     stated, labels = ld.load(con, specs)
     eight_before = WEEKS[crash - pd.Timedelta(weeks=8) > WEEKS][-1]
     assert labels.loc[eight_before].to_dict() == {1: 0.0, 3: 1.0}
     assert labels.loc[WEEKS[crash > WEEKS][-1]].to_dict() == {1: 1.0, 3: 1.0}
+    assert labels.loc[weeks[weeks > crash][0]].to_dict() == {1: 0.0, 3: 0.0}  # it is over
+    assert labels.loc[pd.Timestamp("1980-10-31")].to_dict() == {1: 1.0, 3: 1.0}  # Nasdaq alone
     assert (stated[1] <= stated[3]).all()
     year = weekly_values(con, specs["vol_touch_prob"], grid)
     assert (stated[3] <= year).all()
