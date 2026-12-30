@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-29
+# Progress — updated 2026-12-30
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -35,8 +35,7 @@ margin reads and the gate report are left.
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes ~3 min, over 5 while AlgoVerify runs its tests: then the Stop hook times out.
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
-- Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- The market score cache was rebuilt on 2026-12-27 for repair 5.
+- Scorecards, read-outs and the market score cache are current (2026-12-30); other reports predate the repairs.
 - The evening jobs of 2026-12-29 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
   Labor Department refuses the state claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - The live volatility log has no reading for 2026-12-23 and 24 (stale score cache then): a late reading is not a live one.
@@ -61,14 +60,10 @@ run. One PR per repair. **Next, in order:**
    5 to 7% false finds, 9 to 10% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
    (`backtest/family.py`), and the international pooled test, which was too lenient, is repaired. Few useful indicators are found
    (10 to 17%): expect few grades.
-   **Start here: the regrade is running** (owner's OK 2026-12-29; restarted 21:14 on bc44dfe after a rare case stopped
-   it, PR #188), from the worktree `~/sd-regrade` through `data/checkpoints/regrade/go.sh`: sector runs, market, then the sectors
-   again for their reports; about a day. Its log is `go.log` there. It pauses for the scheduled jobs; started again on the same code
-   it reuses all saved work. It ends with "all three reports written, one family" or FAILED. Then: show the owner
-   every grade won and lost, correct the web evidence pages, bring the reports to `main`, remove the worktree.
-5. **Built on branch `feat/recession-curve` (worktree `~/sd-rec`), merged only after the regrade** (designs, results and the owner's
+   **The regrade is done** (2026-12-30) and score members follow it. Left: correct the web evidence pages (built on the branch below).
+5. **Start here: built on branch `feat/recession-curve` (worktree `~/sd-rec`), to be merged next** (designs, results and the owner's
    choices: `spec/decisions.md` there, 2026-12-29). Before 2000, walk-forward: **Recession Risk from the curve** passes; shown as a
-   marked chance only if `curve_10y3m` also earns a C in the regrade; page not built. **Sector risk ranking** passes
+   marked chance, since `curve_10y3m` earned its C; page not built. **Sector risk ranking** passes
    (0.28 against 0.16 for a fixed list); page not built. **Horizon ladder** fails at 1 and 3 months: no forecast of falls beats
    the average, so Correction Risk becomes the "Conditions index" on the pages, with how often falls followed beside it.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
@@ -95,11 +90,8 @@ run. One PR per repair. **Next, in order:**
   shorter than ALFRED delays; baselines review.
 
 ## Results that shape later work
-- **Under a corrected test neither graded market indicator holds** (2026-12-23, §1.8 of the research file).
-  The one sector grade below is price-based too and has not been rechecked.
-- Only `mood_safe_haven` (Bottoming) and `coppock_curve` (Rebound) earned a market grade; 86
-  rejected (`reports/graveyard_v1.md`). Sector: one grade C (`sector_drawdown_52_week_high`,
-  Sector Bottoming), everything else U.
+- **The regrade of 2026-12-30** (`reports/scorecards_v2.md`): ten market indicators have a C (four warn of a recession, four detect
+  one, two for Correction Risk). `mood_safe_haven`, `coppock_curve` and the one sector grade are lost.
 - **3c-i weakness:** every stock-heavy cell is exceeded more often than 10% (12-16% at the 90th
   percentile, ~7% at the 95th): the engine slightly understates equity tails, and only the Holm
   correction keeps those tests from rejecting (`reports/phase3c_gate.md`).
