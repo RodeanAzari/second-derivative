@@ -99,7 +99,9 @@ def test_the_pages_say_conditions_index_and_show_how_often_falls_followed(
     client: TestClient,
 ) -> None:
     for path in PATHS:
-        assert "Correction Risk" not in client.get(path).text, path
+        text = client.get(path).text
+        assert "Correction Risk" not in text, path
+        assert "volatility alone" not in text, path
     for path in ("/", "/scores/correction_risk", "/time-machine?date=2008-06-06"):
         text = client.get(path).text
         assert "Conditions index" in text

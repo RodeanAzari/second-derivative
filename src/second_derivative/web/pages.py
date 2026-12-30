@@ -234,13 +234,6 @@ def reading(d: AppData, score: str, week: pd.Timestamp) -> list[tuple[str, str]]
     ]  # fmt: skip
     if score == "correction_risk":
         rows.pop()  # it stands beside the score with its shorter horizons (`falls`)
-    if "volatility_only_prob" in r:
-        rows.append(
-            (
-                "Chance from volatility alone",
-                num(100 * float(r["volatility_only_prob"]), 0, unit="%"),
-            )
-        )
     rows.append(("Coverage of inputs, by weight", num(100 * float(r["coverage"]), 0, unit="%")))
     return rows
 
