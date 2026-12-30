@@ -296,6 +296,9 @@ def build_parser() -> argparse.ArgumentParser:
         "recession", help="gate of Recession Risk from the yield curve (reports/recession_v1.md)"
     )
     commands.add_parser(
+        "ladder", help="gate of the 1- and 3-month Correction Risk (reports/ladder_v1.md)"
+    )
+    commands.add_parser(
         "sector-ranking", help="gate of the sector risk ranking (reports/sector_ranking_v1.md)"
     )
     report = commands.add_parser("report", help="generate a report into reports/")
@@ -562,6 +565,26 @@ def _recession() -> int:
         study, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", git_hash()
     )
     return _write(RECESSION_REPORT, text)
+
+
+LADDER_REPORT = Path("reports/ladder_v1.md")
+
+
+def _ladder() -> int:
+    from second_derivative.backtest import ladder
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    stated, labels = ladder.load(con, load_indicators())
+    con.close()
+    studies = {h: ladder.run(stated, labels, h) for h in ladder.HORIZONS}
+    text = ladder.build_report(
+        studies, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", git_hash()
+    )
+    return _write(LADDER_REPORT, text)
 
 
 RANKING_REPORT = Path("reports/sector_ranking_v1.md")
@@ -3082,6 +3105,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _freeze_check(args)
     if args.command == "recession":
         return _recession()
+    if args.command == "ladder":
+        return _ladder()
     if args.command == "sector-ranking":
         return _sector_ranking()
     if args.command == "m7":

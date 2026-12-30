@@ -52,15 +52,16 @@ def card(study: bl.Study, name: str, sample: str) -> bl.Card:
     return found[0]
 
 
-def gate(study: bl.Study) -> list[Check]:
-    """Return the three conditions. A number that is undefined (NaN) meets none of them."""
-    whole, base = card(study, MODEL, WHOLE), card(study, "base_rate", WHOLE)
-    parts = [(s, card(study, MODEL, s), card(study, "base_rate", s)) for s in PARTS]
+def gate(study: bl.Study, model: str = MODEL) -> list[Check]:
+    """Return the three conditions for `model`, which the horizon ladder shares. A number that
+    is undefined (NaN) meets none of them."""
+    whole, base = card(study, model, WHOLE), card(study, "base_rate", WHOLE)
+    parts = [(s, card(study, model, s), card(study, "base_rate", s)) for s in PARTS]
     return [
         Check(
             f"Better than the base rate, {WHOLE.split()[-1]} (one-sided p < {MAX_P:.2f})",
             f"log loss {whole.log_loss:.3f} against {base.log_loss:.3f}, "
-            f"p {_p(whole.dm_p_vs_base)}",
+            f"p {p_text(whole.dm_p_vs_base)}",
             whole.log_loss < base.log_loss and whole.dm_p_vs_base < MAX_P,
         ),
         Check(
@@ -78,7 +79,7 @@ def gate(study: bl.Study) -> list[Check]:
     ]
 
 
-def _p(v: float) -> str:
+def p_text(v: float) -> str:
     return "n/a" if np.isnan(v) else "<0.001" if v < 0.001 else f"{v:.3f}"
 
 
@@ -121,7 +122,7 @@ def build_report(study: bl.Study, generated_at: datetime, snapshot: str, code: s
             f"| {'Yield curve' if c.baseline == MODEL else 'Base rate'} | {c.sample} | {c.weeks} "
             f"| {c.spells} | {c.base_rate:.1%} | {c.auc:.2f} ({c.auc_ci[0]:.2f}-{c.auc_ci[1]:.2f}) "
             f"| {c.log_loss:.3f} | {c.bss:+.2f} | {c.calib_intercept:.2f}, {c.calib_slope:.2f} "
-            f"| {_p(c.dm_p_vs_base)} | {c.years_with_slope or '-'} |"
+            f"| {p_text(c.dm_p_vs_base)} | {c.years_with_slope or '-'} |"
         )
     return "\n".join([
         *lines,
