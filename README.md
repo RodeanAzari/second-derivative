@@ -27,7 +27,10 @@ only what had been published by that date.
 
 ## Screenshots
 
-The local web app, on 2026-12-25. Scores are ranks against their own history, not probabilities.
+The local web app, on 2026-12-25. Two things have changed since. Correction Risk is now called the
+Conditions index, and Bear Risk no longer has a row of its own. Recession Risk is now a chance in
+percent, from the yield curve alone. In these pictures every score is a rank against its own
+history, not a probability.
 
 **Dashboard:** each score's level, how fast it is moving, and whether that is speeding up.
 
@@ -50,7 +53,7 @@ priced by options.
 
 ## Status
 
-As of 2026-12-25. The engines are built and run from the command line. A first version of the web
+As of 2026-12-30. The engines are built and run from the command line. A first version of the web
 app runs on the owner's machine only; [`design/`](design/) holds the designs of all pages. Current position and next steps:
 [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
@@ -77,8 +80,8 @@ the kill criteria are in [`docs/buildplan.md`](docs/buildplan.md) §13.
 
 | Score | Question | Target |
 |---|---|---|
-| Correction Risk | Is a sharp drop getting more likely? | S&P 500 falls 10% or Nasdaq falls 15% within 12 months |
-| Bear Risk | Could it become a bear market? | S&P 500 falls 20% or Nasdaq falls 30% within 12 months |
+| Correction Risk, shown as the Conditions index | How unusual are conditions that might precede a sharp drop? | S&P 500 falls 10% or Nasdaq falls 15% within 12 months |
+| Bear Risk, computed but not shown on its own | Could it become a bear market? | S&P 500 falls 20% or Nasdaq falls 30% within 12 months |
 | Recession Risk | Is the economy rolling over? | An NBER recession starts within 12 months |
 | Bottoming | Has the selloff done most of its damage? | The low is in, or arrives within about 3 months |
 | Rebound | Has a new uptrend started? | No lower low in 12 months, and the S&P 500 higher 6 and 12 months out |
@@ -86,9 +89,15 @@ the kill criteria are in [`docs/buildplan.md`](docs/buildplan.md) §13.
 Each score comes with its normal level (the base rate), 4- and 13-week change, 13-week slope,
 acceleration (how the slope itself is changing), and streak of rising or falling weeks.
 
-All five are shown as **percentiles of their own history, not probabilities**. A reading of 80
-means the score is higher than in about 80% of past weeks. It does not mean an 80% chance of a
-fall. The scores did not earn a probability display; see [below](#what-the-tests-found).
+The scores are shown as **percentiles of their own history, not probabilities**, with one
+exception. A reading of 80 means the score is higher than in about 80% of past weeks. It does not
+mean an 80% chance of a fall. These scores did not earn a probability display; see
+[below](#what-the-tests-found). Beside the Conditions index stands how often a fall followed in the
+past, which is an average and not a forecast.
+
+The exception is **Recession Risk**: the chance that a recession starts within 12 months, from the
+yield curve alone. It passed its test on 1970 to 1999, which held only four recessions, and is
+marked "one input, not yet tested after 1999" wherever it is shown.
 
 **Around the scores:**
 
@@ -113,16 +122,29 @@ opened**, so nothing here is an out-of-sample result.
 
 | Tested | Result | Report |
 |---|---|---|
-| 113 pre-registered market indicators | 2 earned a grade, 86 were rejected, 25 could not be tested | [`graveyard_v1.md`](reports/graveyard_v1.md) |
-| Correction Risk and Bear Risk | Neither beats both the base rate and a volatility-only estimate | [`phase1_gate.md`](reports/phase1_gate.md) |
-| Recession Risk, Bottoming, Rebound | None beats both of its baselines. Recession Risk beats the base rate but not the yield curve alone | [`scores_v1.md`](reports/scores_v1.md) |
-| Analog forecast | The 80% ranges cover 78.0% of outcomes, but the forecast is less accurate than weighting every past episode week equally | [`phase3_gate.md`](reports/phase3_gate.md) |
-| Sector Correction Risk | Beats its baselines in 0 of 13 tested sectors | [`phase3b_gate.md`](reports/phase3b_gate.md) |
-| Portfolio drawdown engine | Passes all 32 coverage tests, but slightly understates losses in stock-heavy portfolios | [`phase3c_gate.md`](reports/phase3c_gate.md) |
-| Volatility outlook | Beats both benchmarks at 9 days only. The 93-day range missed 52% of windows and is withheld | [`volatility_gate.md`](reports/volatility_gate.md) |
+| 113 pre-registered market indicators | 10 earned a C, 87 were rejected, 16 could not be tested | [`scorecards_v2.md`](reports/scorecards_v2.md) |
+| 76 tests of sector indicators | None earned a grade | [`v1`](reports/sector_scorecards_v1.md), [`v2`](reports/sector_scorecards_v2.md) |
+| Recession Risk from the yield curve | Beats the base rate on 1970 to 1999. The curve was already known to do well in those years | [`recession_v1.md`](reports/recession_v1.md) |
+| Chance of a fall within 1 or 3 months, from volatility | Fails at both, so no such chance is shown | [`ladder_v1.md`](reports/ladder_v1.md) |
+| Ranking of sectors by risk | Orders the falls that followed better than a fixed list does (rank correlation 0.28 against 0.16). Not in the app yet | [`sector_ranking_v1.md`](reports/sector_ranking_v1.md) |
+| Correction Risk and Bear Risk * | Neither beats both the base rate and a volatility-only estimate | [`phase1_gate.md`](reports/phase1_gate.md) |
+| Recession Risk as an average of indicators, Bottoming, Rebound * | None beats both of its baselines. The recession average did not beat the yield curve alone, which replaced it | [`scores_v1.md`](reports/scores_v1.md) |
+| Analog forecast * | The 80% ranges cover 78.0% of outcomes, but the forecast is less accurate than weighting every past episode week equally | [`phase3_gate.md`](reports/phase3_gate.md) |
+| Sector Correction Risk * | Beats its baselines in 0 of 13 tested sectors | [`phase3b_gate.md`](reports/phase3b_gate.md) |
+| Portfolio drawdown engine * | Passes all 32 coverage tests, but slightly understates losses in stock-heavy portfolios | [`phase3c_gate.md`](reports/phase3c_gate.md) |
+| Volatility outlook * | Beats both benchmarks at 9 days only. The 93-day range missed 52% of windows and is withheld | [`volatility_gate.md`](reports/volatility_gate.md) |
 
-The two market indicators that earned a grade are `mood_safe_haven` (for Bottoming) and
-`coppock_curve` (for Rebound). One sector indicator earned a C.
+\* Run before the tests were corrected in December 2026, and not repeated since.
+
+C is the highest grade possible before the holdout. Of the ten market indicators that earned one:
+
+- four warn of a recession: `permits`, `near_term_forward_spread`, `curve_10y3m`, `cpi_yoy`
+- four detect a recession that has begun, and give no warning: `uv_recession_classifier`, `sahm`,
+  `chauvet_piger`, `cfnai_ma3`
+- two warn of a market correction: `cpi_reaccel`, `new_orders_shipments`
+
+The corrected tests also took grades away: `mood_safe_haven`, `coppock_curve` and one sector
+indicator had one before.
 
 ## How it works
 
