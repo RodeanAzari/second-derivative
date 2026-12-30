@@ -44,7 +44,7 @@ def test_bad_new_score_configs_are_refused(tmp_path: Path) -> None:
     table = load_categories()
     good = Path("config/scores.yaml").read_text(encoding="utf-8")
     for bad, error in (
-        (good.replace("graded: [mood_safe_haven]", "graded: [cape]"), "not members"),
+        (good.replace("graded: []", "graded: [cape]", 1), "not members"),
         (good.replace("    - retrace_half\n", "    - cape\n"), "not an indicator that feeds"),
         (good.replace("    - vu_ratio_off_peak\n", "    - cape\n"), "not an indicator that feeds"),
     ):

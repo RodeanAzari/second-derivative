@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-29
+# Progress — updated 2026-12-30
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -35,16 +35,14 @@ margin reads and the gate report are left.
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes ~3 min, over 5 while AlgoVerify runs its tests: then the Stop hook times out.
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
-- Every report, scorecard and score cache predates the repairs: stale until the regrade.
-- The market score cache was rebuilt on 2026-12-27 for repair 5.
-- The evening jobs of 2026-12-28 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
+- Scorecards, read-outs and the market score cache are current (2026-12-30); other reports predate the repairs.
+- The evening jobs of 2026-12-29 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
   Labor Department refuses the state claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - The live volatility log has no reading for 2026-12-23 and 24 (stale score cache then): a late reading is not a live one.
 
 ## Handoff
-**Owner, 2026-12-23: "go for it"** on the plan in `research/researchimprovements.md` Part 3: repair the test and regrade;
-Recession Risk from the yield curve alone; sector risk ranking and horizon ladder; freeze on hold. Designs go in
-`spec/decisions.md` before each run. One PR per repair. **Next, in order:**
+**Owner, 2026-12-23: "go for it"** on Part 3 of `research/researchimprovements.md`. Designs go in `spec/decisions.md` before each
+run. One PR per repair. **Next, in order:**
 0. **Web app:** paused; next is item 3. Built: dashboard, a page per score, time machine, volatility outlook and level
    calculator, analogs, model portfolios, evidence. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
@@ -54,21 +52,20 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
-3. **Repair 4:** done (`spec/decisions.md` 2026-12-27, "Repair 4"). No training grade above C before the holdout, so §10b.6 gives at most half weight, and tiers C and P none.
-   **Repair 5:** done (`spec/decisions.md` 2026-12-27, "Repair 5"). The 75-day industry lag stays: no live source. Five
-   sector indicators declare a resting value. Coincident indicators are tested on detecting a recession (label, family and
-   controls of their own); such a grade gives no weight in Recession Risk. The authors knew these recessions, so a pass is no
-   independent evidence. Sector scores use a one-day lag with no live source: settle that before any is shown.
-   At the regrade, say on the web evidence pages that a coincident grade means detection (the shown run still used the old label).
+3. **Repairs 4 and 5:** done (`spec/decisions.md` 2026-12-27). No training grade above C before the holdout, so §10b.6 gives at most
+   half weight, and tiers C and P none. The 75-day industry lag stays: no live source. Coincident indicators are tested on detecting
+   a recession, and such a grade gives no weight in Recession Risk. Sector scores use a one-day lag with no live source: settle
+   that before any is shown. At the regrade, say on the web evidence pages that a coincident grade means detection.
 4. **Power study: done.** One Benjamini-Hochberg family over all market and sector tests (owner, 2026-12-28) meets every target:
    5 to 7% false finds, 9 to 10% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
    (`backtest/family.py`), and the international pooled test, which was too lenient, is repaired. Few useful indicators are found
    (10 to 17%): expect few grades.
-   **Start here: the regrade is running** (owner's OK 2026-12-29), from the worktree `~/sd-regrade` through
-   `data/checkpoints/regrade/go.sh`, one to two days. Its log is `go.log` there. It pauses for the scheduled jobs; started again on
-   the same code it reuses all saved work. It ends with "all three reports written, one family" or FAILED. Then: show the owner
-   every grade won and lost, correct the web evidence pages, bring the reports to `main`, remove the worktree.
-5. Then Recession Risk from the curve, the sector ranking and the ladder, each pre-registered.
+   **The regrade is done** (2026-12-30) and score members follow it. Left: correct the web evidence pages (built on the branch below).
+5. **Start here: built on branch `feat/recession-curve` (worktree `~/sd-rec`), to be merged next** (designs, results and the owner's
+   choices: `spec/decisions.md` there, 2026-12-29). Before 2000, walk-forward: **Recession Risk from the curve** passes; shown as a
+   marked chance, since `curve_10y3m` earned its C; page not built. **Sector risk ranking** passes
+   (0.28 against 0.16 for a fixed list); page not built. **Horizon ladder** fails at 1 and 3 months: no forecast of falls beats
+   the average, so Correction Risk becomes the "Conditions index" on the pages, with how often falls followed beside it.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**
 6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
@@ -93,11 +90,8 @@ Recession Risk from the yield curve alone; sector risk ranking and horizon ladde
   shorter than ALFRED delays; baselines review.
 
 ## Results that shape later work
-- **Under a corrected test neither graded market indicator holds** (2026-12-23, §1.8 of the research file).
-  The one sector grade below is price-based too and has not been rechecked.
-- Only `mood_safe_haven` (Bottoming) and `coppock_curve` (Rebound) earned a market grade; 86
-  rejected (`reports/graveyard_v1.md`). Sector: one grade C (`sector_drawdown_52_week_high`,
-  Sector Bottoming), everything else U.
+- **The regrade of 2026-12-30** (`reports/scorecards_v2.md`): ten market indicators have a C (four warn of a recession, four detect
+  one, two for Correction Risk). `mood_safe_haven`, `coppock_curve` and the one sector grade are lost.
 - **3c-i weakness:** every stock-heavy cell is exceeded more often than 10% (12-16% at the 90th
   percentile, ~7% at the 95th): the engine slightly understates equity tails, and only the Holm
   correction keeps those tests from rejecting (`reports/phase3c_gate.md`).
