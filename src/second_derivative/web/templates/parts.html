@@ -3,7 +3,7 @@
 {% macro readings(rows) %}<dl class="reading">{% for k, v in rows %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endmacro %}
 
 {% macro falls(rows) %}<h2 class="ask">How often a fall followed</h2>{{ readings(rows) }}
-<p class="note">Share of all earlier weeks after which the S&amp;P 500 fell 10% or the Nasdaq 15%. These are averages, not a forecast for this week. The index says how unusual conditions are; it has no proven skill at predicting falls.</p>{% endmacro %}
+<p class="note">Share of all earlier weeks after which the S&amp;P 500 fell 10% or the Nasdaq 15%; twice as deep means 20% or 30%. These are averages, not a forecast for this week. The index says how unusual conditions are; it has no proven skill at predicting falls.</p>{% endmacro %}
 
 {% macro scores(rows, link) %}
 <div class="scroll"><table class="data stack">
@@ -41,7 +41,7 @@
   </div>
 </section>
 <section aria-labelledby="all"><h2 id="all">All scores</h2>{{ scores(s.rows, link) }}
-<p class="note">Normal is 50, the middle of each score's own history. Elevated starts at 60. Bear Risk uses the same rank as the Conditions index. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
+<p class="note">Normal is 50, the middle of each score's own history. Elevated starts at 60. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
 <div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved the Conditions index this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
 <section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ heat(s.heat) }}</section></div>
 {% endmacro %}

@@ -18,9 +18,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from second_derivative.analog.forecast import MAX_MATCHES
-from second_derivative.backtest.readouts_report import SCORES
 from second_derivative.web import analogs, evidence, pages, portfolios, volatility
-from second_derivative.web.build import META
+from second_derivative.web.build import META, OWN_SCORES
 
 HERE = Path(__file__).parent
 LOCAL = ["127.0.0.1", "localhost"]
@@ -34,7 +33,7 @@ HEADERS = {
 SHORTCUTS = ("1987-10-16", "2000-03-24", "2007-10-12", "2020-02-21")
 SpanName = Literal["6m", "1y", "2y", "5y", "10y", "max"]
 Span = Annotated[SpanName, Query(alias="range")]
-ScoreId = Literal["correction_risk", "bear_risk", "recession_risk", "bottoming", "rebound"]
+ScoreId = Literal["correction_risk", "recession_risk", "bottoming", "rebound"]
 
 
 def create_app(folder: Path, data_dir: Path) -> FastAPI:
@@ -84,7 +83,7 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
         d = data()
         w = d.week(None)
         return page(
-            request, "score.html", "today", d, score=score, scores=SCORES, span=span,
+            request, "score.html", "today", d, score=score, scores=OWN_SCORES, span=span,
             ranges=list(pages.RANGES), week=w, row=pages.score_row(d, score, w),
             figure=pages.figure(d, score, w, span), reading=pages.reading(d, score, w),
             moved=pages.moved(d, score, w), heat=pages.heat(d, score, w),

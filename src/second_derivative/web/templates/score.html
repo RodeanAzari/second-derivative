@@ -11,7 +11,6 @@
     <div class="level"><b class="{{ row.kind }}">{{ row.level }}</b><span>{{ row.state }}<br>percentile of its own history</span></div>
     {{ p.readings(reading) }}
     {% if falls %}{{ p.falls(falls) }}{% endif %}
-    {% if score == "bear_risk" %}<p class="note">Bear Risk has no inputs of its own: it shows the Conditions index's rank beside its own event and base rate.</p>{% endif %}
   </div>
 </section>
 {% if fragile %}<section aria-labelledby="fr"><h2 id="fr">Fragile or triggered</h2>{{ p.split(fragile) }}</section>{% endif %}
