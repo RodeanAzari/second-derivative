@@ -128,6 +128,11 @@ def test_how_often_falls_followed_by_hand(data: pages.AppData) -> None:
         assert len(hit) == {1: 4, 3: 13}[h]
         assert rates.loc[weeks[-1], h] == pytest.approx(100 * len(hit) / len(over))
     assert (rates[12] == 33.0).all()
+    one, three = (f"{rates[h].iloc[-1]:.0f}%" for h in (1, 3))
+    assert pages.falls(d, weeks[-1]) == [
+        ("Within 1 month", one), ("Within 3 months", three), ("Within 12 months", "33%"),
+    ]  # fmt: skip
+    assert len({one, three, "33%"}) == 3
     # As known then: later prices change no earlier week.
     short = replace(d, prices=prices.loc[: weeks[45]])
     pd.testing.assert_frame_equal(short.fall_rates.loc[: weeks[45]], rates.loc[: weeks[45]])
