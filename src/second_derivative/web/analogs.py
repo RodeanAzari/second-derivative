@@ -13,7 +13,7 @@ from markupsafe import Markup
 from second_derivative.analog.forecast import NO_SKILL
 from second_derivative.web import charts
 from second_derivative.web.build import ANALOGS, OWN_SCORES
-from second_derivative.web.pages import CATEGORIES, NAMES, AppData, num
+from second_derivative.web.pages import CATEGORIES, MATCHED, AppData, num
 
 ScoreId = Literal["correction_risk", "recession_risk", "bottoming", "rebound"]
 WEEKS = 52  # drawn on each side of the aligned week
@@ -90,7 +90,10 @@ def difference(feature: str, gap: float) -> tuple[str, str]:
     """Return a category score's name and how this week's percentile compares with the match's."""
     score, _, category = feature.partition(".")
     size = f"{abs(gap):.0f} points"
-    return f"{CATEGORIES[category]} ({NAMES[score]})", f"{size} {'higher' if gap > 0 else 'lower'}"
+    return (
+        f"{CATEGORIES[category]} ({MATCHED[score]})",
+        f"{size} {'higher' if gap > 0 else 'lower'}",
+    )
 
 
 def paths_chart(d: AppData, matches: Sequence[Match], pick: int, score: str) -> Markup:
@@ -130,7 +133,7 @@ def paths_chart(d: AppData, matches: Sequence[Match], pick: int, score: str) -> 
     if not np.isnan(level):
         out += charts.el("circle", cx=x(0), cy=f"{y(level):.1f}", r=4, class_=f"dot {kind}")
     return charts.svg(
-        340, f"{NAMES[score]} around this week and around each matched week", out, 830
+        340, f"{MATCHED[score]} around this week and around each matched week", out, 830
     )
 
 
@@ -183,7 +186,7 @@ def view(d: AppData, folder: Path, score: ScoreId, pick: int) -> dict[str, objec
     level = float(d.scores[score]["score"].loc[d.weeks[-1]])
     return {
         "matches": rows, "pick": rows[i], "notice": NO_SKILL, "verdict": verdict(matches),
-        "score": score, "scores": [(s, NAMES[s]) for s in OWN_SCORES],
+        "score": score, "scores": [(s, MATCHED[s]) for s in OWN_SCORES],
         "kind": "calm" if score in ("bottoming", "rebound") else charts.state_class(level),
         "paths": paths_chart(d, matches, i, score),
         "falls": falls_chart(a["falls"], a["benchmark"]),

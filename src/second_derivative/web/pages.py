@@ -25,7 +25,7 @@ from second_derivative.errors import DataError
 from second_derivative.indicators.normalize import expanding_percentile
 from second_derivative.scores.readout import base_rate_as_of
 from second_derivative.web import charts
-from second_derivative.web.build import MEMBERS, META, OWN_SCORES, read_frame
+from second_derivative.web.build import MEMBERS, META, OWN_SCORES, RECESSION, read_frame
 
 RANGES = {"6m": 26, "1y": 52, "2y": 104, "5y": 260, "10y": 520, "max": None}
 HEAT_WEEKS = 16
@@ -34,6 +34,11 @@ REST_DEPTH = 0.10  # Bottoming and Rebound rest above this fall from the high (s
 # what it is, how unusual conditions are (owner, spec/decisions.md 2026-12-29).
 INDEX = "Conditions index"
 NAMES = {**rr.NAMES, "correction_risk": INDEX}
+# Recession Risk is a chance from the yield curve alone (owner, spec/decisions.md 2026-12-29).
+# The average of its indicators only finds similar past weeks, and goes by another name there.
+CHANCE = "recession_risk"
+MATCHED = {**NAMES, CHANCE: "Recession conditions"}
+CAVEAT = "one input, not yet tested after 1999"
 RESTING = ("bottoming", "rebound")
 EVENTS = {
     "correction_risk": "S&P 500 down 10% or Nasdaq down 15% within 12 months",
@@ -57,6 +62,10 @@ FRAGILE = {
 }
 
 
+class NoData(DataError):
+    """The app's folder lacks a file this version of the app needs."""
+
+
 @dataclass(frozen=True)
 class AppData:
     """The app's files, read once."""
@@ -66,6 +75,7 @@ class AppData:
     scores: Mapping[str, pd.DataFrame]
     prices: pd.DataFrame
     usrec: pd.Series
+    recession: pd.DataFrame
     members: Mapping[str, list[dict[str, object]]]
 
     @cached_property
@@ -102,6 +112,10 @@ class AppData:
             rates[h] = base_rate_as_of(labels, over)
         return pd.DataFrame({**rates, 12: normal})
 
+    def table(self, score: str) -> pd.DataFrame:
+        """Return the weekly read-outs of `score` as the pages show it."""
+        return self.recession if score == CHANCE else self.readouts[score]
+
     def week(self, day: date | None) -> pd.Timestamp:
         """Return the last published week at or before `day` (the first one if `day` is earlier)."""
         if day is None:
@@ -112,14 +126,15 @@ class AppData:
 
 def load(folder: Path) -> AppData:
     """Read the app's files from `folder`."""
-    if not (folder / META).exists():
-        raise DataError(f"{folder}: no app data; run `uv run sd ui-data`")
+    if not all((folder / f).exists() for f in (META, RECESSION)):
+        raise NoData(f"{folder}: no app data; run `uv run sd ui-data`")
     return AppData(
         json.loads((folder / META).read_text(encoding="utf-8")),
         {s: read_frame(folder / "readouts" / f"{s}.parquet") for s in SCORES},
         {s: read_frame(folder / "scores" / f"{s}.parquet") for s in OWN_SCORES},
         read_frame(folder / "prices.parquet"),
         read_frame(folder / "usrec.parquet")["usrec"],
+        read_frame(folder / RECESSION),
         json.loads((folder / MEMBERS).read_text(encoding="utf-8")),
     )
 
@@ -138,7 +153,14 @@ def num(x: object, digits: int = 1, sign: bool = False, unit: str = "") -> str:
     return (charts.signed(float(x), digits) if sign else f"{x:,.{digits}f}") + unit
 
 
-def state(score: str, level: float, below_high: float) -> tuple[str, str]:
+def percent(x: float) -> str:
+    """Return a chance in whole percent, never as certain or impossible."""
+    return "<1%" if x < 1 else ">99%" if x > 99 else num(x, 0, unit="%")
+
+
+def state(
+    score: str, level: float, below_high: float, normal: float = charts.NORMAL
+) -> tuple[str, str]:
     """Return a score's state in words and its colour class (spec/12 "Colour follows state")."""
     if np.isnan(level):
         return "Not published", "none"
@@ -146,11 +168,9 @@ def state(score: str, level: float, below_high: float) -> tuple[str, str]:
         return "Resting", "none"
     # Bottoming and Rebound are never drawn in the risk colour.
     risk = "calm" if score in RESTING else "risk"
-    if level >= charts.ELEVATED:
+    if level >= normal + charts.STEP:
         return "Elevated", risk
-    return (
-        "Below normal" if level <= 2 * charts.NORMAL - charts.ELEVATED else "Near normal"
-    ), "calm"
+    return ("Below normal" if level <= normal - charts.STEP else "Near normal"), "calm"
 
 
 def verdict(row: pd.Series, past: bool) -> str:
@@ -196,19 +216,21 @@ def market(d: AppData, week: pd.Timestamp) -> dict[str, object]:
 
 def score_row(d: AppData, score: str, week: pd.Timestamp) -> dict[str, object]:
     """Return one row of the All scores table."""
-    t = d.readouts[score].loc[:week]
+    t = d.table(score).loc[:week]
     r = t.iloc[-1]
-    level = float(r["level"])
-    word, kind = state(score, level, float(str(market(d, week)["below"])))
+    level, chance = float(r["level"]), score == CHANCE
+    normal = float(r["normal_level"]) if chance else charts.NORMAL
+    word, kind = state(score, level, float(str(market(d, week)["below"])), normal)
     rests = word == "Resting"
     return {
-        "id": score, "name": NAMES[score], "event": EVENTS[score], "level": num(level),
-        "vs": "\u2013" if rests else num(level - charts.NORMAL, sign=True),
+        "id": score, "name": NAMES[score], "event": EVENTS[score],
+        "level": percent(level) if chance else num(level), "note": CAVEAT if chance else "",
+        "vs": "\u2013" if rests else num(level - normal, sign=True),
         "d1": num(r["change_1w"], sign=True), "d4": num(r["change_4w"], sign=True),
         "d13": num(r["change_13w"], sign=True), "slope": num(r["slope_13w"], 2, True),
         "accel": num(r["acceleration"], 2, True), "state": word, "kind": kind,
         "base": num(r["normal_level"], 0, unit="%"),
-        "spark": charts.sparkline(t["level"].iloc[-26:], kind),
+        "spark": charts.sparkline(t["level"].iloc[-26:], kind, normal),
     }  # fmt: skip
 
 
@@ -235,6 +257,20 @@ def reading(d: AppData, score: str, week: pd.Timestamp) -> list[tuple[str, str]]
         rows.pop()  # it stands beside the score with its shorter horizons (`falls`)
     rows.append(("Coverage of inputs, by weight", num(100 * float(r["coverage"]), 0, unit="%")))
     return rows
+
+
+def chance_reading(d: AppData, week: pd.Timestamp) -> list[tuple[str, str]]:
+    """Return the reading table of Recession Risk: (what, value) rows."""
+    r = _row(d.recession, week)
+    return [
+        ("How often the event followed, any week", num(r["normal_level"], 0, unit="%")),
+        ("Above or below that, points", num(r["level"] - r["normal_level"], sign=True)),
+        ("Change, 4 weeks", num(r["change_4w"], sign=True)),
+        ("Change, 13 weeks", num(r["change_13w"], sign=True)),
+        ("Slope, 13 weeks", num(r["slope_13w"], 2, True, " /wk")),
+        ("Acceleration, against 13 weeks earlier", num(r["acceleration"], 2, True, " /wk")),
+        ("10-year minus 3-month Treasury yield", num(r["curve"], 2, True, " points")),
+    ]
 
 
 def falls(d: AppData, week: pd.Timestamp) -> list[tuple[str, str]]:
@@ -302,12 +338,16 @@ def indicators(d: AppData, score: str, week: pd.Timestamp) -> list[dict[str, obj
 def figure(d: AppData, score: str, week: pd.Timestamp, span: str, full: bool = True) -> Markup:
     """Return the score's figure over the `span` up to `week`."""
     n = RANGES[span]
-    t = d.readouts[score].loc[:week]
+    t = d.table(score).loc[:week]
     t = t.loc[t["level"].first_valid_index() :]
     t = t if n is None else t.iloc[-(n + 1) :]
     index = d.spx.reindex(t.index, method="ffill")
-    draw = charts.three_trace if full else charts.one_trace
-    return draw(t, index, declines(d, week), NAMES[score])
+    past = declines(d, week)
+    if not full:
+        return charts.one_trace(t, index, past, NAMES[score])
+    return charts.three_trace(
+        t, index, past, NAMES[score], EVENTS[score] if score == CHANCE else None
+    )
 
 
 def fragile(d: AppData, score: str, week: pd.Timestamp) -> dict[str, str] | None:

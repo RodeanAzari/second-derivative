@@ -33,6 +33,7 @@ from second_derivative.analog.match import match_week
 from second_derivative.analog.snapshot import window_weeks
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import readouts_report as rr
+from second_derivative.backtest import recession
 from second_derivative.backtest.composite_report import Run
 from second_derivative.backtest.features import weekly_feature
 from second_derivative.backtest.scorecards import score_labels
@@ -52,6 +53,7 @@ from second_derivative.volatility.config import load_volatility_config
 
 OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming", "rebound")
 FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
+RECESSION = "recession.parquet"  # Recession Risk as shown: a chance, from the yield curve alone
 ANALOGS, PORTFOLIOS, EVIDENCE = "analogs.json", "portfolios.json", "evidence.json"
 # Most sources are downloaded on Saturdays, so a week computed on its Friday evening can miss
 # values already public by then. Weeks this recent are computed again on every update.
@@ -274,6 +276,9 @@ def build_all(
         r = runs[rr.OWN_RUN.get(name, name)]
         table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
         write_frame(table_, out / "readouts" / f"{name}.parquet")
+    normal = read_frame(out / "readouts" / "recession_risk.parquet")["normal_level"]
+    curve = features[f"value:{recession.CURVE}"]
+    write_frame(recession.shown(curve, labels["recession_risk"], normal), out / RECESSION)
     level = read_frame(out / "readouts" / "correction_risk.parquet")["level"]
     week = pd.Timestamp(level.index[level.notna()][-1])  # the last week the app shows
     write_json(

@@ -11,7 +11,8 @@ from markupsafe import Markup, escape
 from second_derivative.analog.events import Decline
 
 NORMAL = 50.0  # the middle of a percentile (config/regime.yaml `normal_level`)
-ELEVATED = NORMAL + 10.0  # spec/12 "Colour follows state"
+STEP = 10.0  # spec/12 "Colour follows state"
+ELEVATED = NORMAL + STEP
 LEFT, RIGHT, WIDTH = 50.0, 800.0, 920.0
 LOG_DAYS = 11 * 366  # longer charts show the index on a log axis
 ROUND = (50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
@@ -184,15 +185,18 @@ def index_name(f: Frame) -> str:
     return "S&P 500, right axis (log)" if logs else "S&P 500, right axis"
 
 
-def state_class(level: float) -> str:
+def state_class(level: float, normal: float = NORMAL) -> str:
     """Return the colour class of a score's level: risk, calm, or none when unpublished."""
-    return "none" if np.isnan(level) else "risk" if level >= ELEVATED else "calm"
+    return "none" if np.isnan(level) else "risk" if level >= normal + STEP else "calm"
 
 
 def _level_plot(
-    f: Frame, level: pd.Series, index: pd.Series, kind: str, top: float, bottom: float
-) -> Markup:
+    f: Frame, level: pd.Series, index: pd.Series, kind: str, top: float, bottom: float,
+    normal: pd.Series | None = None,
+) -> Markup:  # fmt: skip
+    """Draw the level; `normal` is its normal level per week, by default the middle, 50."""
     y = linear(0, 100, bottom, top)
+    usual = np.full(len(level), NORMAL) if normal is None else normal.to_numpy(dtype="float64")
     lo, hi = float(index.min()), float(index.max())
     logs = (f.dates[-1] - f.dates[0]).days > LOG_DAYS
     if logs:  # over decades a straight axis hides every early fall
@@ -209,14 +213,20 @@ def _level_plot(
     out = grid(y, (0, 25, 50, 75, 100), lambda v: f"{v:.0f}")
     for v in marks:
         out += el("text", f"{v:,.0f}", x=866, y=f"{y2(v) + 4:.1f}", class_="axis num index")
-    out += el("rect", x=LEFT, y=top, width=RIGHT - LEFT, height=f"{y(ELEVATED) - top:.1f}",
-               class_="zone")  # fmt: skip
-    out += el("line", x1=LEFT, x2=RIGHT, y1=f"{y(NORMAL):.1f}", y2=f"{y(NORMAL):.1f}",
-               class_="normal")  # fmt: skip
+    edge = path(f.xs, [y(v + STEP) for v in usual])
+    out += el("path", d=f"{edge} L{RIGHT} {top} L{LEFT} {top} Z", class_="zone")
+    out += el("path", d=path(f.xs, [y(v) for v in usual]), class_="normal")
     out += el("path", d=path(f.xs, [y2(v) for v in index]), class_="line index")
     out += el("path", d=path(f.xs, [y(v) for v in level]), class_=f"line level {kind}")
-    out += el("text", f"Normal {NORMAL:.0f}", x=58, y=f"{y(NORMAL) + 15:.1f}", class_="axis ref")
-    out += el("text", f"Elevated from {ELEVATED:.0f}", x=58, y=f"{y(ELEVATED) - 6:.1f}",
+    first, now = float(usual[0]), float(usual[-1])
+    out += el(
+        "text",
+        f"Normal {'now ' if round(first) != round(now) else ''}{now:.0f}",
+        x=58,
+        y=f"{y(first) + 15:.1f}",
+        class_="axis ref",
+    )
+    out += el("text", f"Elevated from {now + STEP:.0f}", x=58, y=f"{y(first + STEP) - 6:.1f}",
                class_="axis risk")  # fmt: skip
     last = float(level.iloc[-1])
     if not np.isnan(last):
@@ -255,17 +265,22 @@ def _signed_plot(
 
 
 def three_trace(
-    table: pd.DataFrame, index: pd.Series, declines: Sequence[Decline], name: str
-) -> Markup:
+    table: pd.DataFrame, index: pd.Series, declines: Sequence[Decline], name: str,
+    chance_of: str | None = None,
+) -> Markup:  # fmt: skip
     """Return the dashboard's figure: the score's level with the S&P 500, its slope (weekly
-    change and 13-week trend) and its acceleration, one row of `table` per week."""
+    change and 13-week trend) and its acceleration, one row of `table` per week. A score that
+    is the `chance_of` something is drawn in percent against its own `normal_level`."""
     f = Frame(pd.DatetimeIndex(table.index))
-    kind = state_class(float(table["level"].iloc[-1]))
+    normal = table["normal_level"] if chance_of else None
+    usual = NORMAL if normal is None else float(normal.iloc[-1])
+    kind = state_class(float(table["level"].iloc[-1]), usual)
+    title = f"Chance of {chance_of}, %" if chance_of else "Level, percentile of its own history"
     out = f.bands(declines, 34, 310) + f.bands(declines, 358, 450)
     out += f.bands(declines, 498, 590)
-    out += el("text", "Level, percentile of its own history", x=LEFT, y=20, class_="ptitle")
+    out += el("text", title, x=LEFT, y=20, class_="ptitle")
     out += el("text", index_name(f), x=RIGHT, y=20, text_anchor="end", class_="axis index")
-    out += _level_plot(f, table["level"], index, kind, 34, 310) + f.depths(declines, 34)
+    out += _level_plot(f, table["level"], index, kind, 34, 310, normal) + f.depths(declines, 34)
     out += el("text", "Slope: weekly change (bars) and 13-week trend (line), points a week",
                x=LEFT, y=346, class_="ptitle")  # fmt: skip
     out += _signed_plot(f, table["slope_13w"], table["change_1w"], "slope", 358, 450)
@@ -308,11 +323,11 @@ def what_followed(closes: pd.Series, floor: float) -> Markup:
     return svg(316, "S&P 500 over the following 12 months", out)
 
 
-def sparkline(level: pd.Series, kind: str) -> Markup:
+def sparkline(level: pd.Series, kind: str, normal: float = NORMAL) -> Markup:
     """Return a small line of the level with the dashed normal line."""
     f = linear(0, max(len(level) - 1, 1), 2, 138)
     y = linear(0, 100, 28, 2)
-    out = el("line", x1=2, x2=138, y1=y(NORMAL), y2=y(NORMAL), class_="normal thin")
+    out = el("line", x1=2, x2=138, y1=y(normal), y2=y(normal), class_="normal thin")
     out += el("path", d=path([f(i) for i in range(len(level))], [y(v) for v in level]),
                class_=f"line {kind} thinline")  # fmt: skip
     return el("svg", out, viewBox="0 0 140 30", class_="spark", aria_hidden="true")

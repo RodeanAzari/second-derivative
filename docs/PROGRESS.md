@@ -15,7 +15,8 @@ margin reads and the gate report are left.
   the full dry run. No test runs on holdout data before that. The owner chose to see all scores' full
   history in the web app first, so the opening is a "second look" (`spec/decisions.md`
   2026-12-25, on `feat/web-ui`): the app computes no test after 1999, and nothing seen in it changes the system.
-- All five market scores are shown as percentiles: none beats its baselines before 2000.
+- Market scores are shown as percentiles: none beats its baselines before 2000. Recession Risk alone is a chance, from the curve,
+  marked "one input, not yet tested after 1999".
 - Analogs (market and sector) are shown as history, labelled "no forecast skill", beside the
   equal-weight benchmark. Sector scores, Theme Stress and the regime are computed and logged, but
   hidden.
@@ -50,7 +51,7 @@ run. One PR per repair. **Next, in order:**
    - **Evidence:** the "neither would keep its grade" note is tied to the
      scorecard run of 2026-12-20 (`evidence.CHECKED_RUN`): remove it after the regrade.
    - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
-   - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12).
+   - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12); Recession Risk: its base rate, +10.
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 3. **Repairs 4 and 5:** done (`spec/decisions.md` 2026-12-27). No training grade above C before the holdout, so §10b.6 gives at most
    half weight, and tiers C and P none. The 75-day industry lag stays: no live source. Coincident indicators are tested on detecting
@@ -62,9 +63,9 @@ run. One PR per repair. **Next, in order:**
    (10 to 17%): expect few grades.
    **The regrade is done** (2026-12-30); score members and the web evidence pages follow it.
 5. **Built and checked before 2000** (designs, results, the owner's choices: `spec/decisions.md` 2026-12-29 and 30): **Recession Risk
-   from the curve** passes and `curve_10y3m` earned its C, so it may be shown as a marked chance; **sector risk ranking** passes
+   from the curve** passes, `curve_10y3m` earned its C, and its page is built; **sector risk ranking** passes
    (0.28 against 0.16 for a fixed list); **horizon ladder** fails, so Correction Risk is the "Conditions index" on the pages, with how
-   often falls followed beside it, and Bear Risk has no row. **Start here: the Recession Risk page,** then the sector ranking page
+   often falls followed beside it, and Bear Risk has no row. **Start here: the sector ranking page**
    (it has no live source fresher than 75 days). Both must join the holdout components before the freeze.
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**

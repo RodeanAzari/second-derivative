@@ -137,7 +137,9 @@ def test_the_page_always_says_no_skill_beside_the_benchmark(client: TestClient, 
     assert "Not investment advice" in text
     assert not re.search(r"\sstyle=|<style|<script", r.text)
     assert "nan" not in text.lower().split()
-    assert not re.search(r"\b(chance|probab|expect|likely)", text.replace("not probabilities", ""))
+    footer = "not probabilities; only Recession Risk is a chance"
+    assert footer in text
+    assert not re.search(r"\b(chance|probab|expect|likely)", text.replace(footer, ""))
 
 
 def test_an_outcome_the_record_does_not_hold_is_not_called_calm(client: TestClient) -> None:
@@ -171,7 +173,7 @@ def test_where_a_week_stood_and_how_today_differs() -> None:
     assert analogs.clock(5, 1) == "1 week after the low"
     # The gap is this week minus the match.
     assert analogs.difference("recession_risk.earnings", -57.0) == (
-        "Earnings (Recession Risk)", "57 points lower"
+        "Earnings (Recession conditions)", "57 points lower"
     )  # fmt: skip
     assert analogs.difference("rebound.breadth", 35.2)[1] == "35 points higher"
 

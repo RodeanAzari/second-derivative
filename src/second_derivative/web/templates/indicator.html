@@ -9,7 +9,7 @@
   {% if a.figure %}<figure><figcaption><b>Percentile of its own history</b>{{ p.ranges("/evidence/" ~ a.x.id ~ "?", a.span, a.ranges) }}</figcaption>{{ a.figure }}</figure>{% endif %}
   <div>
     <h1>{{ a.x.name }}</h1>
-    <p class="muted">{{ a.x.category }}. {% if a.used %}Used in {{ a.used|join(", ")|replace("Conditions index", "the Conditions index") }}.{% else %}Used in no score.{% endif %}</p>
+    <p class="muted">{{ a.x.category }}. {% if a.used %}Used in {{ a.used|join(", ")|replace("Conditions index", "the Conditions index") }}.{% elif a.matching %}Used in no score, only to find similar past weeks.{% else %}Used in no score.{% endif %}</p>
     {% if a.figure %}<div class="level"><b class="{{ a.colour }}">{{ a.level }}</b><span>100 is most {{ a.score }}{% if a.turned %}<br>turned: its low values are the signal{% endif %}</span></div>{% endif %}
     <h2 class="ask">What it says now</h2><p>{{ a.now }}</p>
     <h2 class="ask">How much to trust it</h2><p>{{ a.trust }}</p>

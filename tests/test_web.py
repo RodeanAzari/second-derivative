@@ -3,22 +3,28 @@ the real indicator list; expected values are worked out by hand or come from the
 
 import json
 import re
+import shutil
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import readouts_report as rr
+from second_derivative.backtest import recession
+from second_derivative.backtest.window import holdout
 from second_derivative.errors import DataError
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.scores import readout as ro
 from second_derivative.scores.config import load_categories, load_scores
+from second_derivative.scores.trend import trend_table
 from second_derivative.web import build, charts, pages
 from second_derivative.web.app import create_app
 
@@ -53,6 +59,10 @@ def write_app(out: Path, weeks: int) -> None:
         r = by_name[rr.OWN_RUN.get(name, name)]
         table_ = rr.score_readouts(name, r, inp, tops, specs, table, cfg)
         build.write_frame(table_, out / "readouts" / f"{name}.parquet")
+    # A curve falling from 3 points to -1, read as a chance, against a normal level of 20%.
+    curve = pd.Series(np.linspace(3.0, -1.0, WEEKS), index=idx).iloc[:weeks]
+    chance = trend_table(pd.Series(100 / (1 + np.exp(2 * curve)), index=curve.index), ())
+    build.write_frame(chance.assign(normal_level=20.0, curve=curve), out / build.RECESSION)
     build.write_frame(pd.DataFrame({"spx": closes, "ndx": closes}), out / "prices.parquet")
     months = pd.date_range("2002-01-01", closes.index[-1], freq="MS").as_unit("s")
     build.write_frame(pd.DataFrame({"usrec": 0.0}, index=months), out / "usrec.parquet")
@@ -115,6 +125,56 @@ def test_the_pages_say_conditions_index_and_show_how_often_falls_followed(
         assert "How often the event followed" in text, other
     # Once is enough: the 12-month share stands with the shorter ones, not in the table too.
     assert "How often the event followed" not in client.get("/scores/correction_risk").text
+
+
+def test_recession_risk_is_a_marked_chance_wherever_it_stands(
+    client: TestClient, data: pages.AppData
+) -> None:
+    for path in ("/", "/scores/recession_risk", "/time-machine?date=2008-06-06"):
+        text = client.get(path).text.lower()
+        assert "one input, not yet tested after 1999" in text, path
+    text = re.sub(r"<[^>]+>", " ", client.get("/scores/recession_risk").text)
+    # The sentence beside the figure carries it too, not only the table.
+    assert "(one input, not yet tested after 1999)" in client.get("/").text
+    # The curve ends at -1: 1 / (1 + e^-2) = 88%, 68 points above how often one followed, 20%.
+    assert "88%" in text
+    assert "its normal is 20%" in text
+    assert "+68.1" in text
+    assert "\u22121.00 points" in text
+    assert "percentile" not in text
+    # The chart's own lines: normal at 20 and elevated from 30, not the ranks' 50 and 60.
+    assert "Normal 20" in text
+    assert "Elevated from 30" in text
+    assert "Normal 50" in client.get("/scores/bottoming").text
+    row = pages.score_row(data, "recession_risk", data.week(None))
+    assert (row["level"], row["vs"], row["state"], row["kind"]) == (
+        "88%", "+68.1", "Elevated", "risk",
+    )  # fmt: skip
+    # At a curve of +3 the chance is a quarter of a percent: neither zero nor near normal.
+    early = pages.score_row(data, "recession_risk", pd.Timestamp("2002-01-04"))
+    assert (early["level"], early["state"]) == ("<1%", "Below normal")
+    # The average of its indicators keeps another name where weeks are matched.
+    assert pages.MATCHED["recession_risk"] != pages.NAMES["recession_risk"]
+
+
+def test_a_chance_is_elevated_ten_points_above_its_own_normal() -> None:
+    for level, want in ((29.9, "Near normal"), (30.0, "Elevated"), (10.0, "Below normal"),
+                        (10.1, "Near normal"), (55.0, "Elevated")):  # fmt: skip
+        assert pages.state("recession_risk", level, 0.0, 20.0)[0] == want
+    assert [pages.percent(x) for x in (0.4, 1.0, 16.7, 99.0, 99.6)] == [
+        "<1%", "1%", "17%", "99%", ">99%",
+    ]  # fmt: skip
+    assert pages.percent(float("nan")) == "\u2013"
+
+
+def test_a_week_without_the_curve_says_not_published(data: pages.AppData) -> None:
+    week = data.week(None)
+    blank = data.recession.copy()
+    blank.loc[week, ["level", "curve"]] = np.nan
+    s = pages.snapshot(replace(data, recession=blank), week, "2y", False)
+    row = s["recession"]
+    assert isinstance(row, dict)
+    assert (row["level"], row["state"]) == ("\u2013", "Not published")
 
 
 def test_how_often_falls_followed_by_hand(data: pages.AppData) -> None:
@@ -203,9 +263,12 @@ def test_a_resting_score_shows_no_distance_from_normal(data: pages.AppData) -> N
     for week in data.weeks[::20]:
         below = float(str(pages.market(data, week)["below"]))
         for s in build.OWN_SCORES:
-            shown = dict(pages.reading(data, s, week))["Above or below normal (50)"]
+            if s == pages.CHANCE:
+                shown = dict(pages.chance_reading(data, week))["Above or below that, points"]
+            else:
+                shown = dict(pages.reading(data, s, week))["Above or below normal (50)"]
             rests = s in ("bottoming", "rebound") and below < 0.10
-            missing = np.isnan(data.readouts[s]["level"].loc[week])
+            missing = np.isnan(data.table(s)["level"].loc[week])
             assert (shown == "\u2013") == (rests or missing), (s, week)
             assert shown == pages.score_row(data, s, week)["vs"]
 
@@ -435,3 +498,65 @@ def test_a_dirty_checkout_never_names_a_folder(tmp_path: Path) -> None:
 def test_no_app_data_says_what_to_run(tmp_path: Path) -> None:
     with pytest.raises(DataError, match="sd ui-data"):
         pages.load(tmp_path)
+
+
+def test_a_folder_from_before_this_version_says_what_to_run(folder: Path, tmp_path: Path) -> None:
+    old = tmp_path / "old"
+    shutil.copytree(folder, old)
+    (old / build.RECESSION).unlink()
+    with TestClient(create_app(old, old), base_url="http://127.0.0.1") as c:
+        for path in ("/", "/scores/recession_risk", "/evidence", "/health"):
+            r = c.get(path)
+            assert r.status_code == 503, path
+            assert "sd ui-data" in r.text
+
+
+def test_a_whole_build_writes_the_chance_the_pages_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`build_all` on made-up inputs from 1950, with only the store's reads replaced."""
+    as_of = date(2002, 6, 28)
+    grid = pd.DatetimeIndex(bl.grid(holdout(as_of))).as_unit("s")
+    specs, table = load_indicators(), load_categories()
+    cfg = load_scores(specs, table)
+    names = sorted({i for s in build.OWN_SCORES for i in build.members_of(specs, cfg, s)})
+    rng = np.random.default_rng(5)
+    feats = pd.DataFrame(rng.uniform(0, 100, (len(grid), len(names))), index=grid,
+                         columns=[f"pct:{n}" for n in names])  # fmt: skip
+    for v in build.VOL:
+        feats[f"value:{v}"] = 0.3
+    labels = pd.DataFrame(0.0, index=grid, columns=list(rr.SCORES))
+    labels["recession_risk"] = (np.arange(len(grid)) % 300 < 50).astype("float64")
+    labels["correction_risk"] = (np.arange(len(grid)) % 170 < 60).astype("float64")
+    feats["value:curve_10y3m"] = 1.0 - labels["recession_risk"] + rng.normal(0, 1, len(grid))
+    days = pd.bdate_range("1950-01-03", as_of).as_unit("s")
+    closes = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.01, len(days)))), index=days)
+    months = pd.date_range("1949-01-01", as_of, freq="MS").as_unit("s")
+
+    def read(_con: object, series: str, _as_of: date) -> pd.DataFrame:
+        return pd.DataFrame({"value": 0.0}, index=months) if "USREC" in series else (
+            closes.to_frame("value"))  # fmt: skip
+
+    monkeypatch.setattr(build, "update_features", lambda *_: (feats, len(grid)))
+    monkeypatch.setattr(build, "score_labels", lambda *_: labels.copy())
+    monkeypatch.setattr(build, "asof", read)
+    monkeypatch.setattr(build, "volatility_history", lambda *_: closes.to_frame("implied_30"))
+    monkeypatch.setattr(build, "load_tags", lambda _episodes: {})
+    monkeypatch.setattr(build, "analog_record", lambda *_: {"matches": []})
+    db = tmp_path / "empty.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE observations (ingested_at TIMESTAMP)")
+    con.close()
+    monkeypatch.setattr(build, "connect", lambda path: duckdb.connect(str(path)))
+    out = tmp_path / "app"
+    build.build_all(str(db), out, specs, cfg, table, as_of, datetime(2002, 6, 28), "abc", 1)
+    got = build.read_frame(out / build.RECESSION)
+    normal = build.read_frame(out / "readouts" / "recession_risk.parquet")["normal_level"]
+    want = recession.shown(feats["value:curve_10y3m"], labels["recession_risk"], normal)
+    pd.testing.assert_frame_equal(got, want, check_names=False, check_freq=False)
+    # The made-up curve is low before the made-up events, so the chance must tell them apart.
+    late = got["level"].loc["1970":]
+    event = labels["recession_risk"].loc["1970":] == 1
+    assert late[event].mean() > late[~event].mean() + 10
+    with TestClient(create_app(out, out), base_url="http://127.0.0.1") as c:
+        assert "one input, not yet tested" in c.get("/").text

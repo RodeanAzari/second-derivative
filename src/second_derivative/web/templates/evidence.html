@@ -4,7 +4,7 @@
 {% if not a %}{{ p.no_evidence() }}
 {% else %}
 <section class="intro"><h1>Every indicator, and whether it passed its test</h1>
-<p class="muted">Each idea was written down before it was tested on the years before 2000. {{ a.counts[1][1] }} of {{ a.of }} passed. The scores still average all their members, passed or not.</p>
+<p class="muted">Each idea was written down before it was tested on the years before 2000. {{ a.counts[1][1] }} of {{ a.of }} passed. Recession Risk uses the yield curve alone; the other scores average all their members, passed or not.</p>
 {{ p.grades_age(a) }}</section>
 <section aria-labelledby="li"><h2 id="li">{{ a.rows|length }} indicator{{ "" if a.rows|length == 1 else "s" }}{% if a.rows|length != a.of %} of {{ a.of }}{% endif %}</h2>
 <div class="controls filters"><form method="get" action="/evidence"><label for="find">Search names and ideas</label><input id="find" name="find" type="search" maxlength="80" value="{{ a.find }}">{% if a.show != "all" %}<input type="hidden" name="show" value="{{ a.show }}">{% endif %}<button class="button" type="submit">Search</button></form>
