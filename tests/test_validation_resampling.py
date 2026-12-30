@@ -7,6 +7,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 import pytest
+from arch.bootstrap import optimal_block_length
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -15,6 +16,7 @@ from second_derivative.backtest.labels import add_months
 from second_derivative.errors import DataError
 from second_derivative.validation import bootstrap as bs
 from second_derivative.validation import cv
+from second_derivative.validation import scorecard as sc
 from second_derivative.validation.metrics import auc, warning_quality
 
 # --- Bootstraps -------------------------------------------------------------------------------
@@ -62,6 +64,28 @@ def test_block_length_grows_with_persistence_and_respects_the_floor() -> None:
     assert bs.block_length(e, 52.0) == 52.0  # never below the label horizon
     with pytest.raises(DataError, match="NaN"):
         bs.block_length(np.r_[e[:10], np.nan], 1.0)
+
+
+def test_block_length_says_when_a_series_is_too_short_to_measure() -> None:
+    e = np.random.default_rng(4).normal(size=bs.MIN_BLOCK_ROWS)
+    assert bs.block_length(e, 13.0) >= 13.0
+    with pytest.raises(DataError, match="10 rows"):
+        bs.block_length(e[:-1], 13.0)
+    with pytest.raises(ValueError, match="at least 11 rows"):  # the library's own limit
+        optimal_block_length(e[:-1])
+
+
+def test_skill_on_too_few_weeks_counts_as_no_skill() -> None:
+    """Eight scored weeks, as in a simulated sector (spec/decisions.md 2026-12-29)."""
+    rng = np.random.default_rng(8)
+    dates = pd.date_range("1990-01-05", periods=60, freq="W-FRI")
+    y = (np.arange(60) % 5 == 0).astype(float)
+    x = y + rng.normal(size=60)
+    split = [cv.Split("last", np.arange(52), np.arange(52, 60))]
+    s = sc.skill(x, y, np.ones(60, bool), (x > 1).astype(float), dates, 3, 50, rng, split)
+    assert (s.auc10, s.bss10, s.j10) == (0.5, 0.0, 0.0)
+    assert np.isnan(s.auc_ci).all()
+    assert np.isfinite([s.bss, s.log_loss, s.hit, s.false_alarm]).all()
 
 
 def test_episode_bootstrap_keeps_whole_episodes_and_calm_spells() -> None:
