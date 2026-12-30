@@ -57,8 +57,7 @@ SCORECARD_INPUTS = (
     *(f"config/{c}.yaml" for c in (
         "hurdles", "international", "market_labels", "markets", "publication_lags")),
 )  # fmt: skip
-# The run whose graded indicators were checked by hand (research/researchimprovements.md §1.8).
-CHECKED_RUN = "1740288fd0f9b1f5dd561b7de259ed994269a153"
+UNDER_WAY = "Recession under way"
 
 
 class Test(TypedDict):
@@ -247,10 +246,15 @@ def _capped(t: Test) -> str:
 
 
 def _notes(r: Record) -> dict[str, object]:
-    return {
-        "run": r["run"], "stale": r["stale"], "checked": r["code"] == CHECKED_RUN,
-        "kept": [x["name"] for x in r["indicators"] if x["verdict"] == "kept"],
-    }  # fmt: skip
+    return {"run": r["run"], "stale": r["stale"]}
+
+
+def _target(x: Item, score: str) -> str:
+    """Return what the indicator was tested on. One meant to move with the event is tested on
+    seeing a recession that has begun, not on warning of one (spec/decisions.md 2026-12-27)."""
+    if x["timing"] == "coincident" and score == "recession_risk":
+        return UNDER_WAY
+    return NAMES[score]
 
 
 def index(d: AppData, folder: Path, show: Verdict, find: str) -> dict[str, object] | None:
@@ -274,7 +278,8 @@ def index(d: AppData, folder: Path, show: Verdict, find: str) -> dict[str, objec
         best = (t["accuracy"] or 0.0, t["raw"] or 0.0) if t is not None and tested else (-1.0, 0.0)
         rows.append({
             "id": x["id"], "name": x["name"], "hypothesis": x["hypothesis"], "kind": x["kind"],
-            "score": NAMES[x["score"]], "events": t["events"] if t is not None and tested else DASH,
+            "score": _target(x, x["score"]),
+            "events": t["events"] if t is not None and tested else DASH,
             "accuracy": num(t["accuracy"] if t is not None else None, 0),
             "capped": _capped(t) if t is not None else "",
             "grade": t["grade"] if t is not None and tested else DASH,
@@ -301,7 +306,9 @@ def _trust(x: Item) -> str:
         return f"Not known, it could not be tested. {why}."
     mark = f"{num(t['accuracy'], 0)} of 100"
     if x["verdict"] == "kept":
-        return f"Grade {t['grade']}, {mark}, for {NAMES[t['score']]}. It passed its test."
+        what = _target(x, t["score"])
+        limit = " It says when one has begun, not that one is coming." if what == UNDER_WAY else ""
+        return f"Grade {t['grade']}, {mark}, for {what}. It passed its test.{limit}"
     held = f" Its mark was {_capped(t)} before that held it down." if _capped(t) else ""
     return f"Not proven, {mark}. {t['reasons'][0]}.{held}"
 
@@ -338,7 +345,7 @@ def detail(d: AppData, folder: Path, indicator: str, span: str | None) -> dict[s
         prices = d.spx.reindex(t.index, method="ffill")
         figure = charts.one_trace(t, prices, declines(d, d.weeks[-1]), x["name"], colour)
     tests = [{
-        "score": NAMES[t["score"]], "tested": t["tested"], "grade": t["grade"] or DASH,
+        "score": _target(x, t["score"]), "tested": t["tested"], "grade": t["grade"] or DASH,
         "accuracy": num(t["accuracy"], 0), "capped": _capped(t), "noise": num(t["noise"], 0),
         "events": t["events"] if t["tested"] else DASH, "auc": num(t["auc"], 2),
         "range": f"{num(t['auc_lo'], 2)} to {num(t['auc_hi'], 2)}" if t["auc_lo"] else "",
