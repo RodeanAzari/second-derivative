@@ -65,7 +65,10 @@ class Test(TypedDict):
 
     score: str
     tested: bool
-    reasons: list[str]
+    reasons: list[str]  # why it gave no grade
+    held: str  # what held down the mark of a graded one, "" if nothing did
+    delay: float | None  # weeks into a recession until it was seen, for a detection test
+    false_found: float | None
     grade: str
     events: int
     accuracy: float | None
@@ -124,10 +127,13 @@ def _reasons(row: pd.Series) -> list[str]:
     if row.status != "tested":
         words = re.sub(r"\s*\(.*\)$", "", str(row.status))
         return [words[:1].upper() + words[1:]]
-    if row.grade != "U":
-        return []
-    gates = [g.strip() for g in str(row.gates).split(";") if g.strip()]
-    return [REASONS.get(g, g) for g in gates] or [gy.LOW_SCORE]
+    return [] if row.grade != "U" else _gates(row) or [gy.LOW_SCORE]
+
+
+def _gates(row: pd.Series) -> list[str]:
+    """Return the gates a tested row failed, in plain words."""
+    gates = [] if pd.isna(row.gates) else [g.strip() for g in str(row.gates).split(";")]
+    return [REASONS.get(g, g) for g in gates if g]
 
 
 def _test(row: pd.Series) -> Test:
@@ -135,6 +141,8 @@ def _test(row: pd.Series) -> Test:
     tested = bool(row.status == "tested")
     return {
         "score": str(row.score), "tested": tested, "reasons": _reasons(row),
+        "held": "; ".join(_gates(row)) if tested and row.grade != "U" else "",
+        "delay": _known(row.detect_delay_weeks), "false_found": _known(row.false_detection),
         "grade": str(row.grade) if tested else "", "events": int(row.n_events),
         "accuracy": _known(row.accuracy), "raw": _known(row.raw), "noise": _known(row.noise_line),
         "auc": _known(row.auc_train), "auc_lo": _known(row.auc_lo), "auc_hi": _known(row.auc_hi),
@@ -284,7 +292,7 @@ def index(d: AppData, folder: Path, show: Verdict, find: str) -> dict[str, objec
             "capped": _capped(t) if t is not None else "",
             "grade": t["grade"] if t is not None and tested else DASH,
             "pct": num(now, 0), "colour": _colour(x, now),
-            "reason": (t["reasons"][0] if t["reasons"] else "Kept") if t is not None
+            "reason": (t["reasons"][0] if t["reasons"] else _passed("Kept", t)) if t is not None
             else gy.NOT_IN_RUN.capitalize(),
             "sort": (order[x["verdict"]], -best[0], -best[1], x["name"]),
         })  # fmt: skip
@@ -298,6 +306,20 @@ def index(d: AppData, folder: Path, show: Verdict, find: str) -> dict[str, objec
     }  # fmt: skip
 
 
+def _passed(words: str, t: Test) -> str:
+    return f"{words}, but {t['held'][:1].lower()}{t['held'][1:]}" if t["held"] else words
+
+
+def _detected(x: Item) -> str:
+    """Return how fast and how falsely a detection test's flag came on, or ""."""
+    for t in x["tests"]:
+        if _target(x, t["score"]) == UNDER_WAY and t["delay"] is not None:
+            return (f"Its flag came on {t['delay']:.0f} weeks into a recession at the median, and "
+                    f"{num(100 * (t['false_found'] or 0.0), 0, unit='%')} of the times it was on "
+                    "there was none.")  # fmt: skip
+    return ""
+
+
 def _trust(x: Item) -> str:
     """Return how much to trust the indicator, in words, from its test before 2000."""
     t = x["tests"][0] if x["tests"] else None
@@ -308,7 +330,9 @@ def _trust(x: Item) -> str:
     if x["verdict"] == "kept":
         what = _target(x, t["score"])
         limit = " It says when one has begun, not that one is coming." if what == UNDER_WAY else ""
-        return f"Grade {t['grade']}, {mark}, for {what}. It passed its test.{limit}"
+        held = f", held from {_capped(t)}" if _capped(t) else ""
+        passed = _passed("It passed its test", t)
+        return f"Grade {t['grade']}, {mark}{held}, for {what}. {passed}.{limit}"
     held = f" Its mark was {_capped(t)} before that held it down." if _capped(t) else ""
     return f"Not proven, {mark}. {t['reasons'][0]}.{held}"
 
@@ -350,13 +374,15 @@ def detail(d: AppData, folder: Path, indicator: str, span: str | None) -> dict[s
         "events": t["events"] if t["tested"] else DASH, "auc": num(t["auc"], 2),
         "range": f"{num(t['auc_lo'], 2)} to {num(t['auc_hi'], 2)}" if t["auc_lo"] else "",
         "p": _chance(t["p"]),
-        "hits": num(None if t["hit_rate"] is None else 100 * t["hit_rate"], 0, unit="%"),
+        "hits": num(None if t["hit_rate"] is None or _target(x, t["score"]) == UNDER_WAY
+                    else 100 * t["hit_rate"], 0, unit="%"),
         "false": num(None if t["false_alarm"] is None else 100 * t["false_alarm"], 0, unit="%"),
         "decades": [(k, num(v, 2)) for k, v in t["decades"]],
-        "why": "; ".join(t["reasons"]) or "Passed",
+        "why": "; ".join(t["reasons"]) or _passed("Passed", t),
     } for t in x["tests"]]  # fmt: skip
     return _notes(r) | {
-        "x": x, "score": score, "now": now, "trust": _trust(x), "figure": figure,
+        "x": x, "score": score, "now": now, "trust": _trust(x), "detected": _detected(x),
+        "figure": figure,
         "colour": colour, "turned": x["signs"][x["score"]] == -1, "span": span,
         "ranges": list(RANGES), "tests": tests, "quiet": x["score"] in RESTING,
         "level": DASH if pct is None else num(float(pct.iloc[-1]), 0),
