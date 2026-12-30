@@ -108,7 +108,12 @@ def test_the_pages_say_conditions_index_and_show_how_often_falls_followed(
         assert "no proven skill at predicting falls" in text
         assert all(f"Within {h}" in text for h in ("1 month", "3 months", "12 months"))
     assert "Not a forecast" in client.get("/scores/correction_risk").text
-    assert "no proven skill" not in client.get("/scores/recession_risk").text
+    for other in ("bear_risk", "recession_risk", "bottoming", "rebound"):
+        text = client.get(f"/scores/{other}").text
+        assert "How often a fall followed" not in text, other
+        assert "How often the event followed" in text, other
+    # Once is enough: the 12-month share stands with the shorter ones, not in the table too.
+    assert "How often the event followed" not in client.get("/scores/correction_risk").text
 
 
 def test_how_often_falls_followed_by_hand(data: pages.AppData) -> None:
@@ -135,6 +140,14 @@ def test_how_often_falls_followed_by_hand(data: pages.AppData) -> None:
         ("Within 1 month", one), ("Within 3 months", three), ("Within 12 months", "33%"),
     ]  # fmt: skip
     assert len({one, three, "33%"}) == 3
+    # The Nasdaq counts on its own from 15%: a fall to 84 is the same event, one to 86 is none.
+    for low, same in ((84.0, True), (86.0, False)):
+        ndx = pd.Series(100.0, index=days).where(days != weeks[39], low)
+        alone = replace(d, prices=pd.DataFrame({"spx": 100.0, "ndx": ndx})).fall_rates
+        if same:
+            pd.testing.assert_frame_equal(alone, rates)
+        else:
+            assert (alone[[1, 3]].dropna() == 0.0).all(axis=None)
     # As known then: later prices change no earlier week.
     short = replace(d, prices=prices.loc[: weeks[45]])
     pd.testing.assert_frame_equal(short.fall_rates.loc[: weeks[45]], rates.loc[: weeks[45]])
