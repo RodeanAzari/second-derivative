@@ -95,6 +95,44 @@ def test_every_page_answers_with_the_notice_and_nothing_inline(
     assert "nan" not in re.sub(r"<[^>]+>", " ", r.text).lower().split()
 
 
+def test_the_pages_say_conditions_index_and_show_how_often_falls_followed(
+    client: TestClient,
+) -> None:
+    for path in PATHS:
+        assert "Correction Risk" not in client.get(path).text, path
+    for path in ("/", "/scores/correction_risk", "/time-machine?date=2008-06-06"):
+        text = client.get(path).text
+        assert "Conditions index" in text
+        assert "no proven skill at predicting falls" in text
+        assert all(f"Within {h}" in text for h in ("1 month", "3 months", "12 months"))
+    assert "Not a forecast" in client.get("/scores/correction_risk").text
+    assert "no proven skill" not in client.get("/scores/recession_risk").text
+
+
+def test_how_often_falls_followed_by_hand(data: pages.AppData) -> None:
+    """Sixty weekly closes at 100 with one fall to 89 on the 40th Friday, over at once."""
+    weeks = pd.date_range("2002-01-04", periods=60, freq="W-FRI").as_unit("s")
+    days = pd.bdate_range(weeks[0], weeks[-1]).as_unit("s")
+    spx = pd.Series(100.0, index=days)
+    spx = spx.where(days != weeks[39], 89.0)
+    prices = pd.DataFrame({"spx": spx, "ndx": 100.0})
+    normal = pd.DataFrame({"normal_level": 33.0}, index=weeks)
+    d = replace(data, prices=prices, readouts={**data.readouts, "correction_risk": normal})
+    rates = d.fall_rates
+    # Before the fall no week had one ahead; the day itself settles nothing that is not over.
+    assert rates.loc[weeks[38], 1] == 0.0
+    assert np.isnan(rates.loc[weeks[2], 1])
+    for h in (1, 3):
+        over = [w for w in weeks if w + pd.DateOffset(months=h) <= weeks[-1]]
+        hit = [w for w in over if w < weeks[39] <= w + pd.DateOffset(months=h)]
+        assert len(hit) == {1: 4, 3: 13}[h]
+        assert rates.loc[weeks[-1], h] == pytest.approx(100 * len(hit) / len(over))
+    assert (rates[12] == 33.0).all()
+    # As known then: later prices change no earlier week.
+    short = replace(d, prices=prices.loc[: weeks[45]])
+    pd.testing.assert_frame_equal(short.fall_rates.loc[: weeks[45]], rates.loc[: weeks[45]])
+
+
 def test_only_this_machines_names_are_answered(folder: Path) -> None:
     with TestClient(create_app(folder, folder), base_url="http://evil.example") as c:
         assert c.get("/").status_code == 400
@@ -208,13 +246,13 @@ def test_the_verdict_matches_level_slope_and_acceleration() -> None:
         return pages.verdict(row, past)
 
     assert say(85, 1, 1) == (
-        "Correction Risk is well above its normal level, and has risen over 13 weeks, "
+        "The Conditions index is well above its normal level, and has risen over 13 weeks, "
         "faster than before."
     )
     assert "but has fallen over 13 weeks, faster than before" in say(65, -1, -1)
     assert "but more slowly than before" in say(65, 1, -1)
     assert "was below its normal level, and had fallen" in say(30, -1, 1, past=True)
-    assert say(50, np.nan, np.nan) == "Correction Risk is near its normal level."
+    assert say(50, np.nan, np.nan) == "The Conditions index is near its normal level."
     assert "not published" in say(np.nan, 1, 1)
 
 

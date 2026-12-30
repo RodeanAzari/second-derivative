@@ -18,15 +18,22 @@ import pandas as pd
 from markupsafe import Markup
 
 from second_derivative.analog.events import Decline, declines_from_highs
-from second_derivative.backtest.readouts_report import NAMES, OWN_RUN, SCORES
+from second_derivative.backtest import readouts_report as rr
+from second_derivative.backtest.labels import CORRECTION, add_months, drawdown_label
+from second_derivative.backtest.readouts_report import OWN_RUN, SCORES
 from second_derivative.errors import DataError
 from second_derivative.indicators.normalize import expanding_percentile
+from second_derivative.scores.readout import base_rate_as_of
 from second_derivative.web import charts
 from second_derivative.web.build import MEMBERS, META, OWN_SCORES, read_frame
 
 RANGES = {"6m": 26, "1y": 52, "2y": 104, "5y": 260, "10y": 520, "max": None}
 HEAT_WEEKS = 16
 REST_DEPTH = 0.10  # Bottoming and Rebound rest above this fall from the high (spec/12)
+# The pages' names. Correction Risk's rank showed no skill at predicting falls, so it is shown as
+# what it is, how unusual conditions are (owner, spec/decisions.md 2026-12-29).
+INDEX = "Conditions index"
+NAMES = {**rr.NAMES, "correction_risk": INDEX}
 RESTING = ("bottoming", "rebound")
 EVENTS = {
     "correction_risk": "S&P 500 down 10% or Nasdaq down 15% within 12 months",
@@ -82,6 +89,20 @@ class AppData:
             out[s] = cats.apply(expanding_percentile).rename(columns=lambda c: str(c)[4:])
         return out
 
+    @cached_property
+    def fall_rates(self) -> pd.DataFrame:
+        """Return, on each week, the share (%) of the weeks known by then that were followed by
+        a fall of 10% (Nasdaq: 15%) within 1, 3 and 12 months (columns)."""
+        normal = self.readouts["correction_risk"]["normal_level"]
+        weeks = pd.DatetimeIndex(normal.index)
+        ndx = self.prices["ndx"].dropna()
+        rates = {}
+        for h in (1, 3):
+            labels = drawdown_label(self.spx, ndx, CORRECTION, h).reindex(weeks)
+            over = pd.Series(add_months(weeks, h), index=weeks)
+            rates[h] = base_rate_as_of(labels, over)
+        return pd.DataFrame({**rates, 12: normal})
+
     def week(self, day: date | None) -> pd.Timestamp:
         """Return the last published week at or before `day` (the first one if `day` is earlier)."""
         if day is None:
@@ -134,14 +155,14 @@ def state(score: str, level: float, below_high: float) -> tuple[str, str]:
 
 
 def verdict(row: pd.Series, past: bool) -> str:
-    """Return one sentence on Correction Risk from its state, slope and acceleration."""
+    """Return one sentence on the Conditions index from its level, slope and acceleration."""
     level, slope, accel = (float(row[k]) for k in ("level", "slope_13w", "acceleration"))
     is_, has = ("was", "had") if past else ("is", "has")
     if np.isnan(level):
-        return f"Correction Risk {is_} not published this week."
+        return f"The {INDEX} {is_} not published this week."
     where = ("well above" if level >= 80 else "above" if level >= charts.ELEVATED
              else "below" if level <= 40 else "near")  # fmt: skip
-    first = f"Correction Risk {is_} {where} its normal level"
+    first = f"The {INDEX} {is_} {where} its normal level"
     if np.isnan(slope) or slope == 0:
         return first + "."
     move = "risen" if slope > 0 else "fallen"
@@ -211,6 +232,8 @@ def reading(d: AppData, score: str, week: pd.Timestamp) -> list[tuple[str, str]]
          "\u2013" if np.isnan(tops) else ordinal(tops)),
         ("How often the event followed, any week", num(r["normal_level"], 0, unit="%")),
     ]  # fmt: skip
+    if score == "correction_risk":
+        rows.pop()  # it stands beside the score with its shorter horizons (`falls`)
     if "volatility_only_prob" in r:
         rows.append(
             (
@@ -220,6 +243,12 @@ def reading(d: AppData, score: str, week: pd.Timestamp) -> list[tuple[str, str]]
         )
     rows.append(("Coverage of inputs, by weight", num(100 * float(r["coverage"]), 0, unit="%")))
     return rows
+
+
+def falls(d: AppData, week: pd.Timestamp) -> list[tuple[str, str]]:
+    """Return how often a fall followed within each horizon, as known on `week`."""
+    r = _row(d.fall_rates, week)
+    return [(f"Within {h} month{'s' if h > 1 else ''}", num(r[h], 0, unit="%")) for h in (1, 3, 12)]
 
 
 def moved(d: AppData, score: str, week: pd.Timestamp) -> list[dict[str, object]]:
@@ -309,7 +338,7 @@ def snapshot(d: AppData, week: pd.Timestamp, span: str, past: bool) -> dict[str,
         "verdict": verdict(r, past), "level": num(level), "kind": charts.state_class(level),
         "rank": ordinal(level), "since": d.weeks[0].year, "rows": rows,
         "recession": next(x for x in rows if x["id"] == "recession_risk"),
-        "reading": reading(d, "correction_risk", week),
+        "reading": reading(d, "correction_risk", week), "falls": falls(d, week),
         "figure": figure(d, "correction_risk", week, span),
         "moved": moved(d, "correction_risk", week), "change": num(r["change_1w"], sign=True),
         "heat": heat(d, "correction_risk", week), "fragile": fragile(d, "correction_risk", week),

@@ -2,6 +2,9 @@
 
 {% macro readings(rows) %}<dl class="reading">{% for k, v in rows %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endmacro %}
 
+{% macro falls(rows) %}<h2 class="ask">How often a fall followed</h2>{{ readings(rows) }}
+<p class="note">Share of all earlier weeks after which the S&amp;P 500 fell 10% or the Nasdaq 15%. These are averages, not a forecast for this week. The index says how unusual conditions are; it has no proven skill at predicting falls.</p>{% endmacro %}
+
 {% macro scores(rows, link) %}
 <div class="scroll"><table class="data stack">
 <thead><tr><th>Score</th><th class="r">Level</th><th class="r">Vs normal</th><th class="r">1 wk</th><th class="r">4 wk</th><th class="r">13 wk</th><th class="r">Slope /wk</th><th class="r">Acceleration</th><th>State</th><th class="r">26 weeks</th></tr></thead>
@@ -27,19 +30,19 @@
 {% macro split(f) %}{% if f %}<p>{{ f.words }} Slow vulnerabilities are at <b class="num">{{ f.slow }}</b> and fast triggers at <b class="num">{{ f.fast }}</b>, each against its own history. High means 70 or more.</p>{% endif %}{% endmacro %}
 
 {% macro body(s, base, link) %}
-<section class="hero" aria-label="Correction Risk">
-  <figure><figcaption><b>Correction Risk: level, slope, acceleration</b>{{ ranges(base, s.span, s.ranges) }}</figcaption>{{ s.figure }}</figure>
+<section class="hero" aria-label="Conditions index">
+  <figure><figcaption><b>Conditions index: level, slope, acceleration</b>{{ ranges(base, s.span, s.ranges) }}</figcaption>{{ s.figure }}</figure>
   <div>
     <h1>{{ s.verdict }}</h1>
     <p class="muted">Recession Risk is at {{ s.recession.level }}, {{ s.recession.state|lower }}. {% if s.fragile %}{{ s.fragile.words }}{% endif %}</p>
-    <div class="level"><b class="{{ s.kind }}">{{ s.level }}</b><span>Correction Risk<br>{{ s.rank }} percentile of its weeks since {{ s.since }}</span></div>
+    <div class="level"><b class="{{ s.kind }}">{{ s.level }}</b><span>Conditions index<br>{{ s.rank }} percentile of its weeks since {{ s.since }}</span></div>
     {{ readings(s.reading) }}
-    <p class="note">This is a rank, not a chance of a fall. Before 2000 no score beat its simple benchmarks, so none is shown as a probability.</p>
+    {{ falls(s.falls) }}
   </div>
 </section>
 <section aria-labelledby="all"><h2 id="all">All scores</h2>{{ scores(s.rows, link) }}
-<p class="note">Normal is 50, the middle of each score's own history. Elevated starts at 60. Bear Risk uses the same rank as Correction Risk. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
-<div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved Correction Risk this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
+<p class="note">Normal is 50, the middle of each score's own history. Elevated starts at 60. Bear Risk uses the same rank as the Conditions index. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
+<div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved the Conditions index this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
 <section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ heat(s.heat) }}</section></div>
 {% endmacro %}
 

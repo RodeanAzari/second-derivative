@@ -11,10 +11,9 @@ import pandas as pd
 from markupsafe import Markup
 
 from second_derivative.analog.forecast import NO_SKILL
-from second_derivative.backtest.readouts_report import NAMES
 from second_derivative.web import charts
 from second_derivative.web.build import ANALOGS, OWN_SCORES
-from second_derivative.web.pages import CATEGORIES, AppData, num
+from second_derivative.web.pages import CATEGORIES, NAMES, AppData, num
 
 ScoreId = Literal["correction_risk", "recession_risk", "bottoming", "rebound"]
 WEEKS = 52  # drawn on each side of the aligned week

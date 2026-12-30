@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from second_derivative.analog.forecast import MAX_MATCHES
-from second_derivative.backtest.readouts_report import NAMES, SCORES
+from second_derivative.backtest.readouts_report import SCORES
 from second_derivative.web import analogs, evidence, pages, portfolios, volatility
 from second_derivative.web.build import META
 
@@ -59,7 +59,7 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
     def page(
         request: Request, name: str, nav: str, d: pages.AppData, **context: object
     ) -> Response:
-        base = {"nav": nav, "meta": d.meta, "names": NAMES, "today": d.weeks[-1],
+        base = {"nav": nav, "meta": d.meta, "names": pages.NAMES, "today": d.weeks[-1],
                 "today_market": pages.market(d, d.weeks[-1])}  # fmt: skip
         return templates.TemplateResponse(request, name, base | context)
 
@@ -90,6 +90,7 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
             moved=pages.moved(d, score, w), heat=pages.heat(d, score, w),
             indicators=pages.indicators(d, score, w), fragile=pages.fragile(d, score, w),
             quiet=score in pages.RESTING,
+            falls=pages.falls(d, w) if score == "correction_risk" else None,
         )  # fmt: skip
 
     @app.get("/time-machine", response_class=HTMLResponse)

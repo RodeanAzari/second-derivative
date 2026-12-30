@@ -25,7 +25,7 @@ from second_derivative.indicators.registry import store_series_id
 from second_derivative.indicators.schema import IndicatorSpec, Threshold
 from second_derivative.ingest.config import DatasetConfig
 from second_derivative.validation.score import FDR_Q
-from second_derivative.web import charts
+from second_derivative.web import charts, pages
 from second_derivative.web.build import EVIDENCE, OWN_SCORES
 from second_derivative.web.pages import (
     CATEGORIES,
@@ -353,6 +353,6 @@ def detail(d: AppData, folder: Path, indicator: str, span: str | None) -> dict[s
         "colour": colour, "turned": x["signs"][x["score"]] == -1, "span": span,
         "ranges": list(RANGES), "tests": tests, "quiet": x["score"] in RESTING,
         "level": DASH if pct is None else num(float(pct.iloc[-1]), 0),
-        "used": [NAMES[s] for s in x["signs"] if s in OWN_SCORES
+        "used": [pages.NAMES[s] for s in x["signs"] if s in OWN_SCORES
                  and any(m["id"] == x["id"] for m in d.members[s])],
     }  # fmt: skip

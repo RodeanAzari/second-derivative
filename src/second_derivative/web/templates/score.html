@@ -7,10 +7,11 @@
   <figure><figcaption><b>{{ row.name }}: level, slope, acceleration</b>{{ p.ranges("/scores/" ~ score ~ "?", span, ranges) }}</figcaption>{{ figure }}</figure>
   <div>
     <h1>{{ row.name }}</h1>
-    <p class="muted">Its event: {{ row.event }}. The score ranks this week's conditions against every earlier week.</p>
+    <p class="muted">{% if falls %}How unusual this week's conditions are against every earlier week. Not a forecast.{% else %}Its event: {{ row.event }}. The score ranks this week's conditions against every earlier week.{% endif %}</p>
     <div class="level"><b class="{{ row.kind }}">{{ row.level }}</b><span>{{ row.state }}<br>percentile of its own history</span></div>
     {{ p.readings(reading) }}
-    {% if score == "bear_risk" %}<p class="note">Bear Risk has no inputs of its own: it shows Correction Risk's rank beside its own event and base rate.</p>{% endif %}
+    {% if falls %}{{ p.falls(falls) }}{% endif %}
+    {% if score == "bear_risk" %}<p class="note">Bear Risk has no inputs of its own: it shows the Conditions index's rank beside its own event and base rate.</p>{% endif %}
   </div>
 </section>
 {% if fragile %}<section aria-labelledby="fr"><h2 id="fr">Fragile or triggered</h2>{{ p.split(fragile) }}</section>{% endif %}
