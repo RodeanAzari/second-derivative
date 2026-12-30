@@ -27,6 +27,9 @@ ROWS = [
     ("curve_10y3m", "correction_risk", "tested", 35, 20.0, 23.65, "U", NO_SKILL, False, ""),
     ("curve_10y3m", "recession_risk", "tested", 4, 20.0, 78.48, "U", NO_SKILL, False, ""),
     ("nfci", "recession_risk", "tested", 4, 20.0, 31.43, "U", NO_SKILL, False, ""),
+    ("sahm", "recession_risk", "tested", 5, 79.0, 79.0, "C", "", True, ""),
+    ("cfnai_ma3", "recession_risk", "tested", 4, 49.0, 78.27, "C", "rests on one episode", True,
+     ""),
     ("absorption", "correction_risk", "tested", 35, 9.0, 9.0, "U", f"{NO_SKILL}; {NOISE}", False,
      ""),
     ("vix_term", "bottoming", "no usable data before 2000 (vix_term: no values)", 0, None, None,
@@ -49,6 +52,10 @@ def run_files(where: Path, commit: str) -> tuple[Path, Path]:
     frame["auc_train"] = frame.accuracy.where(~tested, 0.88)
     frame["p_hurdle"] = frame.accuracy.where(~tested, 0.0042)
     frame["decade_aucs"] = ["1970s=0.8803; 1990s=0.7950" if t else None for t in tested]
+    frame["hit_rate"] = frame.accuracy.where(~tested, 0.36)
+    seen = frame.indicator == "sahm"
+    frame["detect_delay_weeks"] = frame.accuracy.where(seen).where(~seen, 18.0)
+    frame["false_detection"] = frame.accuracy.where(seen).where(~seen, 0.142)
     frame = frame.reindex(columns=pd.read_csv(REAL, nrows=0).columns)
     csv, report = where / "cards.csv", where / "cards.md"
     frame.to_csv(csv, index=False)
@@ -100,7 +107,7 @@ def test_every_registered_indicator_is_listed_with_its_result(client: TestClient
     html = client.get("/evidence").text
     assert sorted(listed(html)) == sorted(want)
     text = words(html)
-    for chip in (f"All {len(want)}", "Kept 1", "Rejected 3", f"Not tested {len(want) - 4}"):
+    for chip in (f"All {len(want)}", "Kept 3", "Rejected 3", f"Not tested {len(want) - 6}"):
         assert chip in text
     assert "super_bowl" not in html
     assert "placebo" not in html
@@ -111,7 +118,7 @@ def test_every_registered_indicator_is_listed_with_its_result(client: TestClient
 
 def test_kept_come_first_then_the_strongest_mark_before_it_was_held(client: TestClient) -> None:
     order = listed(client.get("/evidence").text)
-    assert order[:4] == ["mood_safe_haven", "curve_10y3m", "nfci", "absorption"]
+    assert order[:4] == ["sahm", "mood_safe_haven", "cfnai_ma3", "curve_10y3m"]
 
 
 def test_filter_and_search_narrow_the_list_and_not_the_counts(client: TestClient) -> None:
@@ -252,19 +259,28 @@ def test_a_report_without_its_commit_is_refused(tmp_path: Path) -> None:
         evidence.record(csv, report, load_indicators(), load_datasets())
 
 
-def test_the_check_of_the_two_graded_indicators_goes_with_its_run(
-    folder: Path, tmp_path: Path
+def test_an_indicator_that_sees_a_recession_begun_is_never_said_to_warn_of_one(
+    client: TestClient,
 ) -> None:
-    copytree(folder, tmp_path, dirs_exist_ok=True)
-    shown = {}
-    paths = ("/evidence", "/evidence/mood_safe_haven", "/evidence/curve_10y3m")
-    for commit in ("a" * 40, evidence.CHECKED_RUN):
-        found = recorded(tmp_path, commit)
-        found["stale"] = True
-        build.write_json(found, tmp_path / build.EVIDENCE)
-        with TestClient(create_app(tmp_path, tmp_path), base_url="http://127.0.0.1") as c:
-            shown[commit] = [c.get(p).text.count("would keep its grade") for p in paths]
-    assert shown == {"a" * 40: [0, 0, 0], evidence.CHECKED_RUN: [1, 1, 0]}
+    sahm = words(client.get("/evidence/sahm").text)
+    assert "Grade C, 79 of 100, for Recession under way. It passed its test. It says when" in sahm
+    row = sahm.split("Its tests on the years before 2000")[1].split("Ranking is how often")[0]
+    assert "Recession under way" in row
+    assert "36%" not in row  # flagged weeks of a recession are not weeks it warned ahead
+    assert "18 weeks into a recession at the median, and 14% of the times it was on" in sahm
+    curve = words(client.get("/evidence/curve_10y3m").text)
+    assert "under way" not in curve
+    assert "36%" in curve
+    listing = words(client.get("/evidence?find=sahm").text)
+    assert "Recession under way" in listing.split("Accuracy runs from")[0]
+
+
+def test_a_pass_that_was_held_down_says_why(client: TestClient) -> None:
+    one = words(client.get("/evidence/cfnai_ma3").text)
+    assert "Grade C, 49 of 100, held from 78, for Recession under way." in one
+    assert "It passed its test, but rested on one past episode." in one
+    assert "Passed, but rested on one past episode" in one
+    assert "Kept, but rested on one past episode" in words(client.get("/evidence").text)
 
 
 def test_everything_the_scorecards_run_on_is_watched() -> None:

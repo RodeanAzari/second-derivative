@@ -9,17 +9,17 @@
   {% if a.figure %}<figure><figcaption><b>Percentile of its own history</b>{{ p.ranges("/evidence/" ~ a.x.id ~ "?", a.span, a.ranges) }}</figcaption>{{ a.figure }}</figure>{% endif %}
   <div>
     <h1>{{ a.x.name }}</h1>
-    <p class="muted">{{ a.x.category }}. {% if a.used %}Used in {{ a.used|join(", ") }}.{% else %}Used in no score.{% endif %}</p>
+    <p class="muted">{{ a.x.category }}. {% if a.used %}Used in {{ a.used|join(", ")|replace("Conditions index", "the Conditions index") }}.{% else %}Used in no score.{% endif %}</p>
     {% if a.figure %}<div class="level"><b class="{{ a.colour }}">{{ a.level }}</b><span>100 is most {{ a.score }}{% if a.turned %}<br>turned: its low values are the signal{% endif %}</span></div>{% endif %}
     <h2 class="ask">What it says now</h2><p>{{ a.now }}</p>
     <h2 class="ask">How much to trust it</h2><p>{{ a.trust }}</p>
-    {{ p.grades_age(a, a.x.verdict == "kept") }}
+    {{ p.grades_age(a) }}
   </div>
 </section>
 <section aria-labelledby="te"><h2 id="te">Its tests on the years before 2000</h2>
 {% if a.tests %}<div class="scroll"><table class="data stack tests"><thead><tr><th>Tested for</th><th>Grade</th><th class="r">Accuracy</th><th class="r">Noise line</th><th class="r">Past events</th><th class="r">Ranking</th><th class="r">By luck</th><th class="r">Warned before</th><th class="r">False alarms</th><th>Ranking by decade</th><th>Result</th></tr></thead>
 <tbody>{% for t in a.tests %}<tr><th scope="row">{{ t.score }}</th><td class="num" data-l="Grade">{{ t.grade }}</td><td class="r num big" data-l="Accuracy">{{ t.accuracy }}{% if t.capped %}<span class="sub">held from {{ t.capped }}</span>{% endif %}</td><td class="r num" data-l="Noise line">{{ t.noise }}</td><td class="r num" data-l="Past events">{{ t.events }}</td><td class="r num" data-l="Ranking">{{ t.auc }}{% if t.range %}<span class="sub">{{ t.range }}</span>{% endif %}</td><td class="r num" data-l="By luck">{{ t.p }}</td><td class="r num" data-l="Warned before">{{ t.hits }}</td><td class="r num" data-l="False alarms">{{ t.false }}</td><td class="num" data-l="Ranking by decade">{% for k, v in t.decades %}<span class="pair">{{ k }} {{ v }}</span>{% else %}–{% endfor %}</td><td data-l="Result">{{ t.why }}</td></tr>{% endfor %}</tbody></table></div>
-<p class="note">Ranking is how often a week before an event ranked above a calm week: 0.50 is a coin toss, 1.00 is perfect, with its 95% range below. By luck is the chance that a random series with the same rhythm does as well; the bar for it counts every test that was run, so a small chance can still fail. The noise line is the accuracy such a series reaches 1 time in 20. Warned before is the share of weeks ahead of an event that were flagged; false alarms is the share of calm weeks flagged.</p>
+<p class="note">Ranking is how often a week before an event ranked above a calm week: 0.50 is a coin toss, 1.00 is perfect, with its 95% range below. By luck is the chance that a random series with the same rhythm does as well; the bar for it counts every test that was run, so a small chance can still fail. The noise line is the accuracy such a series reaches 1 time in 20. Warned before is the share of weeks ahead of an event that were flagged; false alarms is the share of calm weeks flagged.</p>{% if a.detected %}<p>For a recession under way the event is its first 26 weeks, ranked against calm weeks; nothing is counted as a warning. {{ a.detected }}</p>{% endif %}
 {% else %}<p>It was not in the last test run.</p>{% endif %}</section>
 <div class="two"><section aria-labelledby="ex"><h2 id="ex">What was expected, written before the test</h2>
 <p>{{ a.x.hypothesis }}</p><p class="note">{{ a.x.evidence }}</p><p class="note">Source of the idea: {{ a.x.citation }}</p></section>

@@ -292,6 +292,15 @@ def build_parser() -> argparse.ArgumentParser:
     uid.add_argument("--workers", type=int, default=8)
     serve = commands.add_parser("serve", help="show the web app on this machine only")
     serve.add_argument("--port", type=int, default=8800)
+    commands.add_parser(
+        "recession", help="gate of Recession Risk from the yield curve (reports/recession_v1.md)"
+    )
+    commands.add_parser(
+        "ladder", help="gate of the 1- and 3-month Correction Risk (reports/ladder_v1.md)"
+    )
+    commands.add_parser(
+        "sector-ranking", help="gate of the sector risk ranking (reports/sector_ranking_v1.md)"
+    )
     report = commands.add_parser("report", help="generate a report into reports/")
     report.add_argument(
         "name", choices=["data-readiness", "events", "events-v1", "markets", "baselines"]
@@ -537,6 +546,72 @@ def _scorecards(args: argparse.Namespace) -> int:
     )  # fmt: skip
     to_csv_frame(frame).to_csv(SCORECARDS_CSV, index=False, float_format="%.6g")
     return _write(SCORECARDS_REPORT, text)
+
+
+RECESSION_REPORT = Path("reports/recession_v1.md")
+
+
+def _recession() -> int:
+    from second_derivative.backtest import recession
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    study = recession.run(con, load_indicators())
+    con.close()
+    text = recession.build_report(
+        study, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", git_hash()
+    )
+    return _write(RECESSION_REPORT, text)
+
+
+LADDER_REPORT = Path("reports/ladder_v1.md")
+
+
+def _ladder() -> int:
+    from second_derivative.backtest import ladder
+    from second_derivative.indicators.registry import load_indicators
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    stated, labels = ladder.load(con, load_indicators())
+    con.close()
+    studies = {h: ladder.run(stated, labels, h) for h in ladder.HORIZONS}
+    text = ladder.build_report(
+        studies, datetime.now(NEW_YORK), str(snapshot[0]) if snapshot else "-", git_hash()
+    )
+    return _write(LADDER_REPORT, text)
+
+
+RANKING_REPORT = Path("reports/sector_ranking_v1.md")
+
+
+def _sector_ranking() -> int:
+    import numpy as np
+
+    from second_derivative.backtest import sector_ranking as rk
+    from second_derivative.settings import Settings
+    from second_derivative.store.schema import connect
+
+    con = connect(Settings().data_dir / "second_derivative.duckdb")
+    snapshot = con.execute("SELECT max(ingested_at) FROM observations").fetchone()
+    levels, market = rk.load_levels(con)
+    con.close()
+    panels = [rk.panel(levels, market, lag) for lag in (rk.SOURCE_LAG, rk.ONE_DAY)]
+    at_source, one_day = (
+        {k: rk.score(o, p.outcome) for k, o in rk.orders(p).items()} for p in panels
+    )
+    first = panels[0]
+    shuffled = rk.placebo(rk.ranking(first), first.outcome, np.random.default_rng(rk.SEED))
+    text = rk.build_report(
+        at_source, one_day, shuffled, first.outcome, datetime.now(NEW_YORK),
+        str(snapshot[0]) if snapshot else "-", git_hash(),
+    )  # fmt: skip
+    return _write(RANKING_REPORT, text)
 
 
 def _composite(args: argparse.Namespace) -> int:
@@ -3028,6 +3103,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _holdout_run(args)
     if args.command == "freeze-check":
         return _freeze_check(args)
+    if args.command == "recession":
+        return _recession()
+    if args.command == "ladder":
+        return _ladder()
+    if args.command == "sector-ranking":
+        return _sector_ranking()
     if args.command == "m7":
         return _m7(args)
     return _report(args)

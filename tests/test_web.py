@@ -23,7 +23,7 @@ from second_derivative.web import build, charts, pages
 from second_derivative.web.app import create_app
 
 WEEKS = 520
-PATHS = ["/", *(f"/scores/{s}" for s in rr.SCORES), "/time-machine?date=2008-06-06",
+PATHS = ["/", *(f"/scores/{s}" for s in build.OWN_SCORES), "/time-machine?date=2008-06-06",
          "/time-machine?date=2008-06-06&followed=true"]  # fmt: skip
 
 
@@ -95,6 +95,68 @@ def test_every_page_answers_with_the_notice_and_nothing_inline(
     assert "nan" not in re.sub(r"<[^>]+>", " ", r.text).lower().split()
 
 
+def test_the_pages_say_conditions_index_and_show_how_often_falls_followed(
+    client: TestClient,
+) -> None:
+    for path in PATHS:
+        text = client.get(path).text
+        assert "Correction Risk" not in text, path
+        assert "volatility alone" not in text, path
+        assert "Bear Risk" not in text, path
+    for path in ("/", "/scores/correction_risk", "/time-machine?date=2008-06-06"):
+        text = client.get(path).text
+        assert "Conditions index" in text
+        assert "no proven skill at predicting falls" in text
+        assert all(f"Within {h}" in text for h in ("1 month", "3 months", "12 months"))
+    assert "Not a forecast" in client.get("/scores/correction_risk").text
+    for other in ("recession_risk", "bottoming", "rebound"):
+        text = client.get(f"/scores/{other}").text
+        assert "How often a fall followed" not in text, other
+        assert "How often the event followed" in text, other
+    # Once is enough: the 12-month share stands with the shorter ones, not in the table too.
+    assert "How often the event followed" not in client.get("/scores/correction_risk").text
+
+
+def test_how_often_falls_followed_by_hand(data: pages.AppData) -> None:
+    """Sixty weekly closes at 100 with one fall to 89 on the 40th Friday, over at once."""
+    weeks = pd.date_range("2002-01-04", periods=60, freq="W-FRI").as_unit("s")
+    days = pd.bdate_range(weeks[0], weeks[-1]).as_unit("s")
+    spx = pd.Series(100.0, index=days)
+    spx = spx.where(days != weeks[39], 89.0)
+    prices = pd.DataFrame({"spx": spx, "ndx": 100.0})
+    normal = pd.DataFrame({"normal_level": 33.0}, index=weeks)
+    deep = pd.DataFrame({"normal_level": 9.0}, index=weeks)
+    known = {**data.readouts, "correction_risk": normal, "bear_risk": deep}
+    d = replace(data, prices=prices, readouts=known)
+    rates = d.fall_rates
+    # Before the fall no week had one ahead; the day itself settles nothing that is not over.
+    assert rates.loc[weeks[38], 1] == 0.0
+    assert np.isnan(rates.loc[weeks[2], 1])
+    for h in (1, 3):
+        over = [w for w in weeks if w + pd.DateOffset(months=h) <= weeks[-1]]
+        hit = [w for w in over if w < weeks[39] <= w + pd.DateOffset(months=h)]
+        assert len(hit) == {1: 4, 3: 13}[h]
+        assert rates.loc[weeks[-1], h] == pytest.approx(100 * len(hit) / len(over))
+    assert (rates[12] == 33.0).all()
+    one, three = (f"{rates[h].iloc[-1]:.0f}%" for h in (1, 3))
+    assert pages.falls(d, weeks[-1]) == [
+        ("Within 1 month", one), ("Within 3 months", three), ("Within 12 months", "33%"),
+        ("Twice as deep, within 12 months", "9%"),
+    ]  # fmt: skip
+    assert len({one, three, "33%"}) == 3
+    # The Nasdaq counts on its own from 15%: a fall to 84 is the same event, one to 86 is none.
+    for low, same in ((84.0, True), (86.0, False)):
+        ndx = pd.Series(100.0, index=days).where(days != weeks[39], low)
+        alone = replace(d, prices=pd.DataFrame({"spx": 100.0, "ndx": ndx})).fall_rates
+        if same:
+            pd.testing.assert_frame_equal(alone, rates)
+        else:
+            assert (alone[[1, 3]].dropna() == 0.0).all(axis=None)
+    # As known then: later prices change no earlier week.
+    short = replace(d, prices=prices.loc[: weeks[45]])
+    pd.testing.assert_frame_equal(short.fall_rates.loc[: weeks[45]], rates.loc[: weeks[45]])
+
+
 def test_only_this_machines_names_are_answered(folder: Path) -> None:
     with TestClient(create_app(folder, folder), base_url="http://evil.example") as c:
         assert c.get("/").status_code == 400
@@ -108,7 +170,7 @@ def test_a_page_for_a_past_week_is_the_same_when_later_data_do_not_exist(
     for i in (300, 351, 399):
         week = short.readouts["correction_risk"].index[i]
         assert pages.snapshot(short, week, "2y", True) == pages.snapshot(data, week, "2y", True)
-        for s in rr.SCORES:
+        for s in build.OWN_SCORES:
             assert pages.indicators(short, s, week) == pages.indicators(data, s, week)
 
 
@@ -140,7 +202,7 @@ def test_a_turned_indicators_change_has_the_turned_sign(data: pages.AppData) -> 
 def test_a_resting_score_shows_no_distance_from_normal(data: pages.AppData) -> None:
     for week in data.weeks[::20]:
         below = float(str(pages.market(data, week)["below"]))
-        for s in rr.SCORES:
+        for s in build.OWN_SCORES:
             shown = dict(pages.reading(data, s, week))["Above or below normal (50)"]
             rests = s in ("bottoming", "rebound") and below < 0.10
             missing = np.isnan(data.readouts[s]["level"].loc[week])
@@ -149,8 +211,8 @@ def test_a_resting_score_shows_no_distance_from_normal(data: pages.AppData) -> N
 
 
 def test_bottoming_and_rebound_pages_are_not_in_the_risk_colour(client: TestClient) -> None:
-    quiet = {s: 'class="page quiet"' in client.get(f"/scores/{s}").text for s in rr.SCORES}
-    assert quiet == {s: s in ("bottoming", "rebound") for s in rr.SCORES}
+    quiet = {s: 'class="page quiet"' in client.get(f"/scores/{s}").text for s in build.OWN_SCORES}
+    assert quiet == {s: s in ("bottoming", "rebound") for s in build.OWN_SCORES}
 
 
 def test_the_time_machine_always_says_backtest_and_hides_what_followed(client: TestClient) -> None:
@@ -160,6 +222,10 @@ def test_the_time_machine_always_says_backtest_and_hides_what_followed(client: T
         assert "What followed is hidden" in text
         assert "Worst point against this date" not in text
     assert "Worst point" in client.get("/time-machine?date=2009-03-06&followed=true").text
+
+
+def test_bear_risk_has_no_page_of_its_own(client: TestClient) -> None:
+    assert client.get("/scores/bear_risk").status_code == 422
 
 
 def test_bad_input_is_refused(client: TestClient) -> None:
@@ -208,13 +274,13 @@ def test_the_verdict_matches_level_slope_and_acceleration() -> None:
         return pages.verdict(row, past)
 
     assert say(85, 1, 1) == (
-        "Correction Risk is well above its normal level, and has risen over 13 weeks, "
+        "The Conditions index is well above its normal level, and has risen over 13 weeks, "
         "faster than before."
     )
     assert "but has fallen over 13 weeks, faster than before" in say(65, -1, -1)
     assert "but more slowly than before" in say(65, 1, -1)
     assert "was below its normal level, and had fallen" in say(30, -1, 1, past=True)
-    assert say(50, np.nan, np.nan) == "Correction Risk is near its normal level."
+    assert say(50, np.nan, np.nan) == "The Conditions index is near its normal level."
     assert "not published" in say(np.nan, 1, 1)
 
 
