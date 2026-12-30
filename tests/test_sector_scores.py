@@ -41,7 +41,7 @@ def test_members_are_exactly_the_tested_pairs_of_the_sector_scorecards() -> None
     tested = real[real.status == "tested"]
     for score, ids in CFG.members.items():
         assert sorted(ids) == sorted(tested[tested.score == score].indicator)
-    assert sum(len(v) for v in CFG.members.values()) == 70
+    assert sum(len(v) for v in CFG.members.values()) == 76
 
 
 def test_config_rejects_a_member_that_is_not_a_sector_indicator_or_has_no_sign(

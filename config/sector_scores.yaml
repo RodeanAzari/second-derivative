@@ -12,12 +12,16 @@ layer_weights: {market: 40, generic: 30, specific: 30}
 members:
   sector_correction_risk:
     - energy__geopolitical_risk_index
+    - energy__refining_crack_spreads
     - energy__rig_count
+    - energy__us_crude_inventories_5_year_average
     - energy__wti_brent_price_12_month_change
+    - financials__charge_off_rate_all_loans
     - financials__deposit_growth_outflows
     - financials__yield_curve_slope
     - healthcare__relative_valuation_s_p_500
     - homebuilders__30_year_mortgage_rate
+    - homebuilders__builder_sentiment
     - homebuilders__housing_starts_permits
     - homebuilders__lumber_building_material_costs
     - homebuilders__new_home_months_supply
@@ -30,11 +34,13 @@ members:
     - precious_miners__gold_price_trend_12_month_change
     - precious_miners__miners_gold_ratio
     - reits__commercial_property_prices
+    - reits__cre_lending_standards
     - retail_discretionary__consumer_sentiment_expectations
     - retail_discretionary__gasoline_prices
     - retail_discretionary__initial_jobless_claims
     - retail_discretionary__personal_saving_rate
     - retail_discretionary__real_disposable_income_growth
+    - semis__global_semiconductor_sales_3_month_average
     - semis__us_industrial_production_semiconductors_electronic_components
     - sg__explosive_price_test_sector_price
     - sg__market_value_share_z10y

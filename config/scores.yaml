@@ -76,7 +76,6 @@ recession_risk:
     - resi_investment_share
     - sahm
     - short_term_unemployed
-    - sos_indicator
     - tpu_index
     - uncertainty_jln_lmn
     - uv_recession_classifier
@@ -89,12 +88,19 @@ bottoming:
     - avg_correlation
     - baa_spread_peak_turn
     - coppock_curve
+    - emv_tracker
     - housing_collateral
     - industry_drawdown_breadth
+    - market_mood
+    - mood_credit_demand
     - mood_momentum
     - mood_safe_haven
+    - mood_vix_gap
+    - sf_news_sentiment
     - spx_drawdown
-  graded: [mood_safe_haven]
+    - vix_level
+    - vrp
+  graded: []
 rebound:
   display: percentile
   min_rank_weeks: 260
@@ -104,7 +110,7 @@ rebound:
     - follow_through_day
     - retrace_half
     - spx_trend
-  graded: [coppock_curve]
+  graded: []
 # Read-outs (spec/07 §7). The fragile-or-triggered cut-off (percentile of each sub-score's own
 # history) is a placeholder, frozen with the regime thresholds (phase 2 step 4). Display only.
 readouts:
