@@ -3,18 +3,23 @@ the real indicator list; expected values are worked out by hand or come from the
 
 import json
 import re
+import shutil
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import readouts_report as rr
+from second_derivative.backtest import recession
+from second_derivative.backtest.window import holdout
 from second_derivative.errors import DataError
 from second_derivative.indicators.registry import load_indicators
 from second_derivative.scores import readout as ro
@@ -129,6 +134,8 @@ def test_recession_risk_is_a_marked_chance_wherever_it_stands(
         text = client.get(path).text.lower()
         assert "one input, not yet tested after 1999" in text, path
     text = re.sub(r"<[^>]+>", " ", client.get("/scores/recession_risk").text)
+    # The sentence beside the figure carries it too, not only the table.
+    assert "(one input, not yet tested after 1999)" in client.get("/").text
     # The curve ends at -1: 1 / (1 + e^-2) = 88%, 68 points above how often one followed, 20%.
     assert "88%" in text
     assert "its normal is 20%" in text
@@ -491,3 +498,65 @@ def test_a_dirty_checkout_never_names_a_folder(tmp_path: Path) -> None:
 def test_no_app_data_says_what_to_run(tmp_path: Path) -> None:
     with pytest.raises(DataError, match="sd ui-data"):
         pages.load(tmp_path)
+
+
+def test_a_folder_from_before_this_version_says_what_to_run(folder: Path, tmp_path: Path) -> None:
+    old = tmp_path / "old"
+    shutil.copytree(folder, old)
+    (old / build.RECESSION).unlink()
+    with TestClient(create_app(old, old), base_url="http://127.0.0.1") as c:
+        for path in ("/", "/scores/recession_risk", "/evidence", "/health"):
+            r = c.get(path)
+            assert r.status_code == 503, path
+            assert "sd ui-data" in r.text
+
+
+def test_a_whole_build_writes_the_chance_the_pages_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`build_all` on made-up inputs from 1950, with only the store's reads replaced."""
+    as_of = date(2002, 6, 28)
+    grid = pd.DatetimeIndex(bl.grid(holdout(as_of))).as_unit("s")
+    specs, table = load_indicators(), load_categories()
+    cfg = load_scores(specs, table)
+    names = sorted({i for s in build.OWN_SCORES for i in build.members_of(specs, cfg, s)})
+    rng = np.random.default_rng(5)
+    feats = pd.DataFrame(rng.uniform(0, 100, (len(grid), len(names))), index=grid,
+                         columns=[f"pct:{n}" for n in names])  # fmt: skip
+    for v in build.VOL:
+        feats[f"value:{v}"] = 0.3
+    labels = pd.DataFrame(0.0, index=grid, columns=list(rr.SCORES))
+    labels["recession_risk"] = (np.arange(len(grid)) % 300 < 50).astype("float64")
+    labels["correction_risk"] = (np.arange(len(grid)) % 170 < 60).astype("float64")
+    feats["value:curve_10y3m"] = 1.0 - labels["recession_risk"] + rng.normal(0, 1, len(grid))
+    days = pd.bdate_range("1950-01-03", as_of).as_unit("s")
+    closes = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.01, len(days)))), index=days)
+    months = pd.date_range("1949-01-01", as_of, freq="MS").as_unit("s")
+
+    def read(_con: object, series: str, _as_of: date) -> pd.DataFrame:
+        return pd.DataFrame({"value": 0.0}, index=months) if "USREC" in series else (
+            closes.to_frame("value"))  # fmt: skip
+
+    monkeypatch.setattr(build, "update_features", lambda *_: (feats, len(grid)))
+    monkeypatch.setattr(build, "score_labels", lambda *_: labels.copy())
+    monkeypatch.setattr(build, "asof", read)
+    monkeypatch.setattr(build, "volatility_history", lambda *_: closes.to_frame("implied_30"))
+    monkeypatch.setattr(build, "load_tags", lambda _episodes: {})
+    monkeypatch.setattr(build, "analog_record", lambda *_: {"matches": []})
+    db = tmp_path / "empty.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE observations (ingested_at TIMESTAMP)")
+    con.close()
+    monkeypatch.setattr(build, "connect", lambda path: duckdb.connect(str(path)))
+    out = tmp_path / "app"
+    build.build_all(str(db), out, specs, cfg, table, as_of, datetime(2002, 6, 28), "abc", 1)
+    got = build.read_frame(out / build.RECESSION)
+    normal = build.read_frame(out / "readouts" / "recession_risk.parquet")["normal_level"]
+    want = recession.shown(feats["value:curve_10y3m"], labels["recession_risk"], normal)
+    pd.testing.assert_frame_equal(got, want, check_names=False, check_freq=False)
+    # The made-up curve is low before the made-up events, so the chance must tell them apart.
+    late = got["level"].loc["1970":]
+    event = labels["recession_risk"].loc["1970":] == 1
+    assert late[event].mean() > late[~event].mean() + 10
+    with TestClient(create_app(out, out), base_url="http://127.0.0.1") as c:
+        assert "one input, not yet tested" in c.get("/").text

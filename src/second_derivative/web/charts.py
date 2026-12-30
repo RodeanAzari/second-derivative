@@ -219,7 +219,13 @@ def _level_plot(
     out += el("path", d=path(f.xs, [y2(v) for v in index]), class_="line index")
     out += el("path", d=path(f.xs, [y(v) for v in level]), class_=f"line level {kind}")
     first, now = float(usual[0]), float(usual[-1])
-    out += el("text", f"Normal {now:.0f}", x=58, y=f"{y(first) + 15:.1f}", class_="axis ref")
+    out += el(
+        "text",
+        f"Normal {'now ' if round(first) != round(now) else ''}{now:.0f}",
+        x=58,
+        y=f"{y(first) + 15:.1f}",
+        class_="axis ref",
+    )
     out += el("text", f"Elevated from {now + STEP:.0f}", x=58, y=f"{y(first + STEP) - 6:.1f}",
                class_="axis risk")  # fmt: skip
     last = float(level.iloc[-1])

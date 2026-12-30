@@ -305,3 +305,9 @@ def test_everything_the_scorecards_run_on_is_watched() -> None:
                       f"{base}/sectors/history.py", f"{base}/sectors/inputs.py",
                       f"{base}/sectors/registry.py"}  # fmt: skip
     assert all(Path(w).exists() for w in evidence.SCORECARD_INPUTS)
+
+
+def test_only_the_curve_is_said_to_be_used_in_recession_risk(client: TestClient) -> None:
+    assert "Used in Recession Risk, " in words(client.get("/evidence/curve_10y3m").text)
+    sahm = words(client.get("/evidence/sahm").text)
+    assert "Used in no score, only to find similar past weeks." in sahm

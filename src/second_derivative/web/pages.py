@@ -62,6 +62,10 @@ FRAGILE = {
 }
 
 
+class NoData(DataError):
+    """The app's folder lacks a file this version of the app needs."""
+
+
 @dataclass(frozen=True)
 class AppData:
     """The app's files, read once."""
@@ -123,7 +127,7 @@ class AppData:
 def load(folder: Path) -> AppData:
     """Read the app's files from `folder`."""
     if not all((folder / f).exists() for f in (META, RECESSION)):
-        raise DataError(f"{folder}: no app data; run `uv run sd ui-data`")
+        raise NoData(f"{folder}: no app data; run `uv run sd ui-data`")
     return AppData(
         json.loads((folder / META).read_text(encoding="utf-8")),
         {s: read_frame(folder / "readouts" / f"{s}.parquet") for s in SCORES},

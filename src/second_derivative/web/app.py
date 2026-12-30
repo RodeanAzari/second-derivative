@@ -171,6 +171,10 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
     def refused(request: Request, exc: HTTPException) -> Response:
         return HTMLResponse(f"<p>{exc.status_code}</p>", exc.status_code)
 
+    @app.exception_handler(pages.NoData)
+    def not_built(request: Request, exc: pages.NoData) -> Response:
+        return HTMLResponse("<p>The app's data has to be rebuilt: run uv run sd ui-data</p>", 503)
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"week": f"{pd.Timestamp(data().weeks[-1]):%Y-%m-%d}"}

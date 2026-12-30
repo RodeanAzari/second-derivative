@@ -41,7 +41,7 @@
   </div>
 </section>
 <section aria-labelledby="all"><h2 id="all">All scores</h2>{{ scores(s.rows, link) }}
-<p class="note">Normal is 50, the middle of each score's own history, and elevated starts at 60. Recession Risk is a chance instead: its normal is how often a recession followed, {{ s.recession.base }}, and elevated starts 10 points above that. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
+<p class="note">Normal is 50, the middle of each score's own history, and elevated starts at 60. Recession Risk is a chance instead: its normal is how often a recession followed, {{ s.recession.base }}, and elevated starts 10 points above that. It asks whether one will start, so it means little once one has begun. Bottoming and Rebound rest until the S&amp;P 500 is 10% below its high; it {{ "is" if link else "was" }} {{ s.market.words }}.</p></section>
 <div class="two"><section aria-labelledby="mv"><h2 id="mv">What moved the Conditions index this week: {{ s.change }} points</h2>{{ moved(s.moved) }}</section>
 <section aria-labelledby="ht"><h2 id="ht">Category stress, last 16 weeks</h2>{{ heat(s.heat) }}</section></div>
 {% endmacro %}
