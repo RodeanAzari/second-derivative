@@ -1,4 +1,4 @@
-# Progress — updated 2026-12-30
+# Progress — updated 2026-12-31
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
@@ -25,7 +25,7 @@ margin reads and the gate report are left.
 - Volatility outlook: private, labelled as option prices without their premium; 93-day range
   withheld.
 - Any change under `src/` or `config/` makes every report stale for `sd freeze-check`.
-- Caches `sector_scores` and `analog_gate` are stale: rebuilt at the freeze, not used by the
+- Caches `sector_scores` and `analog_gate` are stale again (a report's wording changed): rebuilt at the freeze, not used by the
   scheduled jobs.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
@@ -35,8 +35,9 @@ margin reads and the gate report are left.
 - The full suite takes 5 to 9 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes ~3 min, over 5 while AlgoVerify runs its tests: then the Stop hook times out.
-- Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
-- Scorecards, read-outs and the market score cache are current (2026-12-30); other reports predate the repairs.
+- Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; every component ended `ok` on made-up values, the two of 2026-12-30 included.
+- Scorecards, read-outs and the market score cache are current (2026-12-30). All gate and score reports were run again on 2026-12-31;
+  report wording changed since, so `sd freeze-check` calls them stale. They are made again right before the tag anyway.
 - The evening jobs of 2026-12-29 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
   Labor Department refuses the state claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - The live volatility log has no reading for 2026-12-23 and 24 (stale score cache then): a late reading is not a live one.
@@ -64,10 +65,10 @@ run. One PR per repair. **Next, in order:**
    from the curve** passes, `curve_10y3m` earned its C, and its page is built; **sector risk ranking** passes
    (0.28 against 0.16 for a fixed list); **horizon ladder** fails, so Correction Risk is the "Conditions index" on the pages, with how
    often falls followed beside it, and Bear Risk has no row. Both pages are built; the sector prices are about 80 days old.
-   Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. **Start here: regenerate the reports
-   that predate the repairs** (gates, `scores_v1.md`, graveyard, regime, analogs).
+   Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. The older
+   reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: the full dry run (item 6).**
 **Then, if the freeze goes ahead:**
-6. The full dry run (all 9 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
+6. The full dry run (all 9 built components, ~22 h; `outcomes` is not opened), in a slot clear of 18:30 weekdays and Saturday
    10:00. After it, the freeze steps of the phase file.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
@@ -96,7 +97,7 @@ run. One PR per repair. **Next, in order:**
   correction keeps those tests from rejecting (`reports/phase3c_gate.md`).
 - Volatility: `vol_implied` fails to beat `vol_garch` at 30 days and both benchmarks at 93; the
   93-day range misses 52% of windows; grades C, U, U (`reports/volatility_gate.md`).
-- Sector Correction Risk tracks market Correction Risk (correlation 0.90).
+- Sector Correction Risk tracks market Correction Risk (correlation 0.91).
 - `us_equity_150` was never liquidated in its 16 pre-2000 declines (the monthly reset to 1.5x
   sells stock after each down month).
 - ALFRED rule widened 2026-12-01: market reports made before then would differ slightly on rerun.

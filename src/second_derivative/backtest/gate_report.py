@@ -151,7 +151,7 @@ def build_report(study: Study, dropped: list[str], generated_at: datetime, snaps
         "",
         "## Limits",
         "",
-        "- Every member has grade U (`reports/scorecards_v1.md`); the composite combines "
+        "- No member is graded above C (`reports/scorecards_v2.md`); the composite combines "
         "them with prior weights, so a pass here would not make any of them proven.",
         "- Coverage never exceeds 72% (liquidity, earnings and leverage have no tested "
         "indicator) and is below 70% before 1980.",

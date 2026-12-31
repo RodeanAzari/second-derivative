@@ -128,15 +128,12 @@ opened**, so nothing here is an out-of-sample result.
 | Recession Risk from the yield curve | Beats the base rate on 1970 to 1999. The curve was already known to do well in those years | [`recession_v1.md`](reports/recession_v1.md) |
 | Chance of a fall within 1 or 3 months, from volatility | Fails at both, so no such chance is shown | [`ladder_v1.md`](reports/ladder_v1.md) |
 | Ranking of sectors by risk | Orders the sectors' worst falls against the market over the next year better than a fixed list does (rank correlation 0.28 against 0.16). The idea came from the same data, so this is not independent evidence | [`sector_ranking_v1.md`](reports/sector_ranking_v1.md) |
-| Correction Risk and Bear Risk * | Neither beats both the base rate and a volatility-only estimate | [`phase1_gate.md`](reports/phase1_gate.md) |
-| Recession Risk as an average of indicators, Bottoming, Rebound * | None beats both of its baselines. The recession average did not beat the yield curve alone, which replaced it | [`scores_v1.md`](reports/scores_v1.md) |
-| Analog forecast * | The 80% ranges cover 78.0% of outcomes, but the forecast is less accurate than weighting every past episode week equally | [`phase3_gate.md`](reports/phase3_gate.md) |
-| Sector Correction Risk * | Beats its baselines in 0 of 13 tested sectors | [`phase3b_gate.md`](reports/phase3b_gate.md) |
-| Portfolio drawdown engine * | Passes all 32 coverage tests, but slightly understates losses in stock-heavy portfolios | [`phase3c_gate.md`](reports/phase3c_gate.md) |
-| Volatility outlook * | Beats both benchmarks at 9 days only. The 93-day range missed 52% of windows and is withheld | [`volatility_gate.md`](reports/volatility_gate.md) |
-
-\* Run on 19 December 2026, before the tests were corrected from 23 to 30 December, and not repeated
-since.
+| Correction Risk and Bear Risk | Neither beats both the base rate and a volatility-only estimate | [`phase1_gate.md`](reports/phase1_gate.md) |
+| Recession Risk as an average of indicators, Bottoming, Rebound | None beats both of its baselines. The recession average did not beat the yield curve alone, which replaced it | [`scores_v1.md`](reports/scores_v1.md) |
+| Analog forecast | The 80% ranges cover 76.3% of outcomes, but the forecast is less accurate than weighting every past episode week equally | [`phase3_gate.md`](reports/phase3_gate.md) |
+| Sector Correction Risk | Beats its baselines in 0 of 13 tested sectors | [`phase3b_gate.md`](reports/phase3b_gate.md) |
+| Portfolio drawdown engine | Passes all 32 coverage tests, but slightly understates losses in stock-heavy portfolios | [`phase3c_gate.md`](reports/phase3c_gate.md) |
+| Volatility outlook | Beats both benchmarks at 9 days only. The 93-day range missed 52% of windows and is withheld | [`volatility_gate.md`](reports/volatility_gate.md) |
 
 C is the highest grade possible before the holdout. Of the ten market indicators that earned one:
 

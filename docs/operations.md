@@ -42,6 +42,8 @@ time and only when that day's close is in the store, and `reports/phase3c_gate.c
 `--as-of` nothing is logged. Next, it copies the grades of `reports/scorecards_v2.csv` into the evidence
 pages and says whether the test has changed since they were made. `uv run sd serve` shows the app at http://127.0.0.1:8800,
 on this machine only.
+By hand on the week's last trading day, before its close is stored, it stops ("grid weeks without an
+S&P 500 close"): give it the last stored day, `sd ui-data --as-of YYYY-MM-DD`.
 
 Last of all it writes the sector order (`sectors.json`), so a fault there leaves everything else up to
 date. With `--as-of` it is not touched.

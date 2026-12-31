@@ -248,6 +248,28 @@ def test_grades_are_out_of_date_only_when_the_test_itself_changed(
     assert evidence.record(files[0], files[1], specs, datasets)["stale"] is stale
 
 
+def test_a_change_shown_to_leave_the_cards_alone_is_the_only_one_let_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    specs, datasets, run = load_indicators(), load_datasets(), repo(tmp_path)
+    files = tuple(p.resolve() for p in run_files(tmp_path, run))
+    (tmp_path / "src/second_derivative/validation/score.py").write_text("two\n")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "commit", "-qam", "y"], cwd=tmp_path, check=True)  # noqa: S603
+    later = subprocess.run([*git, "rev-parse", "HEAD"], cwd=tmp_path, check=True,  # noqa: S603
+                           capture_output=True, text=True).stdout.strip()  # fmt: skip
+    monkeypatch.chdir(tmp_path)
+
+    def stale() -> bool:
+        return evidence.record(files[0], files[1], specs, datasets)["stale"]
+
+    assert stale()
+    monkeypatch.setattr(evidence, "SAME_CARDS", {run: later})
+    assert not stale()
+    (tmp_path / "config/hurdles.yaml").write_text("two\n")
+    assert stale()
+
+
 def test_grades_of_an_unknown_commit_are_out_of_date(folder: Path, client: TestClient) -> None:
     assert recorded(folder, "a" * 40)["stale"]
     assert "These grades are from 2026-12-20" in client.get("/evidence").text

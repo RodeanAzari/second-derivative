@@ -242,7 +242,9 @@ def build_report(
         "Every indicator pre-registered so far (spec/10 §10b.10(a): tier, family, hypothesis and "
         "parameters written before any test), with what happened to it on the training data "
         "(pre-2000; the holdout is not opened). Nothing is retested here. **Kept** = graded A, "
-        "B or C on at least one score it feeds, so it carries weight there (§10b.6). "
+        "B or C on at least one score it feeds. A grade gives no weight in the composite scores, "
+        "which count every tested indicator equally within its category, and for a coincident "
+        "indicator it means detecting a recession under way, not warning of one. "
         "**Rejected** = tested and grade U on every score tested. **Not tested** = no test "
         "could run. A rejection for too few events is retried as events accumulate; a "
         "rejection for no skill is not retried with new settings (§10b.10(a)).",

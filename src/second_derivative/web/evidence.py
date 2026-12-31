@@ -52,12 +52,18 @@ SCORECARD_INPUTS = (
     "src/second_derivative/conventions",
     "src/second_derivative/analog/events.py",
     *(f"src/second_derivative/backtest/{m}.py" for m in (
-        "scorecards", "simulated", "simulated_run", "controls", "features", "labels", "baselines",
-        "window")),
+        "scorecards", "family", "simulated", "simulated_run", "controls", "features", "labels",
+        "baselines", "window")),
     "config/indicators",
     *(f"config/{c}.yaml" for c in (
         "hurdles", "international", "market_labels", "markets", "publication_lags")),
 )  # fmt: skip
+# Scorecard run -> a later commit whose `SCORECARD_INPUTS` were shown to give the same cards, so
+# only what changed after it counts. The run of 2026-12-30: `calibration_fit` alone had changed,
+# and no card calls it (spec/decisions.md 2026-12-31).
+SAME_CARDS = {
+    "bc44dfec5c61fc7ca6b2b85cd2990405464b95be": "d400674caadea1152f852e1b3ea7b551ab5d6e08",
+}
 UNDER_WAY = "Recession under way"
 
 
@@ -176,10 +182,10 @@ def _warning(t: Threshold) -> str:
 
 
 def _unchanged(commit: str) -> bool:
-    """Return whether `SCORECARD_INPUTS` are the same in the working tree as at `commit`; False
-    too when git does not know the commit."""
+    """Return whether `SCORECARD_INPUTS` are the same in the working tree as at `commit`, or as at
+    the later commit `SAME_CARDS` gives for it; False too when git does not know the commit."""
     same = subprocess.run(  # noqa: S603  # a hash read from our own report, and constant paths
-        ["git", "diff", "--quiet", commit, "--", *SCORECARD_INPUTS],  # noqa: S607
+        ["git", "diff", "--quiet", SAME_CARDS.get(commit, commit), "--", *SCORECARD_INPUTS],  # noqa: S607
         capture_output=True, check=False,
     )  # fmt: skip
     return same.returncode == 0

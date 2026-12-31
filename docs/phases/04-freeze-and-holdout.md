@@ -69,13 +69,11 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 
 ## Open questions
 For the owner, before the tag:
-- Recession Risk, if it misses in the holdout: should the page stop giving a chance and show only the
-  curve and its history (proposed 2026-12-30)?
 - `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
   panel revisions force the live path, which does not read panels; none is in a score): fix
   before the freeze, or freeze them as not tested?
-- Six old reports fail `sd freeze-check` because code changed since they were made:
-  `baselines_v1`, `events_v1`, `m7_v1`, `m7_pooled_v1`, `sectors_v1`, `sector_scorecards_v1`
+- Five old reports fail `sd freeze-check` because code changed since they were made:
+  `events_v1`, `m7_v1`, `m7_pooled_v1`, `sectors_v1`, `sector_scorecards_v1`
   (batch 1; decision (b) covered only v2). Rerun each, or exempt it in `holdout.NOT_CHECKED`?
   The two `m7` ones can only be exempted: they record how the hurdles were frozen, and their code
   was replaced by `m7_v2` (2026-12-28; it is in git at `2f4d795`).
