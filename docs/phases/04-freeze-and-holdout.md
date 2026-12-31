@@ -71,9 +71,10 @@ For the owner, before the tag:
 - `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
   panel revisions force the live path, which does not read panels; none is in a score): fix
   before the freeze, or freeze them as not tested?
-- Two old reports, `m7_v1` and `m7_pooled_v1`, can only be exempted from `sd freeze-check`
-  (`holdout.NOT_CHECKED`): they record how the hurdles were frozen, and their code was replaced by
-  `m7_v2` (2026-12-28; it is in git at `2f4d795`). `events_v1` and `sectors_v1` are run again at the freeze.
+- Three old reports can only be exempted from `sd freeze-check` (`holdout.NOT_CHECKED`), since no code
+  makes them any more: `m7_v1` and `m7_pooled_v1` record how the hurdles were frozen (code in git at
+  `2f4d795`), `m7_v2` the study that led to the one-family rule (from a dirty checkout; replaced by
+  `m7_v3`). By step 3 every other report is run again, `m7_v3`, `events_v1` and `sectors_v1` too.
 - Volatility holdout letter: A >= 70, B >= 50, C >= 25 from the Accuracy Score alone
   (pre-registered 2026-12-20; A/B extra conditions exist only for indicators). Amend first?
 - Trigger tags (`config/episode_tags.yaml`, `reports/events_v1.md`), entered with hindsight.

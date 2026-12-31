@@ -114,6 +114,8 @@ def test_a_forecast_that_could_not_be_scored_keeps_its_row() -> None:
     assert not any("not scored" in r for r in rows((), "simple", "composite"))
     missing = [r for r in rows(("a",), "simple") if "not scored" in r]
     assert [r.split(" | ")[1] for r in missing] == ["composite", "graded"]
+    nothing = [r.split(" | ")[1] for r in rows(()) if "not scored" in r]
+    assert nothing == ["simple", "composite"]
     header = hr._forecast_rows([])[0]
     assert all(r.count("|") == header.count("|") for r in missing)
 
