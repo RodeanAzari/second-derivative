@@ -114,7 +114,18 @@ def test_the_page_says_how_old_and_how_tested_it_is(client: TestClient, folder: 
     assert r.text.count('"sub">loose stand-in') == sum(c.experimental for c in load_sectors()) == 2
     assert not re.search(r"\sstyle=|<style|<script", r.text)
     assert "nan" not in text.lower().split()
-    assert r.text.count('class="num big risk"') == 5  # the riskiest third
+    # The riskiest third stands out; the rest is plain, never green as if it were safe.
+    assert r.text.count('class="num big risk"') == 5
+    assert r.text.count('class="num big none"') == 10
+    assert "calm" not in r.text
+    assert "overdue" not in text
+
+
+def test_a_source_that_stopped_is_called_overdue(client: TestClient, folder: Path) -> None:
+    build.write_json(record(*prices("2026-08-31")), folder / build.SECTORS)  # 121 days
+    assert "The source is overdue" in words(client.get("/sectors").text)
+    build.write_json(record(*prices("2026-09-01")), folder / build.SECTORS)
+    assert "overdue" not in words(client.get("/sectors").text)
 
 
 def test_the_results_it_quotes_are_the_reports(client: TestClient, folder: Path) -> None:

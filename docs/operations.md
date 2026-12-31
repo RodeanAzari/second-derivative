@@ -36,12 +36,16 @@ arrive on Saturday, after Friday's week was first computed. It takes about a min
 After a change to an indicator, or to the
 score, store or convention code, it starts again from 1950 (18 minutes measured), which needs a clean
 checkout. A failure makes the script exit non-zero and leaves the earlier files in place; the app's
-header shows the week and the build time. It ends with the model portfolios: today's outlook is
+header shows the week and the build time. Then come the model portfolios: today's outlook is
 appended once per trading day to `data/live/live_log.jsonl` (kind `portfolio`), after 18:00 New York
 time and only when that day's close is in the store, and `reports/phase3c_gate.csv` must exist. With
 `--as-of` nothing is logged. Last, it copies the grades of `reports/scorecards_v2.csv` into the evidence
 pages and says whether the test has changed since they were made. `uv run sd serve` shows the app at http://127.0.0.1:8800,
 on this machine only.
+
+After the portfolios it copies in the test results (`evidence.json`), and last of all writes the sector order
+(`sectors.json`), so a fault there leaves everything else up to date. With `--as-of` neither the portfolios
+nor the sector order is touched.
 
 ## Set up (once)
 

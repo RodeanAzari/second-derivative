@@ -11,6 +11,8 @@ from second_derivative.web import charts
 from second_derivative.web.build import SECTORS
 from second_derivative.web.pages import num, ordinal
 
+OVERDUE = 120  # days: the source is read 75 days late and posts about monthly
+
 
 class Sector(TypedDict):
     """One sector in `sectors.json` (`build.sector_record`)."""
@@ -45,7 +47,7 @@ def view(folder: Path) -> dict[str, object] | None:
     third = len(sectors) // 3  # the test compared the riskiest third with the safest
     rows = []
     for s in sectors:
-        kind = "risk" if s["place"] <= third else "calm"
+        kind = "risk" if s["place"] <= third else "none"  # the test says nothing of the middle
         level = pd.Series(s["path"], dtype="float64")
         rows.append({
             "name": s["name"], "loose": s["loose"], "kind": kind,
@@ -57,6 +59,6 @@ def view(folder: Path) -> dict[str, object] | None:
         })  # fmt: skip
     last, as_of = pd.Timestamp(a["last_day"]), pd.Timestamp(a["as_of"])
     return {
-        "rows": rows, "of": len(rows), "first": sectors[0]["name"], "last": sectors[-1]["name"],
-        "last_day": f"{last:%-d %B %Y}", "age": (as_of - last).days,
+        "rows": rows, "of": len(rows), "last_day": f"{last:%-d %B %Y}",
+        "age": (as_of - last).days, "overdue": (as_of - last).days > OVERDUE,
     }  # fmt: skip

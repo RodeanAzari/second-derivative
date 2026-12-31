@@ -5,12 +5,12 @@
 {% else %}
 <section class="intro"><h1>Sectors by risk of a deep fall against the market</h1>
 <p class="muted">First is most at risk over the next year. This is an order, not a chance, and it says nothing about returns or timing.</p>
-<p class="late">Uses prices to {{ a.last_day }}, {{ a.age }} days ago. Nothing since then is in it.</p>
+<p class="late">Uses prices to {{ a.last_day }}, {{ a.age }} days ago. Nothing since then is in it.{% if a.overdue %} The source is overdue, so "no change" below may only mean that no newer prices have come.{% endif %}</p>
 <p class="late">Built and tested on data before 2000. Not yet tested on later years.</p></section>
 <section aria-labelledby="or"><h2 id="or">{{ a.of }} sectors, most at risk first</h2>
 <div class="scroll"><table class="data stack"><thead><tr><th>Sector</th><th>Place</th><th>3 months earlier</th><th>12 months earlier</th><th class="r">Volatility, a year</th><th class="r">Against the market,<br>from its 12-month high</th><th class="r">Two years</th></tr></thead>
 <tbody>{% for x in a.rows %}<tr><th scope="row">{{ x.name }}{% if x.loose %}<span class="sub">loose stand-in</span>{% endif %}</th><td class="num big {{ x.kind }}" data-l="Place">{{ x.place }}</td><td class="num" data-l="3 months earlier">{{ x.before[0] }}</td><td class="num" data-l="12 months earlier">{{ x.before[1] }}</td><td class="r num" data-l="Volatility">{{ x.volatility }}</td><td class="r num" data-l="Against the market">{{ x.below }}</td><td class="r hide">{{ x.spark }}</td></tr>{% endfor %}</tbody></table></div>
-<p class="note">Up means it has moved towards most at risk. In the two-year line, higher is more at risk and the dashed line is the middle of the list. The top third is coloured, because that is the group the test looked at.</p></section>
+<p class="note">Up means it has moved towards most at risk. In the two-year line, higher is more at risk and the dashed line is the middle of the list. Equal sectors share a place. The top third is coloured: the test compared it with the bottom third, and says nothing about the middle.</p></section>
 <div class="two"><section aria-labelledby="wh"><h2 id="wh">Where the order comes from</h2>
 <p>Two things, counted equally: how much a sector's price has swung over the past year, and how far it stands below its 12-month high against the market. More of either puts it higher.</p>
 <p>The sectors are groups of US industries from a university data library, not today's funds. A loose stand-in holds many companies that do not fit the name. That library publishes late, which is why the prices are old.</p></section>

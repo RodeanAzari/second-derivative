@@ -3014,13 +3014,22 @@ def _ui_data(args: argparse.Namespace) -> int:
                 con, now, livelog.log_path(data_dir), PHASE3C_GATE_REPORT.with_suffix(".csv"),
                 load_model_portfolios(), code,
             )  # fmt: skip
-            levels, market = sector_ranking.levels_on(con, now.date())
         finally:
             con.close()
         build.write_json(beside, folder / build.PORTFOLIOS)
+        print(
+            f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}"
+        )
+        # After the live log, which a fault in a report must not stop; the sectors come last of
+        # all, because the two files they rest on are downloaded apart and can disagree.
+        done = _evidence(folder, specs)
+        con = connect(db)
+        try:
+            levels, market = sector_ranking.levels_on(con, now.date())
+        finally:
+            con.close()
         build.write_json(build.sector_record(levels, market, now.date()), folder / build.SECTORS)
-    print(f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}")
-    return _evidence(folder, specs)  # last, so that a fault in a report cannot stop the live log
+    return done
 
 
 def _serve(args: argparse.Namespace) -> int:

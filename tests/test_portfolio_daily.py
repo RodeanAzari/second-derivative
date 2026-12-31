@@ -229,7 +229,10 @@ def test_the_command_logs_nothing_for_a_past_date(
     asked = []
 
     def levels(con: object, day: date) -> tuple[str, str]:
-        assert calls  # a fault in the sectors must not stop the log either
+        # A fault in the sectors must stop nothing else.
+        assert calls
+        assert (tmp_path / build.PORTFOLIOS).exists()
+        assert (tmp_path / build.EVIDENCE).exists()
         asked.append(day)
         return "levels", "market"
 
