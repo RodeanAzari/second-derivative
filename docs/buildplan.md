@@ -79,7 +79,7 @@ the binding rules (§2, §18) and short forms of §0, §1, §4, §5 and §15.
 | 3c-i | done; gate met, accepted with a label (`reports/phase3c_gate.md`) | `docs/archive/phases/03c-i-portfolio-engine.md` |
 | 3c-ii | **open**: waits on the owner's evening margin reads, then the gate | `docs/phases/03c-ii-personal-portfolio.md` |
 | 3d | done; gate not met: kept private and labelled, 93-day range withheld (`reports/volatility_gate.md`) | `docs/archive/phases/03d-volatility-outlook.md` |
-| 4 | **current**: step 2 (dry run) | `docs/phases/04-freeze-and-holdout.md` |
+| 4 | **current**: step 3 (freeze) | `docs/phases/04-freeze-and-holdout.md` |
 | 5, 6 | not detailed yet; phase 5 is written once the owner has reviewed the phase-4 result | the table below |
 
 Update this table when a phase ends, and move its file to `docs/archive/phases/`.

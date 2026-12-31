@@ -158,6 +158,13 @@ def _forecast_rows(results: Sequence[sr.ScoreResult]) -> list[str]:
                 f"{f.log_loss:.3f} ({f.log_loss_base:.3f}, {f.log_loss_simple:.3f}) | "
                 f"{f.bss:+.3f} | {_p(f.dm_p_vs_base)} | {_p(f.dm_p_vs_simple)} | {beats} |"
             )
+        scored = {f.name for f in res.forecasts}
+        rows += [
+            f"| {sr.NAMES[res.score]} | {name} | 0 | | | not scored: too little history before the "
+            "fit, or one outcome only | | | | |"
+            for name in ("simple", "composite", *(("graded",) if res.graded else ()))
+            if name not in scored
+        ]
     return rows
 
 
