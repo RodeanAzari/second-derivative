@@ -67,19 +67,5 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 - [ ] The owner's choice after the review is recorded in `spec/decisions.md`.
 
 ## Open questions
-For the owner, before the tag:
-- `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
-  panel revisions force the live path, which does not read panels; none is in a score): fix
-  before the freeze, or freeze them as not tested?
-- Three old reports can only be exempted from `sd freeze-check` (`holdout.NOT_CHECKED`), since no code
-  makes them any more: `m7_v1` and `m7_pooled_v1` record how the hurdles were frozen (code in git at
-  `2f4d795`), `m7_v2` the study that led to the one-family rule (from a dirty checkout; replaced by
-  `m7_v3`). By step 3 every other report is run again, `m7_v3`, `events_v1` and `sectors_v1` too.
-- Volatility holdout letter: A >= 70, B >= 50, C >= 25 from the Accuracy Score alone
-  (pre-registered 2026-12-20; A/B extra conditions exist only for indicators). Amend first?
-- Trigger tags (`config/episode_tags.yaml`, `reports/events_v1.md`), entered with hindsight.
-  Check: most sources were read from search snippets; three URLs did not answer a script (ANU
-  CAMA 1962, FRASER ERP 1991, NPR Penn Square); `oil` on 2015-16 is a collapse, not a spike;
-  `policy` on 1987; `rate_shock` on the 1981-11 leg is backdrop; `spx-leg-1957-07-15` cites a
-  MOAF Asian-flu page for Sputnik; the 1957 TIME source does not mention stocks; the 2002
-  accounting scandals fit no tag.
+None before the tag: the owner settled the last four on 2026-12-31 (`spec/decisions.md`). The tag and the
+opening each still need the owner's yes.

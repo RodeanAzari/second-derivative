@@ -17,6 +17,7 @@ from second_derivative.backtest import holdout_run as hr
 from second_derivative.backtest import portfolio_gate as pg
 from second_derivative.backtest import scores_report as sr
 from second_derivative.backtest.window import DRY_RUN, holdout
+from second_derivative.volatility import gate as vg
 
 
 def test_the_real_run_refuses_without_the_frozen_tag(
@@ -139,7 +140,32 @@ def test_decades_cover_the_window_without_overlap() -> None:
     [(70.0, "A"), (69.99, "B"), (50.0, "B"), (49.9, "C"), (25.0, "C"), (24.9, "U"), (0.0, "U")],
 )
 def test_letter_cut_offs(accuracy: float, expected: str) -> None:
-    assert hr.letter(accuracy) == expected
+    assert hr.letter(accuracy, beats_both=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("accuracy", "expected"), [(100.0, "C"), (50.0, "C"), (25.0, "C"), (24.9, "U"), (0.0, "U")]
+)
+def test_a_forecast_that_loses_to_a_simple_method_gets_a_c_at_most(
+    accuracy: float, expected: str
+) -> None:
+    assert hr.letter(accuracy, beats_both=False) == expected
+
+
+def test_volatility_report_needs_both_benchmarks_beaten_in_the_same_window() -> None:
+    grade = vg.Grade(9, 0.2, 1.0, 0.3, 0.3, 0.8, 1.0, 90.0, "C")
+    beaten = {9: (True, True), 30: (True, False), 93: (False, True)}
+    dm = pd.DataFrame([{"window": d, "published": "vol_implied", "against": b, "p": 0.01,
+                        "beats": won} for d, both in beaten.items()
+                       for b, won in zip(vg.BENCHMARKS, both, strict=True)])  # fmt: skip
+    v = hr.Volatility(2000, date(2026, 12, 31), dict.fromkeys(beaten, "vol_implied"),
+                      dict.fromkeys(beaten, 100), dm, pd.DataFrame({"window": [9]}),
+                      dict.fromkeys(beaten, grade), pd.DataFrame({"n": [1]}), 1)  # fmt: skip
+    when = datetime(2026, 12, 31, tzinfo=ZoneInfo("America/New_York"))
+    text = hr.volatility_report(v, when, "snap", "cmd")
+    rows = [r.split(" | ") for r in text.split("## Grade")[1].splitlines() if r.startswith("| ")]
+    letters = {r[0].strip("| "): (r[-2], r[-1].strip("| ")) for r in rows[1:4]}
+    assert letters == {"9": ("True", "A"), "30": ("False", "C"), "93": ("False", "C")}
 
 
 def test_tables_write_p_values_and_signed_numbers_apart() -> None:

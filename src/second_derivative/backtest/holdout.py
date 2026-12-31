@@ -45,6 +45,10 @@ GENERATED_DIR = "reports/"
 NOT_CHECKED: Mapping[str, str] = {
     "events_v0.md": "superseded by events_v1.md",
     "scorecards_v1.md": "superseded by scorecards_v2.md",
+    **dict.fromkeys(
+        ("m7_v1.md", "m7_pooled_v1.md", "m7_v2.md"),
+        "owner, spec/decisions.md 2026-12-31: kept as history; the code that made it is replaced",
+    ),
 }
 _LOG_HEADER = (
     "# Holdout openings\n\n"
