@@ -192,3 +192,36 @@ def test_too_few_sectors_or_a_missing_market_day_is_an_error() -> None:
         rk.panel(levels, market, rk.ONE_DAY)
     with pytest.raises(DataError, match="without a market return"):
         rk.panel(levels, market.drop(DAYS[500]), rk.ONE_DAY)
+
+
+def test_the_shown_order_is_the_tested_one(moving: rk.Panel) -> None:
+    levels, market = _levels(_moving())
+    for lag in (rk.ONE_DAY, rk.SOURCE_LAG):
+        p = rk.panel(levels, market, lag)
+        s = rk.standing(levels, market, list(p.outcome.index), lag)
+        pd.testing.assert_frame_equal(s.score, rk.ranking(p), check_freq=False)
+        assert (p.outcome.index - s.last_day >= pd.Timedelta(days=lag)).all()
+        assert (p.outcome.index - s.last_day <= pd.Timedelta(days=lag + 3)).all()  # weekends
+
+
+def test_the_shown_order_reads_nothing_after_its_last_day() -> None:
+    levels, market = _levels(_moving())
+    dates = [pd.Timestamp("1990-06-15"), pd.Timestamp("1995-03-01")]
+    whole = rk.standing(levels, market, dates)
+    last = whole.last_day.iloc[-1]
+    assert last == pd.Timestamp("1994-12-16")  # the last trading day by 75 days before
+    crash = levels.copy()
+    crash.loc[crash.index > last, "s3"] *= 0.1
+    pd.testing.assert_frame_equal(rk.standing(crash, market, dates).score, whole.score)
+    cut = rk.standing(levels.loc[:last], market.loc[:last], dates)
+    pd.testing.assert_frame_equal(cut.score, whole.score)
+    crash.loc[crash.index >= last, "s3"] *= 0.1
+    assert not rk.standing(crash, market, dates).score.equals(whole.score)
+
+
+def test_the_shown_order_needs_enough_sectors() -> None:
+    levels, market = _levels(_moving(sectors=9))
+    with pytest.raises(DataError, match="9 sectors"):
+        rk.standing(levels, market, [pd.Timestamp("1990-06-15")])
+    with pytest.raises(DataError, match="less than a year"):
+        rk.standing(levels, market, [pd.Timestamp("1965-06-15")])

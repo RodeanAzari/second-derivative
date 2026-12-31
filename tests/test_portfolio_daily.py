@@ -2,6 +2,7 @@
 logged once, only for the newest closed day, never without its accuracy, never from later data."""
 
 import argparse
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
@@ -14,6 +15,7 @@ import pytest
 
 from second_derivative import cli, livelog
 from second_derivative.backtest import portfolio_gate as pg
+from second_derivative.backtest import sector_ranking
 from second_derivative.conventions.calendar import NEW_YORK, trading_days
 from second_derivative.errors import DataError
 from second_derivative.portfolio import daily
@@ -224,7 +226,23 @@ def test_the_command_logs_nothing_for_a_past_date(
     monkeypatch.setattr(build, "store_copy", copy)
     monkeypatch.setattr(build, "build_all", lambda *_: {"week": "x", "weeks_computed": 0})
     monkeypatch.setattr(daily, "update", update)
+    asked = []
+
+    def levels(con: object, day: date) -> tuple[str, str]:
+        # A fault in the sectors must stop nothing else.
+        assert calls
+        assert (tmp_path / build.PORTFOLIOS).exists()
+        assert (tmp_path / build.EVIDENCE).exists()
+        asked.append(day)
+        return "levels", "market"
+
+    monkeypatch.setattr(sector_ranking, "levels_on", levels)
+    monkeypatch.setattr(build, "sector_record", lambda *a: {"made from": [str(x) for x in a]})
     assert cli._ui_data(argparse.Namespace(as_of=as_of, workers=1)) == 0
     assert calls == ([(NEW_YORK, livelog.FILE_NAME)] if as_of is None else [])
     assert (tmp_path / build.PORTFOLIOS).exists() == (as_of is None)
+    assert (tmp_path / build.SECTORS).exists() == (as_of is None)
+    if as_of is None:
+        made = json.loads((tmp_path / build.SECTORS).read_text(encoding="utf-8"))
+        assert made == {"made from": ["levels", "market", str(asked[0])]}
     assert (tmp_path / build.EVIDENCE).exists()

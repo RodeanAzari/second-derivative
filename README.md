@@ -127,7 +127,7 @@ opened**, so nothing here is an out-of-sample result.
 | 76 tests of sector indicators | None earned a grade | [`v1`](reports/sector_scorecards_v1.md), [`v2`](reports/sector_scorecards_v2.md) |
 | Recession Risk from the yield curve | Beats the base rate on 1970 to 1999. The curve was already known to do well in those years | [`recession_v1.md`](reports/recession_v1.md) |
 | Chance of a fall within 1 or 3 months, from volatility | Fails at both, so no such chance is shown | [`ladder_v1.md`](reports/ladder_v1.md) |
-| Ranking of sectors by risk | Orders the sectors' worst falls against the market over the next year better than a fixed list does (rank correlation 0.28 against 0.16). The idea came from the same data, so this is not independent evidence. Not in the app yet | [`sector_ranking_v1.md`](reports/sector_ranking_v1.md) |
+| Ranking of sectors by risk | Orders the sectors' worst falls against the market over the next year better than a fixed list does (rank correlation 0.28 against 0.16). The idea came from the same data, so this is not independent evidence | [`sector_ranking_v1.md`](reports/sector_ranking_v1.md) |
 | Correction Risk and Bear Risk * | Neither beats both the base rate and a volatility-only estimate | [`phase1_gate.md`](reports/phase1_gate.md) |
 | Recession Risk as an average of indicators, Bottoming, Rebound * | None beats both of its baselines. The recession average did not beat the yield curve alone, which replaced it | [`scores_v1.md`](reports/scores_v1.md) |
 | Analog forecast * | The 80% ranges cover 78.0% of outcomes, but the forecast is less accurate than weighting every past episode week equally | [`phase3_gate.md`](reports/phase3_gate.md) |

@@ -2983,6 +2983,7 @@ def _evidence(folder: Path, specs: "dict[str, IndicatorSpec]") -> int:
 
 def _ui_data(args: argparse.Namespace) -> int:
     from second_derivative import livelog
+    from second_derivative.backtest import sector_ranking
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.portfolio import daily as portfolio_daily
     from second_derivative.portfolio.config import load_model_portfolios
@@ -3016,8 +3017,19 @@ def _ui_data(args: argparse.Namespace) -> int:
         finally:
             con.close()
         build.write_json(beside, folder / build.PORTFOLIOS)
-    print(f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}")
-    return _evidence(folder, specs)  # last, so that a fault in a report cannot stop the live log
+        print(
+            f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}"
+        )
+        # After the live log, which a fault in a report must not stop; the sectors come last of
+        # all, because the two files they rest on are downloaded apart and can disagree.
+        done = _evidence(folder, specs)
+        con = connect(db)
+        try:
+            levels, market = sector_ranking.levels_on(con, now.date())
+        finally:
+            con.close()
+        build.write_json(build.sector_record(levels, market, now.date()), folder / build.SECTORS)
+    return done
 
 
 def _serve(args: argparse.Namespace) -> int:

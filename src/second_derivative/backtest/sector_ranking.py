@@ -2,11 +2,12 @@
 
 Each month-end the sectors are ordered by the equal average of two ranks, volatility and
 current drawdown against the market, and compared with their worst fall against the market over
-the next 252 trading days. Design and conditions: spec/decisions.md 2026-12-29."""
+the next 252 trading days. Design and conditions: spec/decisions.md 2026-12-29. `standing` is
+the order on any date, for the web app; it reads no outcome."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from statistics import NormalDist
 
 import duckdb
@@ -66,35 +67,91 @@ class Check:
     met: bool
 
 
-def load_levels(con: duckdb.DuckDBPyConnection) -> tuple[pd.DataFrame, pd.Series]:
-    """Return the sectors' and the market's daily total-return indices up to 1999."""
-    as_of = TRAINING.label_as_of
+def levels_on(con: duckdb.DuckDBPyConnection, as_of: date) -> tuple[pd.DataFrame, pd.Series]:
+    """Return the sectors' and the market's daily total-return indices as known on `as_of`."""
     sectors: Mapping[str, SectorConfig] = {c.id: c for c in load_sectors()}
     levels = pd.DataFrame({k: si.sector_level(con, c, as_of) for k, c in sectors.items()})
-    return levels.loc[:END], si.market_level(con, as_of).loc[:END]
+    return levels, si.market_level(con, as_of)
+
+
+def load_levels(con: duckdb.DuckDBPyConnection) -> tuple[pd.DataFrame, pd.Series]:
+    """Return the sectors' and the market's daily total-return indices up to 1999."""
+    levels, market = levels_on(con, TRAINING.label_as_of)
+    return levels.loc[:END], market.loc[:END]
+
+
+def _daily(levels: pd.DataFrame, market: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """Return the sectors' daily returns and their log level against the market."""
+    if not levels.index.isin(market.index).all():
+        raise DataError("a sector has a return on a day without a market return")
+    returns = levels.pct_change(fill_method=None).to_numpy()
+    against = np.log(levels.to_numpy()) - np.log(market.reindex(levels.index).to_numpy())[:, None]
+    return returns, against
+
+
+def _inputs(returns: np.ndarray, against: np.ndarray, e: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return each sector's volatility and drawdown against the market over the 252 days to row
+    `e` (NaN without a full year)."""
+    window, past = returns[e - DAYS + 1 : e + 1], against[e - DAYS + 1 : e + 1]
+    ok = ~np.isnan(window).any(axis=0)
+    vol = np.where(ok, window.std(axis=0, ddof=1), np.nan)
+    return vol, np.where(ok, past.max(axis=0) - past[-1], np.nan)
+
+
+def _known_row(days: pd.DatetimeIndex, on: pd.Timestamp, lag_days: int) -> int:
+    """Return the row of the last day known `lag_days` calendar days before `on`."""
+    e = int(days.searchsorted(on - pd.Timedelta(days=lag_days), side="right")) - 1
+    if e < DAYS:
+        raise DataError(f"{on:%Y-%m-%d}: less than a year of history")
+    return e
+
+
+@dataclass(frozen=True)
+class Standing:
+    """The order on some dates (rows) by sector: `score` is the average of the two ranks, more =
+    riskier; `last_day` the newest day each row uses."""
+
+    score: pd.DataFrame
+    volatility: pd.DataFrame
+    drawdown: pd.DataFrame
+    last_day: pd.Series
+
+
+def standing(
+    levels: pd.DataFrame, market: pd.Series, dates: Sequence[pd.Timestamp],
+    lag_days: int = SOURCE_LAG,
+) -> Standing:  # fmt: skip
+    """Return the sectors' order on each of `dates`, from the days known `lag_days` calendar
+    days earlier: the inputs `panel` tests, without any outcome."""
+    returns, against = _daily(levels, market)
+    days = pd.DatetimeIndex(levels.index)
+    rows = [_known_row(days, t, lag_days) for t in dates]
+    pairs = [_inputs(returns, against, e) for e in rows]
+    index = pd.DatetimeIndex(list(dates))
+    vol, dd = (pd.DataFrame([p[k] for p in pairs], index=index, columns=levels.columns)
+               for k in (0, 1))  # fmt: skip
+    few = vol.notna().sum(axis=1).min()
+    if few < MIN_SECTORS:
+        raise DataError(f"{few} sectors with full history")
+    return Standing(_order(vol, dd), vol, dd, pd.Series(days[rows], index=index))
 
 
 def panel(levels: pd.DataFrame, market: pd.Series, lag_days: int) -> Panel:
     """Return the inputs known `lag_days` calendar days before each month-end from 1970 and the
     outcome over the next 252 trading days. Only month-ends whose 252 days are in the data."""
-    if not levels.index.isin(market.index).all():
-        raise DataError("a sector has a return on a day without a market return")
+    returns, rel = _daily(levels, market)
     days = pd.DatetimeIndex(levels.index)
-    returns = levels.pct_change(fill_method=None).to_numpy()
-    rel = np.log(levels.to_numpy()) - np.log(market.reindex(days).to_numpy())[:, None]
     usual = pd.DataFrame(returns).rolling(DAYS).std().expanding().mean().to_numpy()
     last = np.flatnonzero(np.r_[days.month[1:] != days.month[:-1], False])
     rows = last[(days.year[last] >= DECADES[0]) & (last + DAYS < len(days))]
     out: dict[str, list[np.ndarray]] = {k: [] for k in ("vol", "dd", "fixed", "fall")}
     for i in rows:
-        e = int(days.searchsorted(days[i] - pd.Timedelta(days=lag_days), side="right")) - 1
-        if e < DAYS:
-            raise DataError(f"{days[i]:%Y-%m-%d}: less than a year of history")
-        past, window = rel[e - DAYS + 1 : e + 1], returns[e - DAYS + 1 : e + 1]
+        e = _known_row(days, days[i], lag_days)
+        vol, dd = _inputs(returns, rel, e)
         ahead = rel[i + 1 : i + DAYS + 1] - rel[i]
-        ok = ~np.isnan(window).any(axis=0) & ~np.isnan(ahead).any(axis=0)
-        out["vol"].append(np.where(ok, window.std(axis=0, ddof=1), np.nan))
-        out["dd"].append(np.where(ok, past.max(axis=0) - past[-1], np.nan))
+        ok = ~np.isnan(vol) & ~np.isnan(ahead).any(axis=0)
+        out["vol"].append(np.where(ok, vol, np.nan))
+        out["dd"].append(np.where(ok, dd, np.nan))
         out["fixed"].append(np.where(ok, usual[e], np.nan))
         out["fall"].append(np.where(ok, np.maximum(-ahead.min(axis=0), 0.0), np.nan))
         if ok.sum() < MIN_SECTORS:
@@ -103,9 +160,13 @@ def panel(levels: pd.DataFrame, market: pd.Series, lag_days: int) -> Panel:
     return Panel(frames["vol"], frames["dd"], frames["fixed"], frames["fall"])
 
 
+def _order(volatility: pd.DataFrame, drawdown: pd.DataFrame) -> pd.DataFrame:
+    return (volatility.rank(axis=1) + drawdown.rank(axis=1)) / 2.0
+
+
 def ranking(p: Panel) -> pd.DataFrame:
     """Return the equal average of each month's volatility and drawdown ranks (1 = least)."""
-    return (p.volatility.rank(axis=1) + p.drawdown.rank(axis=1)) / 2.0
+    return _order(p.volatility, p.drawdown)
 
 
 def mean_test(x: np.ndarray, lag: int = NW_LAG) -> tuple[float, float]:

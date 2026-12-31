@@ -34,6 +34,7 @@ from second_derivative.analog.snapshot import window_weeks
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import readouts_report as rr
 from second_derivative.backtest import recession
+from second_derivative.backtest import sector_ranking as rk
 from second_derivative.backtest.composite_report import Run
 from second_derivative.backtest.features import weekly_feature
 from second_derivative.backtest.scorecards import score_labels
@@ -45,6 +46,7 @@ from second_derivative.provenance import matching_cache
 from second_derivative.scores import readout as ro
 from second_derivative.scores.composite import Member, build, rank
 from second_derivative.scores.config import CategoryTable, ScoresConfig
+from second_derivative.sectors.registry import load_sectors
 from second_derivative.store.asof import asof
 from second_derivative.store.schema import connect, worker_reader
 from second_derivative.volatility import implied as vi
@@ -55,6 +57,7 @@ OWN_SCORES: tuple[Score, ...] = ("correction_risk", "recession_risk", "bottoming
 FEATURES, META, MEMBERS = "features.parquet", "meta.json", "members.json"
 RECESSION = "recession.parquet"  # Recession Risk as shown: a chance, from the yield curve alone
 ANALOGS, PORTFOLIOS, EVIDENCE = "analogs.json", "portfolios.json", "evidence.json"
+SECTORS, SECTOR_WEEKS = "sectors.json", 104
 # Most sources are downloaded on Saturdays, so a week computed on its Friday evening can miss
 # values already public by then. Weeks this recent are computed again on every update.
 UNSETTLED_DAYS = 28
@@ -239,6 +242,34 @@ def write_json(value: object, path: Path) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(value, indent=1, allow_nan=False), encoding="utf-8")
     tmp.replace(path)
+
+
+def sector_record(levels: pd.DataFrame, market: pd.Series, as_of: date) -> dict[str, object]:
+    """Return the sectors' order on `as_of`, riskiest first, with their places 3 and 12 months
+    earlier and their path over two years (100 = riskiest). It holds no outcome."""
+    now = pd.Timestamp(as_of)
+    earlier = [now - pd.DateOffset(months=m) for m in (3, 12)]
+    path = [now - pd.Timedelta(weeks=k) for k in range(SECTOR_WEEKS, -1, -1)]
+    s = rk.standing(levels, market, [*earlier, *path])
+    place = s.score.rank(axis=1, ascending=False, method="min")
+    n = s.score.notna().sum(axis=1)
+    share = (100.0 * (s.score.sub(1.0)).div(n - 1.0, axis=0)).iloc[2:]
+    rows = []
+    for c in load_sectors():
+        if np.isnan(place[c.id].iloc[-1]):
+            continue
+        rows.append({
+            "id": c.id, "name": c.name, "loose": c.experimental,
+            "place": int(place[c.id].iloc[-1]),
+            "tied": int((place.iloc[-1] == place[c.id].iloc[-1]).sum()) > 1,
+            "before": [None if np.isnan(v) else int(v) for v in place[c.id].iloc[:2]],
+            "volatility": float(s.volatility[c.id].iloc[-1]) * rk.DAYS**0.5,
+            "below": 1.0 - float(np.exp(-s.drawdown[c.id].iloc[-1])),
+            "path": [None if np.isnan(v) else round(float(v), 1) for v in share[c.id]],
+        })  # fmt: skip
+    rows.sort(key=lambda r: (r["place"], r["name"]))
+    return {"as_of": f"{now:%Y-%m-%d}", "last_day": f"{s.last_day.iloc[-1]:%Y-%m-%d}",
+            "sectors": rows}  # fmt: skip
 
 
 def build_all(

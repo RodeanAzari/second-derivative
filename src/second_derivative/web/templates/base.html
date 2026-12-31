@@ -15,6 +15,7 @@
     <nav aria-label="Main">
       <a href="/"{% if nav == "today" %} aria-current="page"{% endif %}>Dashboard</a>
       <a href="/time-machine"{% if nav == "time" %} aria-current="page"{% endif %}>Time machine</a>
+      <a href="/sectors"{% if nav == "sectors" %} aria-current="page"{% endif %}>Sectors</a>
       <a href="/volatility"{% if nav == "vol" %} aria-current="page"{% endif %}>Volatility</a>
       <a href="/portfolios"{% if nav == "portfolio" %} aria-current="page"{% endif %}>Portfolio</a>
       <a href="/analogs"{% if nav == "analogs" %} aria-current="page"{% endif %}>Analogs</a>
@@ -26,6 +27,6 @@
   </div></div>
 </header>
 <main id="main" class="wrap">{% block main %}{% endblock %}</main>
-<footer class="wrap"><p>Not investment advice. Scores are ranks against their own history, not probabilities; only Recession Risk is a chance.</p><p class="num">Private: this machine only</p></footer>
+<footer class="wrap"><p>Not investment advice. Scores and places are ranks, not probabilities; only Recession Risk is a chance.</p><p class="num">Private: this machine only</p></footer>
 </body>
 </html>
