@@ -182,11 +182,20 @@ class Calibration:
 def calibration_fit(
     y: ArrayLike, p: ArrayLike, eps: float = 1e-6, max_iter: int = 100
 ) -> Calibration:
-    """Return the calibration intercept and slope by maximum likelihood (Newton's method)."""
+    """Return the calibration intercept and slope by maximum likelihood (Newton's method; a step
+    that overshoots is halved, or a very confident wrong forecast would send the fit away)."""
     yy, pp = _arrays(y, p)
     _both_classes(_labels(yy))
     q = np.clip(_probs(pp), eps, 1.0 - eps)
     x = np.column_stack([np.ones(len(q)), np.log(q / (1.0 - q))])
+    quiet, event = x[yy == 0, 1], x[yy == 1, 1]
+    if quiet.max() <= event.min() or event.max() <= quiet.min():
+        raise DataError("calibration fit: the forecasts separate the classes or do not vary")
+
+    def loss(b: NDArray[np.float64]) -> float:
+        z = x @ b
+        return float(np.sum(np.logaddexp(0.0, z) - yy * z))
+
     beta = np.array([0.0, 1.0])
     for _ in range(max_iter):
         mu = 1.0 / (1.0 + np.exp(-(x @ beta)))
@@ -196,10 +205,13 @@ def calibration_fit(
             step = np.linalg.solve(hess, grad)
         except np.linalg.LinAlgError as exc:
             raise DataError("calibration fit is singular (forecasts do not vary)") from exc
+        worst = loss(beta) * (1.0 + 1e-12)  # rounding near the optimum is no overshoot
+        while loss(beta + step) > worst and np.max(np.abs(step)) >= 1e-10:
+            step = step / 2.0
         beta = beta + step
         if np.max(np.abs(step)) < 1e-10:
             return Calibration(float(beta[0]), float(beta[1]))
-    raise DataError("calibration fit did not converge (classes may be perfectly separated)")
+    raise DataError("calibration fit did not converge")
 
 
 @dataclass(frozen=True)

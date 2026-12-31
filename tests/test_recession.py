@@ -129,12 +129,14 @@ def test_a_missing_scorecard_is_an_error(good: bl.Study) -> None:
         rc.gate(replace(good, cards=[c for c in good.cards if c.sample != rc.PARTS[1]]))
 
 
-def _made_up(end: str = "2010-12-31") -> tuple[pd.Series, pd.Series, pd.Series]:
+def _made_up(
+    end: str = "2010-12-31", more: tuple[int, ...] = ()
+) -> tuple[pd.Series, pd.Series, pd.Series]:
     """A curve, the label and the normal level, weekly from 1950 to `end`."""
     weeks = pd.date_range("1950-01-06", end, freq="W-FRI")
     months = pd.date_range("1949-01-01", "2012-12-01", freq="MS")
     usrec = pd.Series(0.0, index=months)
-    for year in (1953, 1958, 1963, 1967, 1973, 1979, 1984, 1991, 1995, 2003):
+    for year in (1953, 1958, 1963, 1967, 1973, 1979, 1984, 1991, 1995, 2003, *more):
         usrec[f"{year}-06" : f"{year + 1}-03"] = 1.0
     y = recession_label(weeks, usrec, 12, pd.Timestamp("2011-12-31"))
     noise = 1.5 * np.random.default_rng(3).normal(size=len(y))

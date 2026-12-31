@@ -30,6 +30,8 @@ Component = Literal[
     "portfolio",
     "outcomes",
     "heldout_markets",
+    "recession_curve",
+    "sector_ranking",
 ]
 COMPONENTS: tuple[str, ...] = get_args(Component)
 # Everything a computed result can depend on in the checkout; a report generated at a commit

@@ -106,6 +106,20 @@ def test_calibration_fit_recovers_known_miscalibration() -> None:
     assert m.calibration_fit(y, shifted).intercept == pytest.approx(-0.7, abs=0.03)
 
 
+def test_calibration_fit_holds_on_a_confident_wrong_forecast() -> None:
+    rng = np.random.default_rng(0)
+    y = np.tile(np.repeat([0.0, 1.0], [260, 52]), 4)
+    # Near certain either way and unrelated to what happens: full Newton steps ran away here.
+    z = 6.0 * np.sin(np.arange(len(y)) / 40.0) + rng.normal(0, 1, len(y))
+    fit = m.calibration_fit(y, 1 / (1 + np.exp(-z)))
+    assert abs(fit.slope) < 0.2
+    # At the maximum of the likelihood both sums are zero.
+    x = np.clip(z, -np.log(1e6 - 1), np.log(1e6 - 1))
+    miss = y - 1 / (1 + np.exp(-(fit.intercept + fit.slope * x)))
+    assert miss.sum() == pytest.approx(0.0, abs=1e-6)
+    assert (miss * x).sum() == pytest.approx(0.0, abs=1e-5)
+
+
 def test_calibration_fit_fails_loudly_on_separation() -> None:
     with pytest.raises(DataError):
         m.calibration_fit([0, 0, 1, 1], [0.1, 0.2, 0.8, 0.9])
