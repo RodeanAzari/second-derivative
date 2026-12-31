@@ -79,7 +79,7 @@ def build_report(
         "",
         "## What this is",
         "",
-        "No indicator passed its tier hurdle in the training scorecards, so under the kill "
+        "No indicator had passed its tier hurdle when this score was designed, so under the kill "
         "criteria (§13) the owner chose percentile display for Correction and Bear Risk "
         "(`spec/decisions.md`, 2026-11-21). The composite takes every indicator tested for "
         "Correction Risk (`config/scores.yaml`), each oriented by its pre-registered sign, "

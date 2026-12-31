@@ -34,8 +34,9 @@ margin reads and the gate report are left.
 - The full suite takes 5 to 9 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes ~3 min, over 5 while AlgoVerify runs its tests: then the Stop hook times out.
-- Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; all six components end `ok` on made-up values.
-- Scorecards, read-outs and the market score cache are current (2026-12-30). All gate and score reports were run again on 2026-12-31.
+- Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; every component ended `ok` on made-up values, the two of 2026-12-30 included.
+- Scorecards, read-outs and the market score cache are current (2026-12-30). All gate and score reports were run again on 2026-12-31;
+  report wording changed since, so `sd freeze-check` calls them stale. They are made again right before the tag anyway.
 - The evening jobs of 2026-12-29 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
   Labor Department refuses the state claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - The live volatility log has no reading for 2026-12-23 and 24 (stale score cache then): a late reading is not a live one.

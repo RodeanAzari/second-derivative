@@ -132,7 +132,9 @@ def build_report(
         "",
         "## Limits",
         "",
-        "- Percentile display meets the score part of this gate, but it claims no probability: "
+        "- Percentile display meets the score part of this gate, but it claims no probability "
+        "(Recession Risk is since shown as a chance from the yield curve alone, "
+        "`reports/recession_v1.md`): "
         "no composite score beat its baselines before 2000 (`reports/phase1_gate.md`, "
         "`reports/scores_v1.md`), and few indicators earned a grade "
         "(`reports/graveyard_v1.md`).",
