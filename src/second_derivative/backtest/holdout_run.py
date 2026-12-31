@@ -77,8 +77,8 @@ SECTOR_TRAINING_CARDS = (
 # The volatility dry run uses the fit made on 1995-01-01 on 1995-1999: implied volatility
 # starts in 1990, so a 1975 fit has nothing to fit (spec/decisions.md 2026-12-20).
 VOL_DRY_RUN_REFIT_YEAR = 1995
-# Letters from the Accuracy Score alone (§10c.7 cut-offs); the event-count and Monte Carlo
-# conditions of A and B are defined for indicators only.
+# Letters from the Accuracy Score (§10c.7 cut-offs), capped by `letter`; the event-count and Monte
+# Carlo conditions of A and B are defined for indicators only.
 LETTER_CUTS = ((70.0, "A"), (50.0, "B"), (25.0, "C"))
 
 

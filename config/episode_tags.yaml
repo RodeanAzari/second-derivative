@@ -346,6 +346,7 @@ episodes:
     source_title: Sharp fall by US sharemarket, The Press (Christchurch), 10 February 1982 (Papers Past)
     note: Stocks fell to a three-month low on worry that the budget deficit would keep interest rates high
       (seen in search results; page text would not load).
+  note: 'Weak link: the source was not read in full.'
 - index: spx
   kind: leg
   peak: 1982-05-07

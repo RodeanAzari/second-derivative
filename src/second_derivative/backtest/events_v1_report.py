@@ -226,7 +226,8 @@ def build_report(inputs: Inputs) -> str:
         "- **Trigger tags** (rate_shock, credit, oil, theme_bubble, exogenous_shock, policy): "
         "judgment entered with hindsight in `config/episode_tags.yaml`, one cited source each, "
         "for S&P 500 declines of 10%+ (primary episodes since 1928, legs since 1950). They are "
-        "labels, never model inputs. **Awaiting owner review.** Pullbacks, pre-1950 legs and "
+        "labels, never model inputs (owner, 2026-12-31); most sources were read only in search "
+        "results. `oil` means a price spike, never a fall. Pullbacks, pre-1950 legs and "
         "Nasdaq-only declines are not tagged.",
         f"- **Weekly history:** from {WEEKS_BEFORE_PEAK} weeks before the peak's week to "
         f"{WEEKS_AFTER_TROUGH} weeks after the trough's week, the published score of "

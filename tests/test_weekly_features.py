@@ -158,7 +158,7 @@ def test_only_a_week_that_can_see_the_revision_is_read_live() -> None:
 
 
 def test_a_panel_revised_before_2000_is_still_refused() -> None:
-    # Whether to test the three such panels is the owner's open question (phase 4).
+    # The three such panels stay "not tested" (owner, spec/decisions.md 2026-12-31).
     spec = load_indicators()["return_dispersion"].model_copy(update={"min_history_months": 12})
     con = _industries(date(1999, 12, 17))
     with pytest.raises(DataError, match="revised before 2000"):
