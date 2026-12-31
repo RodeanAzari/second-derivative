@@ -52,8 +52,8 @@ SCORECARD_INPUTS = (
     "src/second_derivative/conventions",
     "src/second_derivative/analog/events.py",
     *(f"src/second_derivative/backtest/{m}.py" for m in (
-        "scorecards", "simulated", "simulated_run", "controls", "features", "labels", "baselines",
-        "window")),
+        "scorecards", "family", "simulated", "simulated_run", "controls", "features", "labels",
+        "baselines", "window")),
     "config/indicators",
     *(f"config/{c}.yaml" for c in (
         "hurdles", "international", "market_labels", "markets", "publication_lags")),

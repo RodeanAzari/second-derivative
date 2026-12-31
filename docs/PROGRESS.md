@@ -25,7 +25,8 @@ margin reads and the gate report are left.
 - Volatility outlook: private, labelled as option prices without their premium; 93-day range
   withheld.
 - Any change under `src/` or `config/` makes every report stale for `sd freeze-check`.
-- Caches `sector_scores` and `analog_gate` are current (2026-12-31); the scheduled jobs do not use them.
+- Caches `sector_scores` and `analog_gate` are stale again (a report's wording changed): rebuilt at the freeze, not used by the
+  scheduled jobs.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
@@ -67,7 +68,7 @@ run. One PR per repair. **Next, in order:**
    Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. The older
    reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: the full dry run (item 6).**
 **Then, if the freeze goes ahead:**
-6. The full dry run (all 9 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
+6. The full dry run (all 9 built components, ~22 h; `outcomes` is not opened), in a slot clear of 18:30 weekdays and Saturday
    10:00. After it, the freeze steps of the phase file.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
