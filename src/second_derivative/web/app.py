@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from second_derivative.analog.forecast import MAX_MATCHES
-from second_derivative.web import analogs, evidence, pages, portfolios, volatility
+from second_derivative.web import analogs, evidence, pages, portfolios, sectors, volatility
 from second_derivative.web.build import META, OWN_SCORES
 
 HERE = Path(__file__).parent
@@ -113,6 +113,10 @@ def create_app(folder: Path, data_dir: Path) -> FastAPI:
             shortcuts=SHORTCUTS, declines=pages.past_declines(d), first=d.weeks[0],
             after=pages.followed(d, w) if followed else None,
         )  # fmt: skip
+
+    @app.get("/sectors", response_class=HTMLResponse)
+    def sector_order(request: Request) -> Response:
+        return page(request, "sectors.html", "sectors", data(), a=sectors.view(folder))
 
     @app.get("/analogs", response_class=HTMLResponse)
     def closest_matches(

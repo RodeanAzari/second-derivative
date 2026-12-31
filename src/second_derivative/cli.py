@@ -2983,6 +2983,7 @@ def _evidence(folder: Path, specs: "dict[str, IndicatorSpec]") -> int:
 
 def _ui_data(args: argparse.Namespace) -> int:
     from second_derivative import livelog
+    from second_derivative.backtest import sector_ranking
     from second_derivative.indicators.registry import load_indicators
     from second_derivative.portfolio import daily as portfolio_daily
     from second_derivative.portfolio.config import load_model_portfolios
@@ -3013,9 +3014,11 @@ def _ui_data(args: argparse.Namespace) -> int:
                 con, now, livelog.log_path(data_dir), PHASE3C_GATE_REPORT.with_suffix(".csv"),
                 load_model_portfolios(), code,
             )  # fmt: skip
+            levels, market = sector_ranking.levels_on(con, now.date())
         finally:
             con.close()
         build.write_json(beside, folder / build.PORTFOLIOS)
+        build.write_json(build.sector_record(levels, market, now.date()), folder / build.SECTORS)
     print(f"model portfolios: {'logged' if logged else 'nothing new to log'}, {beside['as_of']}")
     return _evidence(folder, specs)  # last, so that a fault in a report cannot stop the live log
 

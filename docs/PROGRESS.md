@@ -45,18 +45,16 @@ margin reads and the gate report are left.
 **Owner, 2026-12-23: "go for it"** on Part 3 of `research/researchimprovements.md`. Designs go in `spec/decisions.md` before each
 run. One PR per repair. **Next, in order:**
 0. **Web app:** paused; next is item 3. Built: dashboard, a page per score, time machine, volatility outlook and level
-   calculator, analogs, model portfolios, evidence. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
+   calculator, analogs, model portfolios, evidence, sectors in order of risk. `uv run sd serve` shows it on 127.0.0.1:8800; `sd ui-data` writes its files
    and is the last step of both scheduled jobs (`docs/operations.md`). Screenshots: `data/ui/shots.sh`.
    - Designs: `spec/decisions.md` 2026-12-25 and 26. Past declines (spec/12, 28) is not built.
-   - **Evidence:** the "neither would keep its grade" note is tied to the
-     scorecard run of 2026-12-20 (`evidence.CHECKED_RUN`): remove it after the regrade.
-   - Sectors and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
+   - Sector scores and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12); Recession Risk: its base rate, +10.
    **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 3. **Repairs 4 and 5:** done (`spec/decisions.md` 2026-12-27). No training grade above C before the holdout, so §10b.6 gives at most
    half weight, and tiers C and P none. The 75-day industry lag stays: no live source. Coincident indicators are tested on detecting
    a recession, and such a grade gives no weight in Recession Risk. Sector scores use a one-day lag with no live source: settle
-   that before any is shown. At the regrade, say on the web evidence pages that a coincident grade means detection.
+   that before any is shown.
 4. **Power study: done.** One Benjamini-Hochberg family over all market and sector tests (owner, 2026-12-28) meets every target:
    5 to 7% false finds, 9 to 10% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
    (`backtest/family.py`), and the international pooled test, which was too lenient, is repaired. Few useful indicators are found
@@ -65,8 +63,9 @@ run. One PR per repair. **Next, in order:**
 5. **Built and checked before 2000** (designs, results, the owner's choices: `spec/decisions.md` 2026-12-29 and 30): **Recession Risk
    from the curve** passes, `curve_10y3m` earned its C, and its page is built; **sector risk ranking** passes
    (0.28 against 0.16 for a fixed list); **horizon ladder** fails, so Correction Risk is the "Conditions index" on the pages, with how
-   often falls followed beside it, and Bear Risk has no row. **Start here: the sector ranking page**
-   (it has no live source fresher than 75 days). Both must join the holdout components before the freeze.
+   often falls followed beside it, and Bear Risk has no row. Both pages are built; the sector prices are about 80 days old.
+   **Start here: add Recession Risk from the curve and the sector ranking to the holdout components,** then regenerate the
+   reports that predate the repairs (gates, `scores_v1.md`, graveyard).
    **Freeze stays on hold:** no ~22 h dry run before the regrade.
 **Then, if the freeze goes ahead:**
 6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
