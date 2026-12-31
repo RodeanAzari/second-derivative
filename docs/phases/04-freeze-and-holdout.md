@@ -22,7 +22,7 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 ## Steps
 0. **Pre-freeze decisions.** (a) lag floor: done 2026-12-20, PRs #124-126, no verdict or grade
    changed. (b) sector scorecards v2: not rerun, the known error is stated. (c) trigger-tag
-   review: the owner's, open. (d) the 3c-ii margin gate does not have to finish first.
+   review: done 2026-12-31, kept as descriptions, known errors corrected. (d) the 3c-ii margin gate does not have to finish first.
 1. **Guard and freeze check:** built (PR #128). The guard logs an opening before computing;
    `sd freeze-check` is strict: every report must be generated at HEAD's `src` and `config`, so
    all reports are regenerated after the last code change, right before the tag (scorecards v2
@@ -67,19 +67,8 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 - [ ] The owner's choice after the review is recorded in `spec/decisions.md`.
 
 ## Open questions
-For the owner, before the tag:
-- `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
-  panel revisions force the live path, which does not read panels; none is in a score): fix
-  before the freeze, or freeze them as not tested?
-- Three old reports can only be exempted from `sd freeze-check` (`holdout.NOT_CHECKED`), since no code
-  makes them any more: `m7_v1` and `m7_pooled_v1` record how the hurdles were frozen (code in git at
-  `2f4d795`), `m7_v2` the study that led to the one-family rule (from a dirty checkout; replaced by
-  `m7_v3`). By step 3 every other report is run again, `m7_v3`, `events_v1` and `sectors_v1` too.
-- Volatility holdout letter: A >= 70, B >= 50, C >= 25 from the Accuracy Score alone
-  (pre-registered 2026-12-20; A/B extra conditions exist only for indicators). Amend first?
-- Trigger tags (`config/episode_tags.yaml`, `reports/events_v1.md`), entered with hindsight.
-  Check: most sources were read from search snippets; three URLs did not answer a script (ANU
-  CAMA 1962, FRASER ERP 1991, NPR Penn Square); `oil` on 2015-16 is a collapse, not a spike;
-  `policy` on 1987; `rate_shock` on the 1981-11 leg is backdrop; `spx-leg-1957-07-15` cites a
-  MOAF Asian-flu page for Sputnik; the 1957 TIME source does not mention stocks; the 2002
-  accounting scandals fit no tag.
+None before the tag; the tag and the opening each still need the owner's yes. Settled by the owner on
+2026-12-31 (`spec/decisions.md`): three panels revised before 2000 (`global_equity_breadth`,
+`state_diffusion`, `state_labor_stress`) stay "not tested"; three old `m7` reports are exempt from the
+freeze check; the volatility letter needs both benchmarks beaten for an A or B; trigger tags are
+descriptions only.

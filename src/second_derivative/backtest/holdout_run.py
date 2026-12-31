@@ -77,8 +77,8 @@ SECTOR_TRAINING_CARDS = (
 # The volatility dry run uses the fit made on 1995-01-01 on 1995-1999: implied volatility
 # starts in 1990, so a 1975 fit has nothing to fit (spec/decisions.md 2026-12-20).
 VOL_DRY_RUN_REFIT_YEAR = 1995
-# Letters from the Accuracy Score alone (§10c.7 cut-offs); the event-count and Monte Carlo
-# conditions of A and B are defined for indicators only.
+# Letters from the Accuracy Score (§10c.7 cut-offs), capped by `letter`; the event-count and Monte
+# Carlo conditions of A and B are defined for indicators only.
 LETTER_CUTS = ((70.0, "A"), (50.0, "B"), (25.0, "C"))
 
 
@@ -246,9 +246,11 @@ def decades(first_year: int, end: date) -> list[tuple[pd.Timestamp, pd.Timestamp
     return out
 
 
-def letter(accuracy: float) -> str:
-    """Return the grade letter of an Accuracy Score (0-100)."""
-    return next((g for cut, g in LETTER_CUTS if accuracy >= cut), "U")
+def letter(accuracy: float, beats_both: bool) -> str:
+    """Return the grade letter of an Accuracy Score (0-100): C at most unless the forecast beats
+    both benchmarks (owner, spec/decisions.md 2026-12-31)."""
+    by_score = next((g for cut, g in LETTER_CUTS if accuracy >= cut), "U")
+    return by_score if beats_both or by_score == "U" else "C"
 
 
 def volatility(
@@ -312,10 +314,11 @@ def _frame_rows(frame: pd.DataFrame) -> list[str]:
 def volatility_report(v: Volatility, generated_at: datetime, snapshot: str, command: str) -> str:
     """Return the volatility component's Markdown report."""
     versions = ", ".join(f"{k} {v_}" for k, v_ in library_versions(("numpy", "pandas")).items())
+    beats = v.dm.groupby("window")["beats"].all()
     grades = pd.DataFrame([
         {"window": d, "outside 80% range": g.outside_share, "Cv": g.cv, "skill": g.skill,
          "skill (10th pct)": g.skill_10, "Q": g.q, "S": g.s, "accuracy": g.accuracy,
-         "letter": letter(g.accuracy)}
+         "beats both": bool(beats[d]), "letter": letter(g.accuracy, bool(beats[d]))}
         for d, g in v.grades.items()
     ])  # fmt: skip
     lines = [
@@ -336,7 +339,7 @@ def volatility_report(v: Volatility, generated_at: datetime, snapshot: str, comm
         "published rung, `vol_ewma`, `vol_garch`, `vol_implied` and the target exist; weekly "
         "inputs from the live path (no Correction Risk or regime after 1999, so "
         "`vol_har_iv_x` has no forecast). Grade: S over decades; letter from the Accuracy "
-        "Score alone (A >= 70, B >= 50, C >= 25).",
+        "Score (A >= 70, B >= 50, C >= 25), C at most unless both benchmarks are beaten.",
         "",
         "## Published rung against the benchmarks (Diebold-Mariano on QLIKE)",
         "",

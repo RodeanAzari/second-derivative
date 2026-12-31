@@ -19,8 +19,9 @@ ScoreId = Literal["correction_risk", "recession_risk", "bottoming", "rebound"]
 WEEKS = 52  # drawn on each side of the aligned week
 TIERS = {"pullback": "Pullback", "correction": "Correction", "bear": "Bear market"}
 TAGS = {
-    "rate_shock": "rate shock", "credit": "credit", "oil": "oil", "theme_bubble": "theme bubble",
-    "exogenous_shock": "outside shock", "policy": "policy", "recession": "recession",
+    "rate_shock": "rate shock", "credit": "credit", "oil": "oil price spike",
+    "theme_bubble": "theme bubble", "exogenous_shock": "outside shock", "policy": "policy",
+    "recession": "recession",
 }  # fmt: skip
 
 

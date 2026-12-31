@@ -8,7 +8,7 @@ Part of the master plan in `CLAUDE.md`. Section numbers are global: "§9c" means
 - Detect every peak-to-trough decline ≥5% in S&P 500 closes since 1950 (also run on Nasdaq Composite, MSCI World, KOSPI). Primary definition: an episode starts at a running high, includes the lowest close before price recovers to that high. Also record internal swings for long bear markets: the down legs of a zigzag that turns on a 10% move in closes (owner decision 2026-11-18; a 5% zigzag split 2008 into eleven legs and cut 2010 and 2011 short).
 - **Tiers:** pullback 5–10% (~40 since 1950), correction 10–20% (~25), bear 20%+ (~14). Yardeni counts ~40 10%+ declines since 1950; ~60 5%+ pullbacks from all-time highs.
 - **Near misses:** periods where CRS ≥ warning level for 13+ weeks with no 10% decline in the next 12 months (e.g., 1996–97, 2023–24). Generated after scores exist.
-- **Episode record:** peak/trough/recovery dates, depth, duration, recession flag, trigger tags (rate shock, credit, oil, theme bubble, exogenous shock, policy), and weekly history of all 4 scores + 12 category scores from 104 weeks before peak to 52 weeks after trough.
+- **Episode record:** peak/trough/recovery dates, depth, duration, recession flag, trigger tags (rate shock, credit, oil price spike, theme bubble, exogenous shock, policy), and weekly history of all 4 scores + 12 category scores from 104 weeks before peak to 52 weeks after trough.
 - **Pre-1970 extension:** 1929, 1937, 1962, 1966, 1969 etc. with reduced indicator set: prices/breadth, Treasury yields, Baa−Aaa spread (FRED from 1919), CAPE, unemployment, NYSE margin debt where available.
 
 ### Matching (against every week of every episode, before AND after the peak)

@@ -6,12 +6,13 @@
 # Nasdaq-only declines are not tagged.
 # Tags: rate_shock, credit, oil, theme_bubble, exogenous_shock, policy (0 to 3, most important
 # first), one cited source each. `recession` is never entered: it is the NBER flag.
-# Drafted 2026-11-27 by web research; AWAITING OWNER REVIEW. Every URL was checked by script on
-# entry: none returned "not found"; many sites block scripts (403/406/503), and three did not
-# answer at all (ANU CAMA 1962, FRASER ERP 1991, NPR StateImpact Penn Square).
+# `oil` means a price spike, never a fall.
+# Drafted 2026-11-27 by web research. Kept by the owner as descriptions only (2026-12-31): shown
+# beside a match, used by no score, test or forecast. Known errors were corrected that day
+# (spec/decisions.md). Most other sources were read from search results, not in full.
 # Each entry must match an episode or leg of `sd report events-v1` by kind, peak and trough.
 entered_at: 2026-11-27
-entered_by: Claude (web research), for owner review
+entered_by: Claude (web research), corrected 2026-12-31
 hindsight: true
 episodes:
 - index: spx
@@ -107,15 +108,15 @@ episodes:
   trough: 1957-10-22
   tags:
   - tag: rate_shock
-    source_url: https://content.time.com/time/subscriber/article/0,33009,810231-3,00.html
-    source_title: 'Business: Business, Dec. 30, 1957 (TIME)'
-    note: The Fed raised the discount rate to 3.5% in August 1957, 'one last turn of the screw'; the article
-      does not discuss stocks directly.
+    source_url: https://time.com/archive/6805497/wall-street-historic-week
+    source_title: 'Wall Street: Historic Week (TIME, Nov. 4, 1957)'
+    note: Wall Street put the October selling down to several worries, among them that the Fed's tight-money
+      policy might be triggering a recession.
   - tag: exogenous_shock
     source_url: https://www.moaf.org/exhibits/pandemics/asian-flu-1957
     source_title: 1957 Asian Flu Pandemic (Museum of American Finance exhibit)
-    note: Sputnik's launch on October 4, 1957 caused investor consternation shortly before the October
-      22 low.
+    note: The page rules the flu out and names Cold War tension after Sputnik (October 4, 1957) as a likelier
+      reason for the late-October low.
 - index: spx
   kind: episode
   peak: 1959-08-03
@@ -228,8 +229,7 @@ episodes:
   - tag: rate_shock
     source_url: https://www.kiplinger.com/article/investing/t031-c000-s001-diary-of-a-bear-market.html
     source_title: Diary of a Bear Market (Kiplinger)
-    note: Rising rates hurt stocks in 1973 as the Fed clamped down on money growth to fight inflation
-      (seen in search results; full page would not load).
+    note: Rising rates hurt stocks in 1973 as the Fed clamped down on money growth to fight inflation.
 - index: spx
   kind: leg
   peak: 1973-10-12
@@ -342,19 +342,19 @@ episodes:
   trough: 1982-03-08
   tags:
   - tag: rate_shock
-    source_url: https://www.federalreservehistory.org/essays/recession-of-1981-82
-    source_title: Recession of 1981–82 (Federal Reserve History)
-    note: Long-term rates stayed near record highs during the 1981–82 recession because the Fed kept policy
-      tight.
-  note: 'Weak link: no leg-specific trigger; the tag is the continuing tight-money backdrop.'
+    source_url: https://paperspast.natlib.govt.nz/newspapers/CHP19820210.2.121.1
+    source_title: Sharp fall by US sharemarket, The Press (Christchurch), 10 February 1982 (Papers Past)
+    note: Stocks fell to a three-month low on worry that the budget deficit would keep interest rates high
+      (seen in search results; page text would not load).
+  note: 'Weak link: the source was not read in full.'
 - index: spx
   kind: leg
   peak: 1982-05-07
   trough: 1982-08-12
   tags:
   - tag: credit
-    source_url: https://stateimpact.npr.org/oklahoma/2012/07/05/penn-square-bank-anniversary-of-a-failure-that-changed-finance-forever
-    source_title: 'Penn Square Bank: Anniversary of a Failure that Changed Finance Forever (NPR StateImpact)'
+    source_url: https://www.okhistory.org/publications/enc/entry?entry=PE009
+    source_title: Penn Square Bank (The Encyclopedia of Oklahoma History and Culture)
     note: Penn Square Bank failed on July 5, 1982, hitting Continental Illinois and other big banks that
       held its loans.
   - tag: rate_shock
@@ -389,10 +389,11 @@ episodes:
     note: Interest rates were rising globally, and fears about the trade deficit and dollar raised the
       prospect of still higher rates.
   - tag: policy
-    source_url: https://www.federalreservehistory.org/essays/stock-market-crash-of-1987
-    source_title: Stock Market Crash of 1987 (Federal Reserve History)
-    note: On October 17, Treasury Secretary Baker publicly threatened to let the dollar fall in a fight
-      over the trade deficit.
+    source_url: https://www.federalreserve.gov/pubs/feds/2007/200713
+    source_title: A Brief History of the 1987 Stock Market Crash with a Discussion of the Federal Reserve
+      Response (Carlson, FEDS 2007-13)
+    note: A House bill to end tax benefits for financing mergers, reported on October 14, is one of two events
+      held to have started that week's fall.
 - index: spx
   kind: leg
   peak: 1987-08-25
@@ -404,9 +405,11 @@ episodes:
       Response (Carlson, FEDS 2007-13)
     note: Rising global interest rates and inflation fears came before Black Monday.
   - tag: policy
-    source_url: https://www.federalreservehistory.org/essays/stock-market-crash-of-1987
-    source_title: Stock Market Crash of 1987 (Federal Reserve History)
-    note: Baker's October 17 threat to devalue the dollar came two days before the crash.
+    source_url: https://www.federalreserve.gov/pubs/feds/2007/200713
+    source_title: A Brief History of the 1987 Stock Market Crash with a Discussion of the Federal Reserve
+      Response (Carlson, FEDS 2007-13)
+    note: A House bill to end tax benefits for financing mergers, reported on October 14, is one of two events
+      held to have started that week's fall.
 - index: spx
   kind: leg
   peak: 1987-10-21
@@ -442,7 +445,8 @@ episodes:
   - tag: oil
     source_url: https://fraser.stlouisfed.org/docs/publications/ERP/1991/ERP1991_Chapter2.pdf
     source_title: Economic Report of the President 1991, Chapter 2 (FRASER)
-    note: Oil prices roughly doubled after Iraq invaded Kuwait on August 2, 1990.
+    note: Crude oil went from $22 on August 1, the day before Iraq invaded Kuwait, to $40 in mid-October
+      1990.
   - tag: exogenous_shock
     source_url: https://www.chicagofed.org/publications/chicago-fed-letter/1991/march-43
     source_title: The Cost of Uncertainty (Chicago Fed Letter No. 43, March 1991)
@@ -663,12 +667,8 @@ episodes:
     source_title: Market Sentiment Deteriorates Following China's Currency Devaluation (Office of Financial
       Research)
     note: China's surprise devaluation and stock crash in August 2015 spread to global markets.
-  - tag: oil
-    source_url: https://www.mprnews.org/story/2016/01/07/stocks-slump-china-worries
-    source_title: Stocks slump on new China worries; oil falls to 12-year low (MPR News/AP)
-    note: Oil fell below $30, a 12-year low, in January 2016.
-  note: The oil tag is a price collapse from a supply glut, not a spike; the reviewer should confirm it
-    fits the tag's meaning.
+  note: Oil fell below $30 in January 2016. That is a collapse, the opposite of what the oil tag means
+    elsewhere (1973, 1990, 2008, 2022), so it is not tagged.
 - index: spx
   kind: leg
   peak: 2015-05-21
@@ -684,15 +684,11 @@ episodes:
   peak: 2015-11-03
   trough: 2016-02-11
   tags:
-  - tag: oil
-    source_url: https://www.mprnews.org/story/2016/01/07/stocks-slump-china-worries
-    source_title: Stocks slump on new China worries; oil falls to 12-year low (MPR News/AP)
-    note: Oil fell to a 12-year low below $30.
   - tag: exogenous_shock
     source_url: https://www.csmonitor.com//Business/2016/0104/China-worries-cause-global-market-plunge
     source_title: China worries cause global market plunge (Christian Science Monitor, January 4, 2016)
     note: Chinese stocks crashed again in January 2016 and dragged down global markets.
-  note: The oil tag is a price collapse, not a spike (see the episode note).
+  note: The oil price collapse is not tagged (see the episode note).
 - index: spx
   kind: episode
   peak: 2018-01-26

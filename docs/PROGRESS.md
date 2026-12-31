@@ -5,7 +5,7 @@ in CLAUDE.md, phase detail in `docs/phases/`.
 
 ## Current phase
 **Phase 4 (freeze and holdout), step 3 of 7** (`docs/phases/04-freeze-and-holdout.md`): the full dry run is done (2026-12-31,
-3 h 10 min, no fault). Next: the owner's answers to the phase file's open questions, then the freeze.
+3 h 10 min, no fault) and the owner's last four questions are settled. Next: all reports run again on one commit, then the tag.
 **Web app, brought forward from phase 5** (owner, 2026-12-25): local, for the owner alone. In progress.
 **Phase 3c-ii** (`docs/phases/03c-ii-personal-portfolio.md`) is open in parallel: only the owner's
 margin reads and the gate report are left.
@@ -67,7 +67,7 @@ run. One PR per repair. **Next, in order:**
    Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. The older
    reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: item 6.**
 **Then, if the freeze goes ahead:**
-6. The freeze steps of the phase file, once its open questions are answered and the owner says yes to the tag.
+6. Run every report again on one commit (~22 h; owner's yes of 2026-12-31), then `sd freeze-check`, then ask for the tag.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
    (2026-12-17: 30-day forecast 15.8% against VIX 23.8; the 1990s fit sits low).
@@ -77,7 +77,7 @@ run. One PR per repair. **Next, in order:**
 ## Waiting on the owner
 - **3c-ii:** about 5 evening margin reads over 2-3 weeks; one live `sd positions fetch` (Flex
   token); whether any ETF held is leveraged or inverse. How-to in the phase file.
-- **Phase 4:** the open questions in the phase file, including the trigger-tag review.
+- **Phase 4:** the yes for the tag, and later the yes for the opening.
 - **Price quotes** for sector volume and option data (CRSP, Cboe DataShop): drafts given to the
   owner; nothing sent by Claude.
 - **Upcoming catalysts** (§19.14, phase 5): earnings-date source open; needs sector membership
