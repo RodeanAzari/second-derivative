@@ -69,8 +69,6 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 
 ## Open questions
 For the owner, before the tag:
-- Recession Risk, if it misses in the holdout: should the page stop giving a chance and show only the
-  curve and its history (proposed 2026-12-30)?
 - `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
   panel revisions force the live path, which does not read panels; none is in a score): fix
   before the freeze, or freeze them as not tested?
