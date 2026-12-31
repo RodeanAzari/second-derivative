@@ -45,10 +45,6 @@ GENERATED_DIR = "reports/"
 NOT_CHECKED: Mapping[str, str] = {
     "events_v0.md": "superseded by events_v1.md",
     "scorecards_v1.md": "superseded by scorecards_v2.md",
-    "sector_scorecards_v2.md": (
-        "owner, spec/decisions.md 2026-12-19 (b): not rerun; five pre-1970 replication p "
-        "values known wrong, stated in the frozen report"
-    ),
 }
 _LOG_HEADER = (
     "# Holdout openings\n\n"

@@ -4,8 +4,8 @@ Rewritten after each completed step, never appended to. Decisions go in `spec/de
 in CLAUDE.md, phase detail in `docs/phases/`.
 
 ## Current phase
-**Phase 4 (freeze and holdout), step 2 of 7** (`docs/phases/04-freeze-and-holdout.md`): every
-holdout component is built and has had its own dry run; the full dry run is next.
+**Phase 4 (freeze and holdout), step 3 of 7** (`docs/phases/04-freeze-and-holdout.md`): the full dry run is done (2026-12-31,
+3 h 10 min, no fault). Next: the owner's answers to the phase file's open questions, then the freeze.
 **Web app, brought forward from phase 5** (owner, 2026-12-25): local, for the owner alone. In progress.
 **Phase 3c-ii** (`docs/phases/03c-ii-personal-portfolio.md`) is open in parallel: only the owner's
 margin reads and the gate report are left.
@@ -51,7 +51,6 @@ run. One PR per repair. **Next, in order:**
    - Designs: `spec/decisions.md` 2026-12-25 and 26. Past declines (spec/12, 28) is not built.
    - Sector scores and regime stay hidden; holdings wait for a sign-in (§2 rule 12).
    - Scores are percentiles: normal is 50 (`regime.yaml`), "Elevated" starts at 60 (spec/12); Recession Risk: its base rate, +10.
-   **Before the tag,** run leave-one-out with simulated markets once on made-up data: no real card has reached it yet.
 3. **Repairs 4 and 5:** done (`spec/decisions.md` 2026-12-27). No training grade above C before the holdout, so §10b.6 gives at most
    half weight, and tiers C and P none. The 75-day industry lag stays: no live source. Coincident indicators are tested on detecting
    a recession, and such a grade gives no weight in Recession Risk. Sector scores use a one-day lag with no live source: settle
@@ -66,10 +65,9 @@ run. One PR per repair. **Next, in order:**
    (0.28 against 0.16 for a fixed list); **horizon ladder** fails, so Correction Risk is the "Conditions index" on the pages, with how
    often falls followed beside it, and Bear Risk has no row. Both pages are built; the sector prices are about 80 days old.
    Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. The older
-   reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: the full dry run (item 6).**
+   reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: item 6.**
 **Then, if the freeze goes ahead:**
-6. The full dry run (all 9 built components, ~22 h; `outcomes` is not opened), in a slot clear of 18:30 weekdays and Saturday
-   10:00. After it, the freeze steps of the phase file.
+6. The freeze steps of the phase file, once its open questions are answered and the owner says yes to the tag.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
    (2026-12-17: 30-day forecast 15.8% against VIX 23.8; the 1990s fit sits low).

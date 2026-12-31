@@ -256,14 +256,14 @@ def test_bad_report_hashes_fail(repo: Path, code: str, message: str) -> None:
 
 
 def test_listed_reports_pass_with_their_reason_and_logs_are_skipped(repo: Path) -> None:
-    write_report(repo, "sector_scorecards_v2.md", "c" * 40)
+    write_report(repo, "events_v0.md", "c" * 40)
     (repo / "reports" / "holdout_log.md").write_text("# Holdout openings\n")
     (repo / "reports" / "frozen_v1.md").write_text("# Frozen\n")
     (repo / "reports" / "table.csv").write_text("a,b\n")
     checks = ho.report_checks(repo, repo / "reports")
-    assert [c.name for c in checks] == ["report sector_scorecards_v2.md"]
+    assert [c.name for c in checks] == ["report events_v0.md"]
     assert checks[0].ok
-    assert "2026-12-19 (b)" in checks[0].detail
+    assert "superseded by events_v1.md" in checks[0].detail
 
 
 def test_every_listed_report_exists_in_the_repo() -> None:

@@ -15,6 +15,7 @@ from second_derivative.analog import gate as gt
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest import holdout_run as hr
 from second_derivative.backtest import portfolio_gate as pg
+from second_derivative.backtest import scores_report as sr
 from second_derivative.backtest.window import DRY_RUN, holdout
 
 
@@ -97,6 +98,24 @@ def test_market_scores_report_shows_the_window_and_its_sample() -> None:
     assert (
         "base rate: `baa_spread_level:correction_risk` 9, `baa_spread_level:bear_risk` 9." in text
     )
+
+
+def test_a_forecast_that_could_not_be_scored_keeps_its_row() -> None:
+    # The dry run of 2026-12-31 dropped Bottoming's composite without a word.
+    def f(name: str) -> sr.Forecast:
+        return sr.Forecast(name, 100, "1970-01-02", 3, 0.2, 0.7, 0.4, 0.5, 0.5, 0.1, 0.2, 0.2)
+
+    def rows(graded: tuple[str, ...], *names: str) -> list[str]:
+        run = None  # not read by the table
+        res = sr.ScoreResult("bottoming", run, graded, tuple(map(f, names)))  # type: ignore[arg-type]
+        return hr._forecast_rows([res])[2:]
+
+    assert len(rows((), "simple", "composite")) == 2
+    assert not any("not scored" in r for r in rows((), "simple", "composite"))
+    missing = [r for r in rows(("a",), "simple") if "not scored" in r]
+    assert [r.split(" | ")[1] for r in missing] == ["composite", "graded"]
+    header = hr._forecast_rows([])[0]
+    assert all(r.count("|") == header.count("|") for r in missing)
 
 
 def test_decades_cover_the_window_without_overlap() -> None:

@@ -30,22 +30,21 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 2. **Dry run on training data** (window moved to 1975-1999; reports to a scratch folder, not
    committed). Every component is built and has run on its own:
 
-   | Component | PR | Dry run | Notes |
+   | Component | PR | Dry run of 2026-12-31 | Notes |
    |---|---|---|---|
-   | `market_scores` | #130 | 1291 s | |
-   | `volatility` | #131 | 204 s | 1995 fit |
-   | `portfolio` | #133 | 85 s | reproduces `phase3c_gate.csv` rows 1975-1999; conditioned variant not run |
-   | `analogs` | #135 | 22 min | mostly the score panel (the cache ends 1999); forward at blend 0.5, min similarity 25, no leave-one-out |
-   | `scorecards` | #137 | 147 min, 14 workers | full cards for the 3 hurdle passers and positive controls, the rest descriptive and capped by training; K from one frozen Firth fit from 1970 |
-   | `sectors` | #139, #140 | 18 h 49 min, 14 workers | almost all leave-one-episode-out on the 9 full cards; positive controls 5 of 5 graded, negatives 2.9% p<0.05 |
-   | `heldout_markets` | #142 | 14 min | whole history; FRED fetched inside the guard into an in-memory store, 101-day lag floor |
-   | `recession_curve` | #195 | under 10 s | the chance the app shows, 1975 fit; rehearsed on made-up values |
-   | `sector_ranking` | #195 | under 10 s | the order the app shows; rehearsed on made-up values |
+   | `market_scores` | #130 | 831 s | Bottoming not scored: its history starts in 1972, too late for a 1975 fit |
+   | `volatility` | #131 | 203 s | 1995 fit |
+   | `portfolio` | #133 | 135 s | reproduces `phase3c_gate.csv` rows 1975-1999; conditioned variant not run |
+   | `analogs` | #135 | 922 s | mostly the score panel (the cache ends 1999); forward at blend 0.5, min similarity 25, no leave-one-out |
+   | `scorecards` | #137 | 2,936 s | full cards for the 11 hurdle passers and 6 positive controls (6 graded), the rest descriptive; negatives 3.5% p<0.05 |
+   | `sectors` | #139, #140 | 5,992 s | no indicator passed a hurdle: full cards for the 5 positive controls only (5 graded); negatives 2.9% p<0.05 |
+   | `heldout_markets` | #142 | 370 s | whole history; FRED fetched inside the guard into an in-memory store, 101-day lag floor |
+   | `recession_curve` | #195 | 17 s | the chance the app shows, 1975 fit; rehearsed on made-up values |
+   | `sector_ranking` | #195 | 12 s | the order the app shows; rehearsed on made-up values |
 
    `backtest/window.py` (PR #129) is neutral: reports reproduce. Outcome tables are not opened
-   (owner, 2026-12-20). **Left:** the full dry run of all 9 together, ~22 h, in a slot clear of
-   18:30 weekdays and Saturday 10:00. Check: every component runs end to end; time per
-   component recorded.
+   (owner, 2026-12-20). **Done 2026-12-31:** all 9 on one commit (`e01c3c0`), 13 workers, 3 h 10 min in
+   all, no fault. The opening should take about as long.
 3. **Freeze (owner approves the tag):** caches rebuilt on `main` (`sector_scores` and
    `analog_gate` are stale), all reports regenerated, `sd freeze-check` passes, then
    `git tag frozen-v1`; hash and data snapshot in `reports/frozen_v1.md`. Check: tag pushed;
@@ -61,7 +60,7 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    report.
 
 ## Done when
-- [ ] The full dry run ended with every component complete and its time recorded.
+- [x] The full dry run ended with every component complete and its time recorded (2026-12-31).
 - [ ] `sd freeze-check` passes on the commit tagged `frozen-v1`.
 - [ ] `reports/holdout_log.md` shows exactly one opening per component.
 - [ ] `reports/holdout_v1.md` is committed, including what failed.
@@ -72,15 +71,11 @@ For the owner, before the tag:
 - `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
   panel revisions force the live path, which does not read panels; none is in a score): fix
   before the freeze, or freeze them as not tested?
-- Five old reports fail `sd freeze-check` because code changed since they were made:
-  `events_v1`, `m7_v1`, `m7_pooled_v1`, `sectors_v1`, `sector_scorecards_v1`
-  (batch 1; decision (b) covered only v2). Rerun each, or exempt it in `holdout.NOT_CHECKED`?
-  The two `m7` ones can only be exempted: they record how the hurdles were frozen, and their code
-  was replaced by `m7_v2` (2026-12-28; it is in git at `2f4d795`).
+- Two old reports, `m7_v1` and `m7_pooled_v1`, can only be exempted from `sd freeze-check`
+  (`holdout.NOT_CHECKED`): they record how the hurdles were frozen, and their code was replaced by
+  `m7_v2` (2026-12-28; it is in git at `2f4d795`). `events_v1` and `sectors_v1` are run again at the freeze.
 - Volatility holdout letter: A >= 70, B >= 50, C >= 25 from the Accuracy Score alone
   (pre-registered 2026-12-20; A/B extra conditions exist only for indicators). Amend first?
-- Sector scorecards v2 rerun (~38 h)? Five pre-1970 replication p values are wrong
-  (multivariate IAAFT bug fixed 2026-12-07); no grade changes.
 - Trigger tags (`config/episode_tags.yaml`, `reports/events_v1.md`), entered with hindsight.
   Check: most sources were read from search snippets; three URLs did not answer a script (ANU
   CAMA 1962, FRASER ERP 1991, NPR Penn Square); `oil` on 2015-16 is a collapse, not a spike;
