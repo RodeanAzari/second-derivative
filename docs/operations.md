@@ -39,13 +39,12 @@ checkout. A failure makes the script exit non-zero and leaves the earlier files 
 header shows the week and the build time. Then come the model portfolios: today's outlook is
 appended once per trading day to `data/live/live_log.jsonl` (kind `portfolio`), after 18:00 New York
 time and only when that day's close is in the store, and `reports/phase3c_gate.csv` must exist. With
-`--as-of` nothing is logged. Last, it copies the grades of `reports/scorecards_v2.csv` into the evidence
+`--as-of` nothing is logged. Next, it copies the grades of `reports/scorecards_v2.csv` into the evidence
 pages and says whether the test has changed since they were made. `uv run sd serve` shows the app at http://127.0.0.1:8800,
 on this machine only.
 
-After the portfolios it copies in the test results (`evidence.json`), and last of all writes the sector order
-(`sectors.json`), so a fault there leaves everything else up to date. With `--as-of` neither the portfolios
-nor the sector order is touched.
+Last of all it writes the sector order (`sectors.json`), so a fault there leaves everything else up to
+date. With `--as-of` it is not touched.
 
 ## Set up (once)
 
