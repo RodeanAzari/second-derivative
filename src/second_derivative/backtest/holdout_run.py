@@ -1160,7 +1160,9 @@ def recession_curve_report(
         f"{c.auc_ci[1]:.2f}) | {c.log_loss:.3f} | {c.bss:+.2f} | {h.cards[rc.FROZEN].bss:+.2f} "
         f"| {rc.p_num(c.calib_intercept)}, {rc.p_num(c.calib_slope)} |",
         "",
-        "Log loss by calendar decade (a start counts in each decade its 12 months touch):",
+        "Log loss by part and by calendar decade (a start counts in each its 12 months touch):",
+        "",
+        *_frame_rows(h.parts),
         "",
         *_frame_rows(h.decades),
         "",

@@ -3,7 +3,9 @@ ranking (spec/decisions.md 2026-12-30). Made-up data only."""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 
+import duckdb
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,6 +17,8 @@ from second_derivative.backtest import recession as rc
 from second_derivative.backtest import sector_ranking as rk
 from second_derivative.backtest.window import DRY_RUN, Window, holdout
 from second_derivative.errors import DataError
+from second_derivative.indicators.schema import IndicatorSpec
+from second_derivative.store.schema import connect
 from test_recession import _made_up
 from test_sector_ranking import _levels, _moving
 
@@ -65,7 +69,7 @@ def test_the_chance_tested_is_the_one_shown_with_its_fit_in_force(window: Window
 
 def test_a_curve_that_still_leads_passes_and_one_that_stopped_fails() -> None:
     good, curve, _, _ = _scored()
-    assert [c.met for c in rc.holdout_gate(good)] == [True, True, True]
+    assert [c.met for c in rc.holdout_gate(good)] == [True, True, True, True]
     # From 2000 on the same curve says the opposite: confident and wrong.
     broken = curve.copy()
     broken.loc["2000":] = 1.0 - broken.loc["2000":]
@@ -78,6 +82,38 @@ def test_a_curve_that_still_leads_passes_and_one_that_stopped_fails() -> None:
         assert word in text
         assert "second look" in text
         assert "nan" not in text.lower()
+
+
+@pytest.mark.parametrize(
+    ("window", "years"),
+    [
+        (LATER, ["2000-2006", "2007-2010"]),  # 11 years, cut after round(7.33)
+        (DRY_RUN, ["1975-1991", "1992-1999"]),
+        (replace(DRY_RUN, first_test_year=1970), ["1970-1989", "1990-1999"]),  # the gate's own
+    ],
+)
+def test_the_parts_are_the_first_two_thirds_of_the_years_and_the_rest(
+    window: Window, years: list[str]
+) -> None:
+    h, _, y, _ = _scored(window)
+    assert h.parts["years"].to_list() == years
+    settled = y.dropna()
+    for name, weeks in zip(h.parts["years"], h.parts["weeks"], strict=True):
+        assert weeks == len(settled.loc[name[:4] : name[5:]])
+    weights = h.parts["weeks"] / h.parts["weeks"].sum()
+    assert float((weights * h.parts["chance"]).sum()) == pytest.approx(h.cards[rc.NORMAL].log_loss)
+
+
+@pytest.mark.parametrize("rival", [rc.NORMAL, rc.FROZEN])
+@pytest.mark.parametrize("part", [0, 1])
+def test_losing_one_part_to_one_rival_is_a_miss(rival: str, part: int) -> None:
+    h, *_ = _scored()
+    assert rc.holdout_gate(h)[2].met
+    values = h.parts[rival].to_list()
+    values[part] = h.parts["chance"].to_list()[part]  # as good is not better
+    parts = h.parts.assign(**{rival: values})
+    assert [c.met for c in rc.holdout_gate(replace(h, parts=parts))] == [True, True, False, True]
+    assert not rc.holdout_gate(replace(h, parts=h.parts.iloc[:1]))[2].met
 
 
 def test_weeks_without_a_chance_are_left_out_and_counted() -> None:
@@ -94,13 +130,13 @@ def test_weeks_without_a_chance_are_left_out_and_counted() -> None:
 @pytest.mark.parametrize(
     ("rival", "change", "met"),
     [
-        (rc.NORMAL, {"dm_p_vs_base": 0.10}, [False, True, True]),
-        (rc.FROZEN, {"dm_p_vs_base": 0.10}, [True, False, True]),
-        (rc.NORMAL, {"dm_p_vs_base": 0.0999}, [True, True, True]),
-        (rc.FROZEN, {"dm_p_vs_base": float("nan")}, [True, False, True]),
-        (rc.NORMAL, {"calib_slope": 0.49}, [True, True, False]),
-        (rc.NORMAL, {"calib_slope": float("nan")}, [True, True, False]),
-        (rc.NORMAL, {"log_loss": 9.0}, [False, True, True]),
+        (rc.NORMAL, {"dm_p_vs_base": 0.10}, [False, True, True, True]),
+        (rc.FROZEN, {"dm_p_vs_base": 0.10}, [True, False, True, True]),
+        (rc.NORMAL, {"dm_p_vs_base": 0.0999}, [True, True, True, True]),
+        (rc.FROZEN, {"dm_p_vs_base": float("nan")}, [True, False, True, True]),
+        (rc.NORMAL, {"calib_slope": 0.49}, [True, True, True, False]),
+        (rc.NORMAL, {"calib_slope": float("nan")}, [True, True, True, False]),
+        (rc.NORMAL, {"log_loss": 9.0}, [False, True, True, True]),
     ],
 )
 def test_each_condition_decides(rival: str, change: dict[str, float], met: list[bool]) -> None:
@@ -156,3 +192,28 @@ def test_the_ranking_is_tested_on_the_windows_month_ends_by_the_gates_rules(
 def test_a_ranking_without_skill_is_reported_as_a_miss(monkeypatch: pytest.MonkeyPatch) -> None:
     s = _sectors(monkeypatch, np.full(_moving().shape, 0.01), DRY_RUN)
     assert "**NOT passed.**" in hr.sector_ranking_report(s, WHEN, "snap", "cmd")
+
+
+@pytest.mark.parametrize("component", ["recession_curve", "sector_ranking"])
+def test_the_command_runs_each_on_the_chosen_store_and_window(
+    component: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "scratch.duckdb"
+    connect(store).close()
+    seen = []
+
+    def compute(con: duckdb.DuckDBPyConnection, *rest: object) -> str:
+        where = con.execute("SELECT path FROM duckdb_databases() WHERE path IS NOT NULL").fetchone()
+        seen.append((where, rest))
+        return "computed"
+
+    monkeypatch.setattr(hr, component, compute)
+    monkeypatch.setattr(hr, f"{component}_report", lambda x, *_: f"report of {x}")
+    text = cli._holdout_component(component, LATER, 1, "cmd", scratch=store)
+    assert text == "report of computed"
+    ((where, rest),) = seen
+    assert where == (str(store),)
+    assert LATER in rest
+    if component == "recession_curve":
+        assert isinstance(rest[0], IndicatorSpec)
+        assert rest[0].id == "curve_10y3m"

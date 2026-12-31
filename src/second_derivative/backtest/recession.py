@@ -127,7 +127,9 @@ class Holdout:
     frozen_rate: float
     learned: int  # weeks the fit in force learned from
     missing: int  # scored weeks without a chance, left out
-    decades: pd.DataFrame  # per decade: weeks, starts, log loss of the chance and both rivals
+    # Per part and per decade: weeks, starts, log loss of the chance and of both rivals.
+    parts: pd.DataFrame  # the first two thirds of the window's years and the rest
+    decades: pd.DataFrame
 
 
 def holdout(
@@ -157,22 +159,34 @@ def holdout(
         )
         for k, r in rivals.items()
     }
-    rows = []
-    for decade in sorted({d // 10 * 10 for d in weeks[ok].year}):
-        s = weeks[ok].year // 10 * 10 == decade
-        part = ok & (weeks.year // 10 * 10 == decade)
-        rows.append({
-            "decade": f"{decade}s", "weeks": int(s.sum()),
-            "starts": event_count(y_all.to_numpy(dtype="float64"), part),
-            "chance": log_loss(y[s], p[s]), **{k: log_loss(y[s], r[s])
-                                                  for k, r in rivals.items()},
-        })  # fmt: skip
+
+    def losses(names: pd.Series) -> pd.DataFrame:
+        """Return weeks, starts and every log loss per name (one name per week of the grid)."""
+        rows = []
+        for name in names[ok].unique():
+            part = ok & (names == name).to_numpy()
+            s = part[ok]
+            rows.append({
+                "years": name, "weeks": int(s.sum()),
+                "starts": event_count(y_all.to_numpy(dtype="float64"), part),
+                "chance": log_loss(y[s], p[s]), **{k: log_loss(y[s], r[s])
+                                                   for k, r in rivals.items()},
+            })  # fmt: skip
+        return pd.DataFrame(rows)
+
+    last = window.grid_end.year
+    cut = first + round(2 * (last - first + 1) / 3)  # the gate's 20 of 30 years
+    parts = np.where(weeks.year < cut, f"{first}-{cut - 1}", f"{cut}-{last}")
+    decades = [f"{d}s" for d in weeks.year // 10 * 10]
     return Holdout(window, cards, {k: log_loss(y, r) for k, r in rivals.items()}, frozen,
-                   int(train.sum()), int(asked.sum() - ok.sum()), pd.DataFrame(rows))  # fmt: skip
+                   int(train.sum()), int(asked.sum() - ok.sum()),
+                   losses(pd.Series(parts, index=weeks)),
+                   losses(pd.Series(decades, index=weeks)))  # fmt: skip
 
 
 def holdout_gate(h: Holdout) -> list[Check]:
-    """Return the conditions of the holdout: better than each rival, and calibrated."""
+    """Return the conditions of the holdout: better than each rival, in each part too, and
+    calibrated."""
     checks = [
         Check(
             f"Better than the {k} (one-sided p < {MAX_P:.2f})",
@@ -181,7 +195,14 @@ def holdout_gate(h: Holdout) -> list[Check]:
         )
         for k, c in h.cards.items()
     ]
-    slope = h.cards[NORMAL].calib_slope
+    slope, t = h.cards[NORMAL].calib_slope, h.parts
+    rival = t[[NORMAL, FROZEN]].min(axis=1)  # the better one in each part
+    checks.append(Check(
+        "Better than both in each part",
+        "; ".join(f"{n}: {a:.3f} against {b:.3f}"
+                  for n, a, b in zip(t["years"], t["chance"], rival, strict=True)),
+        len(t) == 2 and bool((t["chance"] < rival).all()),
+    ))  # fmt: skip
     return [*checks, Check(f"Calibration slope between {SLOPE[0]} and {SLOPE[1]}",
                            p_num(slope), SLOPE[0] <= slope <= SLOPE[1])]  # fmt: skip
 
