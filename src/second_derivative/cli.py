@@ -34,7 +34,7 @@ READINESS_REPORT = Path("reports/data_readiness.md")
 # Holdout components `sd holdout-run` can run so far (phase 4 build order, spec/decisions.md).
 HOLDOUT_BUILT = (
     "market_scores", "volatility", "portfolio", "analogs", "scorecards", "sectors",
-    "heldout_markets",
+    "heldout_markets", "recession_curve", "sector_ranking",
 )  # fmt: skip
 VOLATILITY_DATA = Path("config/volatility_data.yaml")
 EVENTS_REPORT = Path("reports/events_v0.md")
@@ -2809,6 +2809,20 @@ def _holdout_component(
                                                          command)  # fmt: skip
     if component == "heldout_markets":
         return _heldout_markets(window, workers, command, dry_run, snap, scratch is not None)
+    if component == "recession_curve":
+        con = connect(db)
+        try:
+            h = hr.recession_curve(con, load_indicators()["curve_10y3m"], window, boot)
+        finally:
+            con.close()
+        return hr.recession_curve_report(h, datetime.now(NEW_YORK), snap, command)
+    if component == "sector_ranking":
+        con = connect(db)
+        try:
+            ranked = hr.sector_ranking(con, window)
+        finally:
+            con.close()
+        return hr.sector_ranking_report(ranked, datetime.now(NEW_YORK), snap, command)
     raise ValueError(f"holdout component {component!r} is not built")
 
 

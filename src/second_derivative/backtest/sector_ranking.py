@@ -136,14 +136,16 @@ def standing(
     return Standing(_order(vol, dd), vol, dd, pd.Series(days[rows], index=index))
 
 
-def panel(levels: pd.DataFrame, market: pd.Series, lag_days: int) -> Panel:
-    """Return the inputs known `lag_days` calendar days before each month-end from 1970 and the
-    outcome over the next 252 trading days. Only month-ends whose 252 days are in the data."""
+def panel(
+    levels: pd.DataFrame, market: pd.Series, lag_days: int, first_year: int = DECADES[0]
+) -> Panel:
+    """Return the inputs known `lag_days` calendar days before each month-end from `first_year` and
+    the outcome over the next 252 trading days. Only month-ends whose 252 days are in the data."""
     returns, rel = _daily(levels, market)
     days = pd.DatetimeIndex(levels.index)
     usual = pd.DataFrame(returns).rolling(DAYS).std().expanding().mean().to_numpy()
     last = np.flatnonzero(np.r_[days.month[1:] != days.month[:-1], False])
-    rows = last[(days.year[last] >= DECADES[0]) & (last + DAYS < len(days))]
+    rows = last[(days.year[last] >= first_year) & (last + DAYS < len(days))]
     out: dict[str, list[np.ndarray]] = {k: [] for k in ("vol", "dd", "fixed", "fall")}
     for i in rows:
         e = _known_row(days, days[i], lag_days)
@@ -196,7 +198,8 @@ def score(order: pd.DataFrame, outcome: pd.DataFrame) -> Result:
     monthly = pd.Series(ic, index=order.index)
     mean, p = mean_test(monthly.to_numpy())
     year = pd.DatetimeIndex(order.index).year
-    decades = {d: float(monthly[(year >= d) & (year < d + 10)].mean()) for d in DECADES}
+    decades = {int(d): float(monthly[year // 10 * 10 == d].mean())
+               for d in sorted(set(year // 10 * 10))}  # fmt: skip
     return Result(monthly, mean, p, decades, float(np.mean(top)), float(np.mean(bottom)))
 
 

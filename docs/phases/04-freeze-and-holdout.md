@@ -39,9 +39,11 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    | `scorecards` | #137 | 147 min, 14 workers | full cards for the 3 hurdle passers and positive controls, the rest descriptive and capped by training; K from one frozen Firth fit from 1970 |
    | `sectors` | #139, #140 | 18 h 49 min, 14 workers | almost all leave-one-episode-out on the 9 full cards; positive controls 5 of 5 graded, negatives 2.9% p<0.05 |
    | `heldout_markets` | #142 | 14 min | whole history; FRED fetched inside the guard into an in-memory store, 101-day lag floor |
+   | `recession_curve` | 2026-12-30 | 4 s | the chance the app shows, 1975 fit; rehearsed on made-up values |
+   | `sector_ranking` | 2026-12-30 | 5 s | the order the app shows; rehearsed on made-up values |
 
    `backtest/window.py` (PR #129) is neutral: reports reproduce. Outcome tables are not opened
-   (owner, 2026-12-20). **Left:** the full dry run of all 7 together, ~22 h, in a slot clear of
+   (owner, 2026-12-20). **Left:** the full dry run of all 9 together, ~22 h, in a slot clear of
    18:30 weekdays and Saturday 10:00. Check: every component runs end to end; time per
    component recorded.
 3. **Freeze (owner approves the tag):** caches rebuilt on `main` (`sector_scores` and
@@ -67,6 +69,8 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 
 ## Open questions
 For the owner, before the tag:
+- Recession Risk, if it misses in the holdout: should the page stop giving a chance and show only the
+  curve and its history (proposed 2026-12-30)?
 - `global_equity_breadth`, `state_diffusion` and `state_labor_stress` are "not tested" (pre-2000
   panel revisions force the live path, which does not read panels; none is in a score): fix
   before the freeze, or freeze them as not tested?

@@ -6,7 +6,7 @@ unchanged. Design, gate and what was known beforehand: spec/decisions.md 2026-12
 the chance the web app shows, for every week to today; it scores nothing."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import duckdb
@@ -15,12 +15,15 @@ import pandas as pd
 
 from second_derivative.backtest import baselines as bl
 from second_derivative.backtest.labels import add_months
+from second_derivative.backtest.window import Window
 from second_derivative.errors import DataError
 from second_derivative.indicators.compute import weekly_values
 from second_derivative.indicators.schema import IndicatorSpec
 from second_derivative.provenance import library_versions
 from second_derivative.scores.trend import trend_table
 from second_derivative.validation.mapping import fit_logit
+from second_derivative.validation.metrics import log_loss
+from second_derivative.validation.pooled_study import event_count
 
 CURVE = "curve_10y3m"
 MODEL = "yield_curve"
@@ -31,6 +34,7 @@ WHOLE, *PARTS = bl.SAMPLES
 # NBER dates a recession up to 21 months late, so a week teaches the shown chance only then.
 WAIT_MONTHS = bl.HORIZON_MONTHS + bl.NBER_DATING_LAG_MONTHS
 LAST_FIT = 2000  # nothing is trained on later years (CLAUDE.md §2 rule 3)
+NORMAL, FROZEN = "normal level", "frozen average"  # the holdout's two rivals
 
 
 @dataclass(frozen=True)
@@ -51,20 +55,28 @@ def run(con: duckdb.DuckDBPyConnection, specs: Mapping[str, IndicatorSpec]) -> b
                         baselines=chosen, targets=("recession_risk",))  # fmt: skip
 
 
-def shown(curve: pd.Series, label: pd.Series, normal: pd.Series) -> pd.DataFrame:
+def learned_from(curve: pd.Series, label: pd.Series, year: int) -> np.ndarray:
+    """Return which weeks the fit of January `year` learns from: settled by then
+    (`WAIT_MONTHS`), with a curve and a label."""
+    settled = pd.DatetimeIndex(add_months(pd.DatetimeIndex(curve.index), WAIT_MONTHS))
+    known = curve.notna().to_numpy() & label.reindex(curve.index).notna().to_numpy()
+    return np.asarray(known & (settled < pd.Timestamp(year, 1, 1)))
+
+
+def shown(
+    curve: pd.Series, label: pd.Series, normal: pd.Series, last_fit: int = LAST_FIT
+) -> pd.DataFrame:
     """Return, per week, the chance (%) that a recession starts within 12 months with its trend,
     `normal_level` (how often one followed, %) and the curve itself. Refitted each January from
-    1970 on the weeks settled by then (`WAIT_MONTHS`); the fit of January 2000 stays in force."""
+    1970 on the weeks settled by then; the fit of January `last_fit` stays in force."""
     weeks = pd.DatetimeIndex(curve.index)
     model = next(b for b in bl.BASELINES if b.id == MODEL)
     x = bl.model_input(model, curve, len(weeks))
     y = label.reindex(weeks).to_numpy(dtype="float64")
-    settled = pd.DatetimeIndex(add_months(weeks, WAIT_MONTHS))
-    usable = ~np.isnan(x) & ~np.isnan(y)
     chance = np.full(len(weeks), np.nan)
-    for year in range(bl.FIRST_TEST_YEAR, LAST_FIT + 1):
-        train = usable & (settled < pd.Timestamp(year, 1, 1))
-        use = (weeks.year >= year if year == LAST_FIT else weeks.year == year) & ~np.isnan(x)
+    for year in range(bl.FIRST_TEST_YEAR, last_fit + 1):
+        train = learned_from(curve, label, year)
+        use = (weeks.year >= year if year == last_fit else weeks.year == year) & ~np.isnan(x)
         chance[use] = 100.0 * fit_logit(x[train], y[train]).predict(x[use])
     table = trend_table(pd.Series(chance, index=weeks), ())
     return table.assign(normal_level=normal.reindex(weeks), curve=curve)
@@ -103,6 +115,79 @@ def gate(study: bl.Study, model: str = MODEL) -> list[Check]:
             SLOPE[0] <= whole.calib_slope <= SLOPE[1],
         ),
     ]
+
+
+@dataclass(frozen=True)
+class Holdout:
+    """The shown chance on one window's scored weeks, against its two rivals."""
+
+    window: Window
+    cards: dict[str, bl.Card]  # rival -> the chance's card with that rival as the base
+    rival_loss: dict[str, float]
+    frozen_rate: float
+    learned: int  # weeks the fit in force learned from
+    missing: int  # scored weeks without a chance, left out
+    decades: pd.DataFrame  # per decade: weeks, starts, log loss of the chance and both rivals
+
+
+def holdout(
+    curve: pd.Series, label: pd.Series, normal: pd.Series, window: Window,
+    rng: np.random.Generator, boot_reps: int = bl.BOOT_REPS,
+) -> Holdout:  # fmt: skip
+    """Score `shown` on `window` with the fit of its first scored year in force (design:
+    spec/decisions.md 2026-12-30)."""
+    first = window.first_test_year
+    y_all = label.reindex(curve.index)
+    train = learned_from(curve, y_all, first)
+    frozen = float(y_all.to_numpy(dtype="float64")[train].mean())
+    chance = shown(curve, y_all, normal, first)["level"] / 100.0
+    weeks = pd.DatetimeIndex(curve.index)
+    asked = np.asarray((weeks.year >= first) & y_all.notna())
+    ok = asked & chance.notna().to_numpy()
+    y, p = y_all[ok].to_numpy(dtype="float64"), chance[ok].to_numpy(dtype="float64")
+    rivals = {NORMAL: normal.reindex(weeks)[ok].to_numpy(dtype="float64") / 100.0,
+              FROZEN: np.full(int(ok.sum()), frozen)}  # fmt: skip
+    if not all(np.isfinite(r).all() for r in rivals.values()):
+        raise DataError("a scored week has no normal level")
+    sample = next(iter(window.samples))
+    cards = {
+        k: replace(
+            bl.score_card(MODEL, "recession_risk", sample, y, p, r, None, None, "", rng, boot_reps),
+            spells=event_count(y_all.to_numpy(dtype="float64"), ok),
+        )
+        for k, r in rivals.items()
+    }
+    rows = []
+    for decade in sorted({d // 10 * 10 for d in weeks[ok].year}):
+        s = weeks[ok].year // 10 * 10 == decade
+        part = ok & (weeks.year // 10 * 10 == decade)
+        rows.append({
+            "decade": f"{decade}s", "weeks": int(s.sum()),
+            "starts": event_count(y_all.to_numpy(dtype="float64"), part),
+            "chance": log_loss(y[s], p[s]), **{k: log_loss(y[s], r[s])
+                                                  for k, r in rivals.items()},
+        })  # fmt: skip
+    return Holdout(window, cards, {k: log_loss(y, r) for k, r in rivals.items()}, frozen,
+                   int(train.sum()), int(asked.sum() - ok.sum()), pd.DataFrame(rows))  # fmt: skip
+
+
+def holdout_gate(h: Holdout) -> list[Check]:
+    """Return the conditions of the holdout: better than each rival, and calibrated."""
+    checks = [
+        Check(
+            f"Better than the {k} (one-sided p < {MAX_P:.2f})",
+            f"log loss {c.log_loss:.3f} against {h.rival_loss[k]:.3f}, p {p_text(c.dm_p_vs_base)}",
+            c.log_loss < h.rival_loss[k] and c.dm_p_vs_base < MAX_P,
+        )
+        for k, c in h.cards.items()
+    ]
+    slope = h.cards[NORMAL].calib_slope
+    return [*checks, Check(f"Calibration slope between {SLOPE[0]} and {SLOPE[1]}",
+                           p_num(slope), SLOPE[0] <= slope <= SLOPE[1])]  # fmt: skip
+
+
+def p_num(v: float) -> str:
+    return "n/a" if np.isnan(v) else f"{v:.2f}"
 
 
 def p_text(v: float) -> str:

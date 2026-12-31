@@ -64,11 +64,10 @@ run. One PR per repair. **Next, in order:**
    from the curve** passes, `curve_10y3m` earned its C, and its page is built; **sector risk ranking** passes
    (0.28 against 0.16 for a fixed list); **horizon ladder** fails, so Correction Risk is the "Conditions index" on the pages, with how
    often falls followed beside it, and Bear Risk has no row. Both pages are built; the sector prices are about 80 days old.
-   **Start here: add Recession Risk from the curve and the sector ranking to the holdout components,** then regenerate the
-   reports that predate the repairs (gates, `scores_v1.md`, graveyard).
-   **Freeze stays on hold:** no ~22 h dry run before the regrade.
+   Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. **Start here: regenerate the reports
+   that predate the repairs** (gates, `scores_v1.md`, graveyard, regime, analogs).
 **Then, if the freeze goes ahead:**
-6. The full dry run (all 7 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
+6. The full dry run (all 9 components, ~22 h), in a slot clear of 18:30 weekdays and Saturday
    10:00. After it, the freeze steps of the phase file.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
