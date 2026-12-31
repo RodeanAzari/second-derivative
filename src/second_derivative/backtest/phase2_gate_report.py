@@ -133,8 +133,8 @@ def build_report(
         "## Limits",
         "",
         "- Percentile display meets the score part of this gate, but it claims no probability: "
-        "no score beat its baselines before 2000 (`reports/phase1_gate.md`, "
-        "`reports/scores_v1.md`), and only two indicators earned a grade "
+        "no composite score beat its baselines before 2000 (`reports/phase1_gate.md`, "
+        "`reports/scores_v1.md`), and few indicators earned a grade "
         "(`reports/graveyard_v1.md`).",
         "- Green runs show the data arrive and are fresh; they do not check the values.",
     ]

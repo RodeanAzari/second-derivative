@@ -313,10 +313,10 @@ def build_report(
         "",
         "- Grades come from the same 1970-1999 data the walk-forward scores, so a pass would "
         "be in-sample selection; the frozen test (phase 4) is the real check.",
-        "- Spells are few: Recession Risk has 4 recessions in 1970-1999, Bottoming and Rebound "
-        "a handful of episodes, so Diebold-Mariano p-values rest on little.",
-        "- Every member of Recession Risk is grade U; its composite combines them with prior "
-        "weights, so its record here does not make any of them proven.",
+        "- Spells are few: a handful of recessions and episodes per score (the tables count them), "
+        "so Diebold-Mariano p-values rest on little.",
+        "- C is the highest grade before the holdout, so no member is proven; a composite combines "
+        "them with prior weights, and its record here does not make any of them proven.",
         "",
     ]
     return "\n".join(lines)
