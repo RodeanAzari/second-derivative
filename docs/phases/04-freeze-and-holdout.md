@@ -45,12 +45,17 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    `backtest/window.py` (PR #129) is neutral: reports reproduce. Outcome tables are not opened
    (owner, 2026-12-20). **Done 2026-12-31:** all 9 on one commit (`e01c3c0`), 13 workers, 3 h 10 min in
    all, no fault. The opening should take about as long.
-3. **Freeze (owner approves the tag):** caches rebuilt and all reports regenerated
+3. **Freeze (owner approves the tag): done 2027-01-02.** caches rebuilt and all reports regenerated
    (done 2027-01-01, no verdict changed), `sd freeze-check` passes on `main`, then
    `git tag frozen-v1`; hash and data snapshot in `reports/frozen_v1.md`. Check: tag pushed;
    never moved (§15.4).
-4. **Open the holdout once (owner approves), at a weekend or after the evening ingestion:** `sd holdout-run` through the guard, all
-   components. Check: `reports/holdout_v1.md` and per-component tables committed;
+4. **Open the holdout once (owner approves), at a weekend or after the evening ingestion: done 2027-01-02, `scorecards` lost.** `sd holdout-run` through the guard, all
+   components. Run it from the main checkout while `main` is the tag's commit, as the dry run was: it has the FRED key and the
+   caches (volatility needs the score cache), and a copied data folder was never tried. It holds the store for ~3 h. The guard
+   logs each component **before** computing, so a crash spends that component; those not reached stay unopened and need
+   `--component`. Output to a file, not a pipe. Commit `reports/holdout_log.md` at once: the guard knows only that file. The
+   live FRED download was tried on the discovery markets on 2027-01-02 (33 series, 18 s). `reports/holdout_v1.md` is written by
+   hand from `reports/holdout/*.md`. Check: `reports/holdout_v1.md` and per-component tables committed;
    `reports/holdout_log.md` shows one opening; failures reported as they are.
 5. **Robustness:** the full-history walk-forward (refit each January on all earlier data, §10
    protocol 5) beside the holdout result. Check: reported beside, never blended.
@@ -61,13 +66,13 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 
 ## Done when
 - [x] The full dry run ended with every component complete and its time recorded (2026-12-31).
-- [ ] `sd freeze-check` passes on the commit tagged `frozen-v1`.
-- [ ] `reports/holdout_log.md` shows exactly one opening per component.
-- [ ] `reports/holdout_v1.md` is committed, including what failed.
+- [x] `sd freeze-check` passes on the commit tagged `frozen-v1` (`9c328f0`, 2027-01-01).
+- [x] `reports/holdout_log.md` shows exactly one opening per component.
+- [x] `reports/holdout_v1.md` is committed, including what failed.
 - [ ] The owner's choice after the review is recorded in `spec/decisions.md`.
 
 ## Open questions
-None before the tag; the tag and the opening each still need the owner's yes. Settled by the owner on
+Whether `scorecards`, lost without a result, is run again as `frozen-v2` (a "second look"). Settled by the owner on
 2026-12-31 (`spec/decisions.md`): three panels revised before 2000 (`global_equity_breadth`,
 `state_diffusion`, `state_labor_stress`) stay "not tested"; three old `m7` reports are exempt from the
 freeze check; the volatility letter needs both benchmarks beaten for an A or B; trigger tags are
