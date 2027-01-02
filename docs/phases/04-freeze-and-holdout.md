@@ -45,7 +45,7 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    `backtest/window.py` (PR #129) is neutral: reports reproduce. Outcome tables are not opened
    (owner, 2026-12-20). **Done 2026-12-31:** all 9 on one commit (`e01c3c0`), 13 workers, 3 h 10 min in
    all, no fault. The opening should take about as long.
-3. **Freeze (owner approves the tag):** caches rebuilt and all reports regenerated
+3. **Freeze (owner approves the tag): done 2027-01-02.** caches rebuilt and all reports regenerated
    (done 2027-01-01, no verdict changed), `sd freeze-check` passes on `main`, then
    `git tag frozen-v1`; hash and data snapshot in `reports/frozen_v1.md`. Check: tag pushed;
    never moved (§15.4).
@@ -61,13 +61,13 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 
 ## Done when
 - [x] The full dry run ended with every component complete and its time recorded (2026-12-31).
-- [ ] `sd freeze-check` passes on the commit tagged `frozen-v1`.
+- [x] `sd freeze-check` passes on the commit tagged `frozen-v1` (`9c328f0`, 2027-01-01).
 - [ ] `reports/holdout_log.md` shows exactly one opening per component.
 - [ ] `reports/holdout_v1.md` is committed, including what failed.
 - [ ] The owner's choice after the review is recorded in `spec/decisions.md`.
 
 ## Open questions
-None before the tag; the tag and the opening each still need the owner's yes. Settled by the owner on
+None; the opening still needs the owner's yes. Settled by the owner on
 2026-12-31 (`spec/decisions.md`): three panels revised before 2000 (`global_equity_breadth`,
 `state_diffusion`, `state_labor_stress`) stay "not tested"; three old `m7` reports are exempt from the
 freeze check; the volatility letter needs both benchmarks beaten for an A or B; trigger tags are
