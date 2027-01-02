@@ -49,7 +49,7 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    (done 2027-01-01, no verdict changed), `sd freeze-check` passes on `main`, then
    `git tag frozen-v1`; hash and data snapshot in `reports/frozen_v1.md`. Check: tag pushed;
    never moved (§15.4).
-4. **Open the holdout once (owner approves), at a weekend or after the evening ingestion:** `sd holdout-run` through the guard, all
+4. **Open the holdout once (owner approves), at a weekend or after the evening ingestion: done 2027-01-02, `scorecards` lost.** `sd holdout-run` through the guard, all
    components. Run it from the main checkout while `main` is the tag's commit, as the dry run was: it has the FRED key and the
    caches (volatility needs the score cache), and a copied data folder was never tried. It holds the store for ~3 h. The guard
    logs each component **before** computing, so a crash spends that component; those not reached stay unopened and need
@@ -67,12 +67,12 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 ## Done when
 - [x] The full dry run ended with every component complete and its time recorded (2026-12-31).
 - [x] `sd freeze-check` passes on the commit tagged `frozen-v1` (`9c328f0`, 2027-01-01).
-- [ ] `reports/holdout_log.md` shows exactly one opening per component.
-- [ ] `reports/holdout_v1.md` is committed, including what failed.
+- [x] `reports/holdout_log.md` shows exactly one opening per component.
+- [x] `reports/holdout_v1.md` is committed, including what failed.
 - [ ] The owner's choice after the review is recorded in `spec/decisions.md`.
 
 ## Open questions
-None; the opening still needs the owner's yes. Settled by the owner on
+Whether `scorecards`, lost without a result, is run again as `frozen-v2` (a "second look"). Settled by the owner on
 2026-12-31 (`spec/decisions.md`): three panels revised before 2000 (`global_equity_breadth`,
 `state_diffusion`, `state_labor_stress`) stay "not tested"; three old `m7` reports are exempt from the
 freeze check; the volatility letter needs both benchmarks beaten for an A or B; trigger tags are

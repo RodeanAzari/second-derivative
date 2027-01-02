@@ -4,14 +4,15 @@ Rewritten after each completed step, never appended to. Decisions go in `spec/de
 in CLAUDE.md, phase detail in `docs/phases/`.
 
 ## Current phase
-**Phase 4 (freeze and holdout), step 4 of 7** (`docs/phases/04-freeze-and-holdout.md`): the full dry run is done (2026-12-31,
-3 h 10 min, no fault) and the owner's last four questions are settled. All reports were run again on one version of the code (2027-01-01): no verdict or grade changed. **Tagged `frozen-v1`** (`9c328f0`, 2027-01-02, `reports/frozen_v1.md`). Next: the owner's yes to the opening.
+**Phase 4 (freeze and holdout), step 5 of 7** (`docs/phases/04-freeze-and-holdout.md`): the full dry run is done (2026-12-31,
+3 h 10 min, no fault) and the owner's last four questions are settled. All reports were run again on one version of the code (2027-01-01): no verdict or grade changed. **Tagged `frozen-v1`** (`9c328f0`, 2027-01-02, `reports/frozen_v1.md`). **The holdout was opened on 2027-01-02** (`reports/holdout_v1.md`): Correction and Bear Risk, sector ranking and portfolio pass; Recession Risk, analogs, volatility and sector scores do not; `scorecards` was lost without a result. Next: item 6.
 **Web app, brought forward from phase 5** (owner, 2026-12-25): local, for the owner alone. In progress.
 **Phase 3c-ii** (`docs/phases/03c-ii-personal-portfolio.md`) is open in parallel: only the owner's
 margin reads and the gate report are left.
 
 ## Active constraints
-- The one holdout opening needs the owner's own yes (the tag had its own). No test runs on holdout data before that. The owner chose to see all scores' full
+- The holdout is open and spent for `frozen-v1`. Nothing is tuned on what it showed: a change to scores or tests is `frozen-v2`, a
+  "second look". The owner chose to see all scores' full
   history in the web app first, so the opening is a "second look" (`spec/decisions.md`
   2026-12-25, on `feat/web-ui`): the app computes no test after 1999, and nothing seen in it changes the system.
 - Market scores are shown as percentiles: none beats its baselines before 2000. Recession Risk alone is a chance, from the curve,
@@ -63,7 +64,8 @@ run. One PR per repair. **Next, in order:**
    Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. The older
    reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: item 6.**
 **Then, if the freeze goes ahead:**
-6. Ask for the opening; then `sd holdout-run` from a clean worktree at `frozen-v1` (~3 h, clear of the jobs).
+6. Take the chance off the Recession Risk page (decided 2026-12-30); the sector page's note becomes "tested once on 2000 onward". Then the
+   owner's choice on `scorecards` as `frozen-v2`, and step 5, the full-history walk-forward.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
    (2026-12-17: 30-day forecast 15.8% against VIX 23.8; the 1990s fit sits low).
@@ -73,7 +75,7 @@ run. One PR per repair. **Next, in order:**
 ## Waiting on the owner
 - **3c-ii:** about 5 evening margin reads over 2-3 weeks; one live `sd positions fetch` (Flex
   token); whether any ETF held is leveraged or inverse. How-to in the phase file.
-- **Phase 4:** the yes for the opening.
+- **Phase 4:** whether `scorecards` is run again as `frozen-v2`; later, the choice of step 6.
 - **Price quotes** for sector volume and option data (CRSP, Cboe DataShop): drafts given to the
   owner; nothing sent by Claude.
 - **Upcoming catalysts** (§19.14, phase 5): earnings-date source open; needs sector membership
