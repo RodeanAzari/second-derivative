@@ -1,11 +1,11 @@
-# Progress — updated 2026-12-31
+# Progress — updated 2027-01-01
 
 Rewritten after each completed step, never appended to. Decisions go in `spec/decisions.md`, traps
 in CLAUDE.md, phase detail in `docs/phases/`.
 
 ## Current phase
 **Phase 4 (freeze and holdout), step 3 of 7** (`docs/phases/04-freeze-and-holdout.md`): the full dry run is done (2026-12-31,
-3 h 10 min, no fault) and the owner's last four questions are settled. Next: all reports run again on one commit, then the tag.
+3 h 10 min, no fault) and the owner's last four questions are settled. All reports were run again on one version of the code (2027-01-01): no verdict or grade changed. Next: the owner's yes to the tag.
 **Web app, brought forward from phase 5** (owner, 2026-12-25): local, for the owner alone. In progress.
 **Phase 3c-ii** (`docs/phases/03c-ii-personal-portfolio.md`) is open in parallel: only the owner's
 margin reads and the gate report are left.
@@ -25,20 +25,17 @@ margin reads and the gate report are left.
 - Volatility outlook: private, labelled as option prices without their premium; 93-day range
   withheld.
 - Any change under `src/` or `config/` makes every report stale for `sd freeze-check`.
-- Caches `sector_scores` and `analog_gate` are stale again (a report's wording changed): rebuilt at the freeze, not used by the
-  scheduled jobs.
 - Holdings never enter the conversation: the owner runs `sd positions ...` in their own terminal.
 
 ## Verified state
 - `main` holds test repairs 1 to 5, the month-average lag fix and the fix for revised industry data.
-  `sd sector-scorecards` has not been run in full with its paths: the regrade is the first time.
 - The full suite takes 5 to 9 min instead of ~17 when split by test id over 10-14 processes, one thread and one
   `--basetemp` each: `data/checkpoints/repair2-holdout/pt.py N`. Other projects share the cores.
 - `scripts/check.sh` takes ~3 min, over 5 while AlgoVerify runs its tests: then the Stop hook times out.
 - Holdout: repair 2 (PR #165) and the rehearsal (PR #169) are merged; every component ended `ok` on made-up values, the two of 2026-12-30 included.
-- Scorecards, read-outs and the market score cache are current (2026-12-30). All gate and score reports were run again on 2026-12-31;
-  report wording changed since, so `sd freeze-check` calls them stale. They are made again right before the tag anyway.
-- The evening jobs of 2026-12-29 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
+- All 25 live reports and all caches match the code (`f53d452`): `sd freeze-check` has nothing left but its own run of the tests.
+  A change under `src/` or `config/` costs the whole refresh again (~21 h of machine time; scripts in `data/checkpoints/freeze/`).
+- The evening jobs of 2027-01-01 ran and the web pages are current. **Ingestion is red, daily too since 2026-12-28:** the
   Labor Department refuses the state claims file (HTTP 403, `dol:ar539`), used only by `state_claims_dispersion`.
 - The live volatility log has no reading for 2026-12-23 and 24 (stale score cache then): a late reading is not a live one.
 
@@ -56,7 +53,7 @@ run. One PR per repair. **Next, in order:**
    a recession, and such a grade gives no weight in Recession Risk. Sector scores use a one-day lag with no live source: settle
    that before any is shown.
 4. **Power study: done.** One Benjamini-Hochberg family over all market and sector tests (owner, 2026-12-28) meets every target:
-   5 to 7% false finds, 9 to 10% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
+   5 to 6% false finds, up to 9.8% in the least favourable reading (`reports/m7_v3.md`). The rule is in the scorecards
    (`backtest/family.py`), and the international pooled test, which was too lenient, is repaired. Few useful indicators are found
    (10 to 17%): expect few grades.
    **The regrade is done** (2026-12-30); score members and the web evidence pages follow it.
@@ -67,7 +64,7 @@ run. One PR per repair. **Next, in order:**
    Both are holdout components (`recession_curve`, `sector_ranking`), dry-run and rehearsed. The older
    reports were run again on 2026-12-31: no verdict changed (`spec/decisions.md`). **Start here: item 6.**
 **Then, if the freeze goes ahead:**
-6. Run every report again on one commit (~22 h; owner's yes of 2026-12-31), then `sd freeze-check`, then ask for the tag.
+6. Ask for the tag; then `reports/frozen_v1.md`; then ask for the opening.
 7. Show the owner what has not been shown yet: the phase-2 gate report, the graveyard and the
    operations step; the 3c-i equity-tail weakness (below); the first live volatility read
    (2026-12-17: 30-day forecast 15.8% against VIX 23.8; the 1990s fit sits low).

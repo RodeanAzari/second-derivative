@@ -45,8 +45,8 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    `backtest/window.py` (PR #129) is neutral: reports reproduce. Outcome tables are not opened
    (owner, 2026-12-20). **Done 2026-12-31:** all 9 on one commit (`e01c3c0`), 13 workers, 3 h 10 min in
    all, no fault. The opening should take about as long.
-3. **Freeze (owner approves the tag):** caches rebuilt on `main` (`sector_scores` and
-   `analog_gate` are stale), all reports regenerated, `sd freeze-check` passes, then
+3. **Freeze (owner approves the tag):** caches rebuilt and all reports regenerated
+   (done 2027-01-01, no verdict changed), `sd freeze-check` passes on `main`, then
    `git tag frozen-v1`; hash and data snapshot in `reports/frozen_v1.md`. Check: tag pushed;
    never moved (§15.4).
 4. **Open the holdout once (owner approves), at a weekend or after the evening ingestion:** `sd holdout-run` through the guard, all
