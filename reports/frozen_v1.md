@@ -26,7 +26,10 @@ so the result is labelled a "second look" (`spec/decisions.md` 2026-12-25).
 - Ten market indicators have a C, none higher; no sector indicator has a grade.
 - Analogs have shown no forecast skill.
 - The portfolio engine slightly understates equity tails (`reports/phase3c_gate.md`).
-- The 93-day volatility range misses about half of its windows and is withheld (`reports/volatility_gate.md`).
+- Volatility grades are C, U and U: the published forecast does not beat `vol_garch` at 30 days, nor either benchmark at 93,
+  and the 93-day range misses about half of its windows and is withheld (`reports/volatility_gate.md`).
+- The horizon ladder failed, so Bear Risk has no row in the app.
+- The sector ranking uses prices about 80 days old, and the state claims file has been refused since 2026-12-28.
 
 ## Rule from here
 

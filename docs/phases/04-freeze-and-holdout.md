@@ -50,7 +50,12 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
    `git tag frozen-v1`; hash and data snapshot in `reports/frozen_v1.md`. Check: tag pushed;
    never moved (§15.4).
 4. **Open the holdout once (owner approves), at a weekend or after the evening ingestion:** `sd holdout-run` through the guard, all
-   components. Check: `reports/holdout_v1.md` and per-component tables committed;
+   components. Run it from the main checkout while `main` is the tag's commit, as the dry run was: it has the FRED key and the
+   caches (volatility needs the score cache), and a copied data folder was never tried. It holds the store for ~3 h. The guard
+   logs each component **before** computing, so a crash spends that component; those not reached stay unopened and need
+   `--component`. Output to a file, not a pipe. Commit `reports/holdout_log.md` at once: the guard knows only that file. The
+   live FRED download was tried on the discovery markets on 2027-01-02 (33 series, 18 s). `reports/holdout_v1.md` is written by
+   hand from `reports/holdout/*.md`. Check: `reports/holdout_v1.md` and per-component tables committed;
    `reports/holdout_log.md` shows one opening; failures reported as they are.
 5. **Robustness:** the full-history walk-forward (refit each January on all earlier data, §10
    protocol 5) beside the holdout result. Check: reported beside, never blended.
