@@ -21,7 +21,7 @@ scores, analogs, sectors, volatility and portfolio code (a change makes every re
 
 ## Steps
 0. **Pre-freeze decisions.** (a) lag floor: done 2026-12-20, PRs #124-126, no verdict or grade
-   changed. (b) sector scorecards v2: not rerun, the known error is stated. (c) trigger-tag
+   changed. (b) sector scorecards v2: run again 2026-12-30 and 2027-01-01. (c) trigger-tag
    review: done 2026-12-31, kept as descriptions, known errors corrected. (d) the 3c-ii margin gate does not have to finish first.
 1. **Guard and freeze check:** built (PR #128). The guard logs an opening before computing;
    `sd freeze-check` is strict: every report must be generated at HEAD's `src` and `config`, so
